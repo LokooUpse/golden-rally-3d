@@ -1430,7 +1430,7 @@ export class RallyRaceScene {
         const isPortrait = aspect < 0.85;
         const eyeRight = (isPortrait ? -0.34 : -0.38) + chHead.lat;
         const eyeFwd = -0.22 + chHead.fwd;
-        const eyeUp = 1.155 + vibY + Math.max(0, Math.sin(pitch)) * 0.06;
+        const eyeUp = 1.20 + vibY + Math.max(0, Math.sin(pitch)) * 0.06;
         const cRightX = cosY;
         const cRightZ = -sinY;
         _desiredCamPos.set(

@@ -1,6 +1,38 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+  <meta http-equiv="Pragma" content="no-cache" />
+  <meta http-equiv="Expires" content="0" />
+  <script>
+    (function(){
+      var BUILD_VER = '5.1';
+      window.__GHR_BUILD__ = BUILD_VER;
+      try {
+        if ('serviceWorker' in navigator) {
+          navigator.serviceWorker.getRegistrations().then(function(regs){
+            regs.forEach(function(r){ r.unregister(); });
+          }).catch(function(){});
+        }
+        fetch('./version.json?t=' + Date.now(), { cache: 'no-store' })
+          .then(function(r){ return r.ok ? r.json() : null; })
+          .then(function(d){
+            if (!d || !d.v || d.v === BUILD_VER) return;
+            var u = new URL(location.href);
+            if (u.searchParams.get('v') === d.v) return;
+            var doReload = function(){
+              u.searchParams.set('v', d.v);
+              location.replace(u.toString());
+            };
+            if (window.caches && caches.keys) {
+              caches.keys().then(function(ks){ return Promise.all(ks.map(function(k){ return caches.delete(k); })); }).finally(doReload);
+            } else {
+              doReload();
+            }
+          }).catch(function(){});
+      } catch(e) {}
+    })();
+  </script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>GOLDEN HARVEST RALLY 3D — Большой фикс (v37)</title>
@@ -928,6 +960,11 @@
     .finish-meta { font-size: 13px; font-weight: 800; color: #d6d3d1; }
     .finish-btns { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
 
+  
+    @media (orientation: landscape) and (max-height: 540px) {
+      #fps-badge { top: 48px !important; font-size: 10px !important; }
+      #tach-wrap { transform: scale(0.76); transform-origin: right bottom; bottom: 138px !important; }
+    }
   </style>
   <script type="importmap">
 {
@@ -999,7 +1036,7 @@
   <!-- Start Menu Overlay (over live orbiting 3D rally showcase!) -->
   <div id="start-menu">
     <div class="menu-hero">
-      <div class="menu-badge">ГРУППА B · ГРАВИЙНОЕ РАЛЛИ</div>
+      <div class="menu-badge">ГРУППА B · ГРАВИЙНОЕ РАЛЛИ · v5.1</div>
       <div class="comic-txt menu-logo">GOLDEN HARVEST<br><span>RALLY 3D</span></div>
     </div>
     <div class="menu-bottom">
@@ -8978,22 +9015,22 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
         uniform vec3 uSunSpec;
         uniform float uPuddleEnable;
 
-        highp float ghrHash21(highp vec2 p) {
+        float ghrHash21(vec2 p) {
           p = fract(p * vec2(123.34, 456.21));
-          p += dot(p, p + 45.32);
+          p += vec2(dot(p, p + vec2(45.32)));
           return fract(p.x * p.y);
         }
-        highp float ghrNoise(highp vec2 p) {
-          highp vec2 i = floor(p);
-          highp vec2 f = fract(p);
-          f = f * f * (3.0 - 2.0 * f);
+        float ghrNoise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          f = f * f * (vec2(3.0) - vec2(2.0) * f);
           float a = ghrHash21(i);
           float b = ghrHash21(i + vec2(1.0, 0.0));
           float c = ghrHash21(i + vec2(0.0, 1.0));
           float d = ghrHash21(i + vec2(1.0, 1.0));
           return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
         }
-        float ghrPuddleMask(highp vec2 uv) {
+        float ghrPuddleMask(vec2 uv) {
           if (uv.x < 0.08 || uv.x > 0.92) return 0.0;
           float n = ghrNoise(uv * vec2(1.6, 0.085)) * 0.68
                   + ghrNoise(uv * vec2(1.6 * 2.13, 0.085 * 2.13) + vec2(7.1, 3.4)) * 0.32;
@@ -14586,7 +14623,7 @@ class RallyRaceScene {
         const isPortrait = aspect < 0.85;
         const eyeRight = (isPortrait ? -0.34 : -0.38) + chHead.lat;
         const eyeFwd = -0.22 + chHead.fwd;
-        const eyeUp = 1.155 + vibY + Math.max(0, Math.sin(pitch)) * 0.06;
+        const eyeUp = 1.20 + vibY + Math.max(0, Math.sin(pitch)) * 0.06;
         const cRightX = cosY;
         const cRightZ = -sinY;
         _desiredCamPos.set(

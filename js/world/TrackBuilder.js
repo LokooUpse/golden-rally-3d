@@ -543,22 +543,22 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
         uniform vec3 uSunSpec;
         uniform float uPuddleEnable;
 
-        highp float ghrHash21(highp vec2 p) {
+        float ghrHash21(vec2 p) {
           p = fract(p * vec2(123.34, 456.21));
-          p += dot(p, p + 45.32);
+          p += vec2(dot(p, p + vec2(45.32)));
           return fract(p.x * p.y);
         }
-        highp float ghrNoise(highp vec2 p) {
-          highp vec2 i = floor(p);
-          highp vec2 f = fract(p);
-          f = f * f * (3.0 - 2.0 * f);
+        float ghrNoise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          f = f * f * (vec2(3.0) - vec2(2.0) * f);
           float a = ghrHash21(i);
           float b = ghrHash21(i + vec2(1.0, 0.0));
           float c = ghrHash21(i + vec2(0.0, 1.0));
           float d = ghrHash21(i + vec2(1.0, 1.0));
           return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
         }
-        float ghrPuddleMask(highp vec2 uv) {
+        float ghrPuddleMask(vec2 uv) {
           if (uv.x < 0.08 || uv.x > 0.92) return 0.0;
           float n = ghrNoise(uv * vec2(1.6, 0.085)) * 0.68
                   + ghrNoise(uv * vec2(1.6 * 2.13, 0.085 * 2.13) + vec2(7.1, 3.4)) * 0.32;

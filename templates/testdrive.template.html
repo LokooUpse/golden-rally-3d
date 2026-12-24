@@ -1,6 +1,38 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+  <meta http-equiv="Pragma" content="no-cache" />
+  <meta http-equiv="Expires" content="0" />
+  <script>
+    (function(){
+      var BUILD_VER = '5.1';
+      window.__GHR_BUILD__ = BUILD_VER;
+      try {
+        if ('serviceWorker' in navigator) {
+          navigator.serviceWorker.getRegistrations().then(function(regs){
+            regs.forEach(function(r){ r.unregister(); });
+          }).catch(function(){});
+        }
+        fetch('./version.json?t=' + Date.now(), { cache: 'no-store' })
+          .then(function(r){ return r.ok ? r.json() : null; })
+          .then(function(d){
+            if (!d || !d.v || d.v === BUILD_VER) return;
+            var u = new URL(location.href);
+            if (u.searchParams.get('v') === d.v) return;
+            var doReload = function(){
+              u.searchParams.set('v', d.v);
+              location.replace(u.toString());
+            };
+            if (window.caches && caches.keys) {
+              caches.keys().then(function(ks){ return Promise.all(ks.map(function(k){ return caches.delete(k); })); }).finally(doReload);
+            } else {
+              doReload();
+            }
+          }).catch(function(){});
+      } catch(e) {}
+    })();
+  </script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>GOLDEN HARVEST RALLY 3D — Большой фикс (v37)</title>
@@ -928,6 +960,11 @@
     .finish-meta { font-size: 13px; font-weight: 800; color: #d6d3d1; }
     .finish-btns { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
 
+  
+    @media (orientation: landscape) and (max-height: 540px) {
+      #fps-badge { top: 48px !important; font-size: 10px !important; }
+      #tach-wrap { transform: scale(0.76); transform-origin: right bottom; bottom: 138px !important; }
+    }
   </style>
   <script type="importmap">
 /*__IMPORTMAP_JSON__*/
@@ -994,7 +1031,7 @@
   <!-- Start Menu Overlay (over live orbiting 3D rally showcase!) -->
   <div id="start-menu">
     <div class="menu-hero">
-      <div class="menu-badge">ГРУППА B · ГРАВИЙНОЕ РАЛЛИ</div>
+      <div class="menu-badge">ГРУППА B · ГРАВИЙНОЕ РАЛЛИ · v5.1</div>
       <div class="comic-txt menu-logo">GOLDEN HARVEST<br><span>RALLY 3D</span></div>
     </div>
     <div class="menu-bottom">
