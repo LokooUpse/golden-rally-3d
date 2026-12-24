@@ -273,20 +273,20 @@ export class RallyAudio {
     this.engFilter.frequency.setTargetAtTime(240 + rpmNorm * 1150 + throttle * 480, now, 0.04);
     this.engGain.gain.setTargetAtTime(0.24 * load * cutDuck, now, 0.03);
 
-    // Turbo whine
+    // Group B Turbo whine (clearer spool pitch & surge presence)
     const boost = physics.turboBoost || 0;
-    this.turboOsc.frequency.setTargetAtTime(1150 + boost * 1950 + rpmNorm * 450, now, 0.05);
-    this.turboGain.gain.setTargetAtTime(boost * 0.035 * (0.4 + throttle * 0.6), now, 0.05);
+    this.turboOsc.frequency.setTargetAtTime(1200 + boost * 3100 + rpmNorm * 650, now, 0.035);
+    this.turboGain.gain.setTargetAtTime(Math.pow(boost, 1.25) * 0.055 * (0.45 + throttle * 0.55), now, 0.035);
 
-    // Blow-off flutter on sudden boost drop
-    if (this._prevBoost > 0.65 && throttle < 0.12 && this._bovCooldown <= 0 && physics.speedMs > 10) {
+    // Blow-off flutter ("stu-tu-tu") on sudden boost drop
+    if (this._prevBoost > 0.56 && throttle < 0.14 && this._bovCooldown <= 0 && physics.speedMs > 9) {
       this._triggerBovFlutter();
-      this._bovCooldown = 0.65;
+      this._bovCooldown = 0.48;
     }
     this._prevBoost = boost;
 
-    // Exhaust backfire pop
-    if (physics.backfireTimer > 0.02 && this._prevBackfire <= 0.02) {
+    // Rhythmic ALS Exhaust backfire pops (supports 1-3 rapid spaced crackles!)
+    if ((physics.alsPopPulse && physics.alsPopPulse > 0.05) || (physics.backfireTimer > 0.02 && this._prevBackfire <= 0.02)) {
       this._triggerBackfirePop();
     }
     this._prevBackfire = physics.backfireTimer;
@@ -308,8 +308,10 @@ export class RallyAudio {
       const gravelRoll = Math.min(0.14, (physics.speedMs / 38) * 0.14);
       const edgeCue = Math.max(0, Math.min(1, (physics.driftAngleDeg - 4.5) / 14));
       const offRoadBoost = physics.offRoad ? 0.11 : 0;
-      const vol = (physics.isAirborne ? 0 : (gravelRoll + edgeCue * 0.22 + slipIntensity * 0.24 + offRoadBoost)) * speedFactor;
-      this.scrubFilter.frequency.setTargetAtTime(560 + edgeCue * 420 + slipIntensity * 620, now, 0.04);
+      const puddleBoost = (physics.puddleSplashIntensity || 0) * 0.28;
+      const vol = (physics.isAirborne ? 0 : (gravelRoll + edgeCue * 0.22 + slipIntensity * 0.24 + offRoadBoost + puddleBoost)) * speedFactor;
+      const wetFreqShift = (physics.puddleSplashIntensity || 0) * 950;
+      this.scrubFilter.frequency.setTargetAtTime(560 + edgeCue * 420 + slipIntensity * 620 + wetFreqShift, now, 0.04);
       this.scrubFilter.Q.setTargetAtTime(1.0 + edgeCue * 1.2, now, 0.05);
       this.scrubGain.gain.setTargetAtTime(vol, now, 0.035);
     } else if (stageId === 'coastal') {

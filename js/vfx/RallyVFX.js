@@ -1501,6 +1501,28 @@ export class RallyVFX {
     }
     if (rocksDirty) this.rockMesh.instanceMatrix.needsUpdate = true;
 
+    // 3B-2. Wet Mud / Water Puddle Splash Spray when driving through road puddles!
+    if (!physics.isAirborne && (physics.puddleSplashIntensity || 0) > 0.08 && this.densityScale > 0.15) {
+      const spInt = physics.puddleSplashIntensity * this.densityScale;
+      if (Math.random() < spInt * 0.85) {
+        const wSide = Math.random() > 0.5 ? 0.82 : -0.82;
+        const wx = physics.position.x + cosY * wSide + sinY * (Math.random() > 0.5 ? 1.15 : -1.15);
+        const wz = physics.position.z - sinY * wSide + cosY * (Math.random() > 0.5 ? 1.15 : -1.15);
+        const outX = cosY * wSide * (1.8 + Math.random() * 2.4);
+        const outZ = -sinY * wSide * (1.8 + Math.random() * 2.4);
+        this._spawn(
+          wx, physics.position.y + 0.14, wz,
+          outX + (Math.random() - 0.5) * 1.4,
+          2.2 + spInt * 3.2 + Math.random() * 1.4,
+          outZ + (Math.random() - 0.5) * 1.4,
+          0.32 + Math.random() * 0.22,
+          0.26, 0.85 + spInt * 0.45,
+          0.55 * spInt,
+          Math.random() > 0.42 ? 0xdbe9f4 : 0x5c432b
+        );
+      }
+    }
+
     // 3C. Exhaust Sparks & Embers on Backfire / Nitro!
     const activeFlame = physics.isBoosting || physics.backfireTimer > 0;
     if (activeFlame) {

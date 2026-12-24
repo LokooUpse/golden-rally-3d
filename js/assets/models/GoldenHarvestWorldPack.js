@@ -17,6 +17,73 @@ const _windUniform = { value: 0.0 };
 const _carWakePos = { value: new THREE.Vector3(0, -100, 0) };
 // .x = vx, .z = vz, .y = normalized speed (0..1.4)
 const _carWakeVel = { value: new THREE.Vector3(0, 0, 0) };
+const _atmoUniforms = {
+  uAtmoNearColor: { value: new THREE.Color(0xf3dfba) },
+  uAtmoFarColor: { value: new THREE.Color(0xbcdbf2) },
+  uAtmoSunColor: { value: new THREE.Color(0xffe4a8) },
+  uAtmoSunDir: { value: new THREE.Vector3(0.42, 0.58, -0.70).normalize() },
+  uAtmoDensity: { value: 0.00145 },
+  uAtmoHeightFalloff: { value: 0.022 },
+  uAtmoBaseHeight: { value: 4.0 },
+};
+
+export function setWorldAtmoPreset(isSunset, sunDirVec = null) {
+  if (isSunset) {
+    _atmoUniforms.uAtmoNearColor.value.setHex(0xf2a25c);
+    _atmoUniforms.uAtmoFarColor.value.setHex(0x88526e);
+    _atmoUniforms.uAtmoSunColor.value.setHex(0xffc66e);
+    _atmoUniforms.uAtmoDensity.value = 0.00195;
+    _atmoUniforms.uAtmoHeightFalloff.value = 0.026;
+  } else {
+    _atmoUniforms.uAtmoNearColor.value.setHex(0xf3dfba);
+    _atmoUniforms.uAtmoFarColor.value.setHex(0xbcdbf2);
+    _atmoUniforms.uAtmoSunColor.value.setHex(0xffe4a8);
+    _atmoUniforms.uAtmoDensity.value = 0.00145;
+    _atmoUniforms.uAtmoHeightFalloff.value = 0.022;
+  }
+  if (sunDirVec) _atmoUniforms.uAtmoSunDir.value.copy(sunDirVec).normalize();
+}
+
+function _patchAerialHaze(mat) {
+  const prevKey = mat.customProgramCacheKey ? mat.customProgramCacheKey() : '';
+  mat.customProgramCacheKey = () => prevKey + '|ghr-atmo-haze-v1';
+  const prevCompile = mat.onBeforeCompile;
+  mat.onBeforeCompile = (shader, renderer) => {
+    if (prevCompile) prevCompile(shader, renderer);
+    Object.assign(shader.uniforms, _atmoUniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <fog_pars_vertex>', '#include <fog_pars_vertex>\nvarying vec3 vAtmoWorldPos;')
+      .replace('#include <fog_vertex>', `#include <fog_vertex>
+        vec4 atmoWp = vec4(transformed, 1.0);
+        #ifdef USE_INSTANCING
+          atmoWp = instanceMatrix * atmoWp;
+        #endif
+        vAtmoWorldPos = (modelMatrix * atmoWp).xyz;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <fog_pars_fragment>', `#include <fog_pars_fragment>
+        varying vec3 vAtmoWorldPos;
+        uniform vec3 uAtmoNearColor;
+        uniform vec3 uAtmoFarColor;
+        uniform vec3 uAtmoSunColor;
+        uniform vec3 uAtmoSunDir;
+        uniform float uAtmoDensity;
+        uniform float uAtmoHeightFalloff;
+        uniform float uAtmoBaseHeight;`)
+      .replace('#include <fog_fragment>', `#ifdef USE_FOG
+        vec3 atmoToFrag = vAtmoWorldPos - cameraPosition;
+        float atmoDist = length(atmoToFrag);
+        vec3 atmoDir = atmoToFrag / max(atmoDist, 0.0001);
+        float heightFactor = exp(-max(0.0, vAtmoWorldPos.y - uAtmoBaseHeight) * uAtmoHeightFalloff);
+        float distFog = 1.0 - exp(-atmoDist * uAtmoDensity * mix(0.38, 1.18, heightFactor));
+        float atmoFactor = clamp(distFog, 0.0, 0.92);
+        vec3 atmoCol = mix(uAtmoNearColor, uAtmoFarColor, smoothstep(0.0, 1.0, atmoFactor));
+        float sunScatter = pow(max(dot(atmoDir, uAtmoSunDir), 0.0), 5.0);
+        atmoCol = mix(atmoCol, uAtmoSunColor, sunScatter * 0.55);
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, atmoCol, atmoFactor);
+      #endif`);
+  };
+  return mat;
+}
 
 function _injectSlipstreamWake(mat, bendStrength = 0.42, baseSway = 0.14) {
   mat.customProgramCacheKey = () => `gh-slipstream-${bendStrength.toFixed(3)}-${baseSway.toFixed(3)}`;
@@ -1957,11 +2024,11 @@ export function buildScenicMountainBackdrop(centerX = 160, centerZ = 40, minSafe
   grp.name = 'ScenicMountainBackdrop';
   const gradMap = createToonGradientMap();
 
-  const hillGreenMat = new THREE.MeshToonMaterial({ color: 0x52ad3b, gradientMap: gradMap });
-  const hillGoldMat = new THREE.MeshToonMaterial({ color: 0xe6bc47, gradientMap: gradMap });
-  const mtnNearMat = new THREE.MeshToonMaterial({ color: 0x568fb0, gradientMap: gradMap });
-  const mtnFarMat = new THREE.MeshToonMaterial({ color: 0x76abc9, gradientMap: gradMap });
-  const snowCapMat = new THREE.MeshToonMaterial({ color: 0xf4f7fa, gradientMap: gradMap });
+  const hillGreenMat = _patchAerialHaze(new THREE.MeshToonMaterial({ color: 0x52ad3b, gradientMap: gradMap }));
+  const hillGoldMat = _patchAerialHaze(new THREE.MeshToonMaterial({ color: 0xe6bc47, gradientMap: gradMap }));
+  const mtnNearMat = _patchAerialHaze(new THREE.MeshToonMaterial({ color: 0x568fb0, gradientMap: gradMap }));
+  const mtnFarMat = _patchAerialHaze(new THREE.MeshToonMaterial({ color: 0x76abc9, gradientMap: gradMap }));
+  const snowCapMat = _patchAerialHaze(new THREE.MeshToonMaterial({ color: 0xf4f7fa, gradientMap: gradMap }));
 
   // Layer 1: 22 Rolling Midground Hills strictly OUTSIDE the entire track loop!
   const hillGeo = new THREE.SphereGeometry(66, 14, 10);

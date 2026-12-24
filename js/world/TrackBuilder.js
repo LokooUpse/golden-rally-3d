@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { getStageById } from '../game/StageCatalog.js';
 import { generateTrackLayout, createSeededRng, normalizeSeed } from './SeededTrackGen.js';
+import { samplePuddleWetness } from './RoadPuddleField.js';
 
 function yieldToMain() {
   if (typeof globalThis !== 'undefined' && globalThis.scheduler && typeof globalThis.scheduler.yield === 'function') {
@@ -65,6 +66,7 @@ import {
   buildPerchedBirdFlock,
   resetPerchedBirdFlocks,
   buildScenicMountainBackdrop,
+  setWorldAtmoPreset,
   buildCountrysideBirds,
 } from '../assets/models/GoldenHarvestWorldPack.js';
 import {
@@ -506,6 +508,12 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
   const grassTex = createMeadowGrassTexture(1024);
 
   const toonGrad = createToonGradientMap();
+  const roadShaderUniforms = {
+    uSunDir: { value: new THREE.Vector3(0.48, 0.62, -0.52).normalize() },
+    uSkyReflect: { value: new THREE.Color(0xbce0ff) },
+    uSunSpec: { value: new THREE.Color(0xfff4d4) },
+    uPuddleEnable: { value: 1.0 },
+  };
   const roadMat = new THREE.MeshToonMaterial({
     map: roadTex.map,
     gradientMap: toonGrad,
@@ -515,6 +523,74 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
     polygonOffsetFactor: -3,
     polygonOffsetUnits: -3,
   });
+  roadMat.userData.roadUniforms = roadShaderUniforms;
+  roadMat.customProgramCacheKey = () => 'ghr-gravel-puddle-v1';
+  roadMat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, roadShaderUniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vGhrRoadUv;\nvarying vec3 vGhrRoadWp;\nvarying vec3 vGhrRoadWn;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vGhrRoadUv = uv;
+        vGhrRoadWp = (modelMatrix * vec4(transformed, 1.0)).xyz;
+        vGhrRoadWn = normalize(mat3(modelMatrix) * objectNormal);`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec2 vGhrRoadUv;
+        varying vec3 vGhrRoadWp;
+        varying vec3 vGhrRoadWn;
+        uniform vec3 uSunDir;
+        uniform vec3 uSkyReflect;
+        uniform vec3 uSunSpec;
+        uniform float uPuddleEnable;
+
+        highp float ghrHash21(highp vec2 p) {
+          p = fract(p * vec2(123.34, 456.21));
+          p += dot(p, p + 45.32);
+          return fract(p.x * p.y);
+        }
+        highp float ghrNoise(highp vec2 p) {
+          highp vec2 i = floor(p);
+          highp vec2 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          float a = ghrHash21(i);
+          float b = ghrHash21(i + vec2(1.0, 0.0));
+          float c = ghrHash21(i + vec2(0.0, 1.0));
+          float d = ghrHash21(i + vec2(1.0, 1.0));
+          return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+        }
+        float ghrPuddleMask(highp vec2 uv) {
+          if (uv.x < 0.08 || uv.x > 0.92) return 0.0;
+          float n = ghrNoise(uv * vec2(1.6, 0.085)) * 0.68
+                  + ghrNoise(uv * vec2(1.6 * 2.13, 0.085 * 2.13) + vec2(7.1, 3.4)) * 0.32;
+          float r1 = 1.0 - smoothstep(0.0, 0.14, abs(uv.x - 0.32));
+          float r2 = 1.0 - smoothstep(0.0, 0.14, abs(uv.x - 0.68));
+          float rutBias = max(r1, r2) * 0.14;
+          return smoothstep(0.66, 0.80, n + rutBias);
+        }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        float ghrPebble = ghrNoise(vGhrRoadUv * vec2(78.0, 11.5));
+        float ghrMicro = ghrNoise(vGhrRoadUv * vec2(165.0, 24.0));
+        float ghrRut1 = 1.0 - smoothstep(0.04, 0.13, abs(vGhrRoadUv.x - 0.32));
+        float ghrRut2 = 1.0 - smoothstep(0.04, 0.13, abs(vGhrRoadUv.x - 0.68));
+        float ghrRutMask = max(ghrRut1, ghrRut2);
+        float ghrWet = ghrPuddleMask(vGhrRoadUv) * uPuddleEnable;
+        diffuseColor.rgb *= mix(0.92, 1.08, ghrPebble * 0.65 + ghrMicro * 0.35);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.84, 0.78, 0.72), ghrRutMask * 0.34);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.24, 0.17, 0.11), ghrWet * 0.68);`)
+      .replace('#include <dithering_fragment>', `
+        vec3 ghrV = normalize(cameraPosition - vGhrRoadWp);
+        vec3 ghrN = normalize(vGhrRoadWn);
+        vec3 ghrH = normalize(uSunDir + ghrV);
+        float ghrGlint = pow(max(dot(ghrN, ghrH), 0.0), 22.0) * (0.06 + 0.10 * ghrMicro) * (1.0 - ghrWet);
+        gl_FragColor.rgb += uSunSpec * ghrGlint;
+        if (ghrWet > 0.02) {
+          float ghrNdotV = max(dot(ghrN, ghrV), 0.0);
+          float ghrFresnel = 0.06 + 0.94 * pow(1.0 - ghrNdotV, 3.6);
+          float ghrSpec = pow(max(dot(ghrN, ghrH), 0.0), 84.0);
+          gl_FragColor.rgb += (uSkyReflect * ghrFresnel * 0.52 + uSunSpec * ghrSpec * 1.15) * ghrWet;
+        }
+        #include <dithering_fragment>`);
+  };
   const shoulderMat = new THREE.MeshToonMaterial({
     map: grassTex,
     color: 0xffffff,
@@ -1095,6 +1171,10 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
     queryOut.progress = s.progress;
     queryOut.surfaceHeight = interpY + 0.03;
     queryOut.slopePitch = slopePitch;
+    const roadU = (lat / (roadHalfW + 0.85) + 1.0) * 0.5;
+    const roadV = (s.dist + along) * vScale;
+    queryOut.puddleWetness = queryOut.offRoad ? 0 : samplePuddleWetness(roadU, roadV);
+    queryOut.isBermEdge = !queryOut.offRoad && queryOut.absLateral > roadHalfW * 0.62;
     return queryOut;
   }
 
@@ -1287,6 +1367,19 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
       }
       if (cloudsGroup?.userData?.cloudMat) {
         cloudsGroup.userData.cloudMat.color.setHex(isSunset ? 0xffcaa6 : 0xffffff);
+      }
+      if (roadMat?.userData?.roadUniforms) {
+        const ru = roadMat.userData.roadUniforms;
+        if (isSunset) {
+          ru.uSunDir.value.set(0.55, 0.24, 0.45).normalize();
+          ru.uSkyReflect.value.setHex(0xffb470);
+          ru.uSunSpec.value.setHex(0xffd27a);
+        } else {
+          ru.uSunDir.value.set(0.48, 0.62, -0.52).normalize();
+          ru.uSkyReflect.value.setHex(0xbce0ff);
+          ru.uSunSpec.value.setHex(0xfff4d4);
+        }
+        setWorldAtmoPreset(isSunset, ru.uSunDir.value);
       }
     },
     sunflowerSpots,

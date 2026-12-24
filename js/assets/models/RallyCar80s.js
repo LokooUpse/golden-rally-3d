@@ -1382,6 +1382,14 @@ export function createRallyCar80s(THREE, options = {}) {
   // =========================================================================
   // 6. ULTRA-DETAILED RALLY COCKPIT (CARBON, ALCANTARA, DIAMOND-PLATE, 3D SWITCHES!)
   // =========================================================================
+  let steerGrp = null;
+  let shifterPivot = null;
+  let handbrakePivot = null;
+  let shiftLedMats = [];
+  let shiftLedColors = [0x1be34a, 0x1be34a, 0xffd400, 0xffd400, 0xff2828, 0xff2828];
+  let redrawDigitalDash = null;
+
+
   if (isLod1) {
     const lodDash = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.24, 0.42), darkTrimMat);
     lodDash.position.set(0, 0.88, 0.64);
@@ -1624,17 +1632,124 @@ export function createRallyCar80s(THREE, options = {}) {
     bodyGroup.add(ring);
   }
 
-  // Digital LED RPM shift-light strip mounted atop steering column!
+  // Animated Digital LED RPM shift-light strip + Live Group B Digital Telemetry Dash!
+  const cockpitAnimState = {
+    steerWheelRot: 0,
+    hbAngle: 0,
+    shiftKick: 0,
+    shiftVel: 0,
+    lastGear: 1,
+    dashTimer: 0,
+    dashLastKey: '',
+    flashPhase: 0,
+    isCockpit: false,
+  };
+
+  const shiftPodGroup = new THREE.Group();
+  bodyGroup.add(shiftPodGroup);
+  dynamicBodyPivots.push(shiftPodGroup);
+
   const shiftPod = new THREE.Mesh(createRoundedBoxGeo(0.16, 0.024, 0.028, 0.006, 0.003), rubberMat);
-  shiftPod.position.set(0.38, 1.045, 0.29);
-  bodyGroup.add(shiftPod);
-  const yellowLedMat = new THREE.MeshBasicMaterial({ color: 0xf5d424 });
-  const shiftMats = [greenLedMat, greenLedMat, yellowLedMat, yellowLedMat, redLedMat, redLedMat];
+  shiftPod.position.set(0.38, 1.058, 0.295);
+  shiftPodGroup.add(shiftPod);
+
+  shiftLedMats = [];
   for (let sl = 0; sl < 6; sl++) {
-    const sLed = new THREE.Mesh(new THREE.SphereGeometry(0.0055, isUltra ? 8 : 5, isUltra ? 6 : 4), shiftMats[sl]);
-    sLed.position.set(0.38 - 0.055 + sl * 0.022, 1.045, 0.275);
-    bodyGroup.add(sLed);
+    const lMat = new THREE.MeshBasicMaterial({ color: 0x16181c, toneMapped: false });
+    shiftLedMats.push(lMat);
+    const sLed = new THREE.Mesh(new THREE.SphereGeometry(0.0062, isUltra ? 8 : 6, isUltra ? 6 : 4), lMat);
+    sLed.position.set(0.38 - 0.055 + sl * 0.022, 1.058, 0.280);
+    shiftPodGroup.add(sLed);
   }
+
+  // Live 256x128 Group B Digital Rally Dash (Gear, KM/H, RPM & Turbo Boost bar)
+  const dashCanvas = document.createElement('canvas');
+  dashCanvas.width = 256;
+  dashCanvas.height = 128;
+  const dashCtx = dashCanvas.getContext('2d');
+  const dashTex = new THREE.CanvasTexture(dashCanvas);
+  dashTex.colorSpace = THREE.SRGBColorSpace;
+  dashTex.generateMipmaps = false;
+  dashTex.minFilter = THREE.LinearFilter;
+  dashTex.magFilter = THREE.LinearFilter;
+
+  redrawDigitalDash = function(gear, speedKmh, rpmNorm, boostNorm) {
+    if (!dashCtx) return;
+    dashCtx.fillStyle = '#090c10';
+    dashCtx.fillRect(0, 0, 256, 128);
+    // Subtle bezel border
+    dashCtx.strokeStyle = '#2a3340';
+    dashCtx.lineWidth = 3;
+    dashCtx.strokeRect(2, 2, 252, 124);
+
+    // Top RPM bar (16 segments)
+    const segs = 16;
+    const activeSegs = Math.round(Math.max(0, Math.min(1, rpmNorm)) * segs);
+    for (let s = 0; s < segs; s++) {
+      const col = s < 10 ? '#22e55c' : (s < 13 ? '#facc15' : '#ff2e2e');
+      dashCtx.fillStyle = s < activeSegs ? col : '#182028';
+      dashCtx.fillRect(10 + s * 14.8, 10, 12, 14);
+    }
+
+    // Center Gear box
+    dashCtx.fillStyle = '#141a22';
+    dashCtx.fillRect(12, 32, 64, 62);
+    dashCtx.strokeStyle = '#f5c424';
+    dashCtx.lineWidth = 2;
+    dashCtx.strokeRect(12, 32, 64, 62);
+    dashCtx.fillStyle = '#fff5d6';
+    dashCtx.font = 'bold 48px monospace';
+    dashCtx.textAlign = 'center';
+    dashCtx.textBaseline = 'middle';
+    dashCtx.fillText(String(gear), 44, 66);
+
+    // Right Speed readout
+    dashCtx.fillStyle = '#f8fafc';
+    dashCtx.font = 'bold 42px monospace';
+    dashCtx.textAlign = 'right';
+    dashCtx.fillText(String(Math.round(speedKmh)).padStart(3, ' '), 212, 62);
+    dashCtx.fillStyle = '#94a3b8';
+    dashCtx.font = 'bold 14px monospace';
+    dashCtx.fillText('KM/H', 244, 74);
+
+    // Bottom Turbo Boost bar
+    dashCtx.fillStyle = '#94a3b8';
+    dashCtx.font = 'bold 12px monospace';
+    dashCtx.textAlign = 'left';
+    dashCtx.fillText('TURBO', 12, 111);
+    dashCtx.fillStyle = '#182028';
+    dashCtx.fillRect(62, 102, 182, 14);
+    const bFill = Math.max(0, Math.min(1, boostNorm)) * 182;
+    dashCtx.fillStyle = boostNorm > 0.72 ? '#ff6b1a' : '#38bdf8';
+    dashCtx.fillRect(62, 102, bFill, 14);
+    dashTex.needsUpdate = true;
+  }
+  redrawDigitalDash(1, 0, 0.15, 0);
+
+  const dashScreenMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.185, 0.088),
+    new THREE.MeshBasicMaterial({ map: dashTex, toneMapped: false })
+  );
+  dashScreenMesh.position.set(0.38, 1.005, 0.315);
+  dashScreenMesh.rotation.y = Math.PI;
+  dashScreenMesh.rotation.x = 0.16;
+  shiftPodGroup.add(dashScreenMesh);
+
+  // Interior Rearview Mirror mounted on upper windshield header
+  const mirrorStem = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.09, 6), darkTrimMat);
+  mirrorStem.position.set(0.0, 1.355, 0.39);
+  shiftPodGroup.add(mirrorStem);
+  const mirrorHousing = new THREE.Mesh(createRoundedBoxGeo(0.19, 0.052, 0.022, 0.006, 0.003), darkTrimMat);
+  mirrorHousing.position.set(0.0, 1.308, 0.38);
+  mirrorHousing.rotation.y = -0.14;
+  shiftPodGroup.add(mirrorHousing);
+  const mirrorGlass = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.175, 0.040),
+    new THREE.MeshBasicMaterial({ color: 0x6ea8c9, toneMapped: false })
+  );
+  mirrorGlass.position.set(0.0, 1.308, 0.368);
+  mirrorGlass.rotation.y = Math.PI - 0.14;
+  shiftPodGroup.add(mirrorGlass);
 
   // Co-driver Halda Twinmaster rally computer with glowing LED screen + flexible map light!
   const tripMeter = new THREE.Mesh(createRoundedBoxGeo(0.28, 0.12, 0.14, 0.016, 0.008), carbonMat);
@@ -1659,10 +1774,11 @@ export function createRallyCar80s(THREE, options = {}) {
     bodyGroup.add(stalk);
   }
 
-  const steerGrp = new THREE.Group();
+  steerGrp = new THREE.Group();
   steerGrp.position.set(0.38, 0.99, 0.21);
   steerGrp.rotation.x = -0.32;
   bodyGroup.add(steerGrp);
+  dynamicBodyPivots.push(steerGrp);
   steerGrp.add(new THREE.Mesh(new THREE.TorusGeometry(0.150, 0.021, isUltra ? 14 : 8, isUltra ? 32 : 20), alcantaraDashMat));
   const topMark = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.046, 0.046), yellowMat);
   topMark.position.set(0, 0.150, 0);
@@ -1687,12 +1803,16 @@ export function createRallyCar80s(THREE, options = {}) {
   const shiftBase = new THREE.Mesh(createRoundedBoxGeo(0.12, 0.08, 0.16, 0.015, 0.006), alloyMat);
   shiftBase.position.set(-0.04, 0.63, 0.16);
   bodyGroup.add(shiftBase);
+  shifterPivot = new THREE.Group();
+  shifterPivot.position.set(-0.04, 0.65, 0.16);
+  bodyGroup.add(shifterPivot);
+  dynamicBodyPivots.push(shifterPivot);
   const shifter = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.013, 0.34, 10), chromeMat);
-  shifter.position.set(-0.04, 0.80, 0.16);
-  bodyGroup.add(shifter);
+  shifter.position.set(0, 0.15, 0);
+  shifterPivot.add(shifter);
   const shiftKnob = new THREE.Mesh(new THREE.SphereGeometry(0.027, 14, 12), carbonMat);
-  shiftKnob.position.set(-0.04, 0.97, 0.16);
-  bodyGroup.add(shiftKnob);
+  shiftKnob.position.set(0, 0.32, 0);
+  shifterPivot.add(shiftKnob);
 
   const hbBase = new THREE.Mesh(createRoundedBoxGeo(0.07, 0.10, 0.12, 0.012, 0.005), alloyMat);
   hbBase.position.set(0.08, 0.64, 0.04);
@@ -1704,14 +1824,18 @@ export function createRallyCar80s(THREE, options = {}) {
   // Braided blue hydraulic handbrake line running along tunnel
   bodyGroup.add(makeTube([[0.08, 0.66, -0.12], [0.09, 0.61, -0.28], [0.06, 0.60, -0.58]], 0.006, braidedBlueMat, 14, 6));
 
+  handbrakePivot = new THREE.Group();
+  handbrakePivot.position.set(0.08, 0.65, 0.04);
+  bodyGroup.add(handbrakePivot);
+  dynamicBodyPivots.push(handbrakePivot);
   const hbStick = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.014, 0.42, 10), chromeMat);
-  hbStick.position.set(0.08, 0.85, 0.01);
+  hbStick.position.set(0, 0.20, -0.03);
   hbStick.rotation.x = -0.16;
-  bodyGroup.add(hbStick);
+  handbrakePivot.add(hbStick);
   const hbGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.019, 0.12, 12), harnessMat);
-  hbGrip.position.set(0.08, 1.02, -0.02);
+  hbGrip.position.set(0, 0.37, -0.06);
   hbGrip.rotation.x = -0.16;
-  bodyGroup.add(hbGrip);
+  handbrakePivot.add(hbGrip);
 
   // 6D. WELDED ROLL CAGE + FIA BLACK FOAM PADDING + ZIP TIES + BOLTED STEEL FLOOR PLATES!
   const cageR = 0.024;
@@ -2783,10 +2907,66 @@ export function createRallyCar80s(THREE, options = {}) {
     }
   }
 
+  function setCockpitMode(isCockpit) {
+    cockpitAnimState.isCockpit = !!isCockpit;
+    glassMat.opacity = cockpitAnimState.isCockpit ? 0.11 : 0.36;
+  }
+
+  function updateCockpit(dt, st = {}) {
+    const cdt = Math.min(0.05, Math.max(0.001, dt || 0.016));
+    // 1. Steering wheel spin (±360 deg quick-rack rally lock)
+    const steerNorm = Math.max(-1, Math.min(1, st.steerNorm || 0));
+    const targetWheelRot = steerNorm * Math.PI * 1.65;
+    cockpitAnimState.steerWheelRot += (targetWheelRot - cockpitAnimState.steerWheelRot) * (1 - Math.exp(-20 * cdt));
+    if (steerGrp) steerGrp.rotation.z = cockpitAnimState.steerWheelRot;
+
+    // 2. Hydraulic handbrake pull rearward
+    const hb = Math.max(0, Math.min(1, st.handbrake || 0));
+    const targetHb = -hb * 0.46;
+    cockpitAnimState.hbAngle += (targetHb - cockpitAnimState.hbAngle) * (1 - Math.exp(-18 * cdt));
+    if (handbrakePivot) handbrakePivot.rotation.x = cockpitAnimState.hbAngle;
+
+    // 3. Sequential shifter kick on gear change
+    const gear = st.gear || 1;
+    if (gear !== cockpitAnimState.lastGear) {
+      const dir = gear > cockpitAnimState.lastGear ? -1 : 1;
+      cockpitAnimState.shiftVel += dir * 3.8;
+      cockpitAnimState.lastGear = gear;
+    }
+    cockpitAnimState.shiftVel += (-160 * cockpitAnimState.shiftKick - 18 * cockpitAnimState.shiftVel) * cdt;
+    cockpitAnimState.shiftKick = Math.max(-0.24, Math.min(0.24, cockpitAnimState.shiftKick + cockpitAnimState.shiftVel * cdt));
+    if (shifterPivot) shifterPivot.rotation.x = cockpitAnimState.shiftKick;
+
+    // 4. Live RPM Shift-Light LEDs (zero texture uploads)
+    const rpmNorm = Math.max(0, Math.min(1, st.rpmNorm || 0));
+    cockpitAnimState.flashPhase += cdt * Math.PI * 2 * 14;
+    const redlineFlash = rpmNorm >= 0.94 ? (Math.sin(cockpitAnimState.flashPhase) > 0) : false;
+    for (let i = 0; i < shiftLedMats.length; i++) {
+      const thresh = 0.56 + i * 0.065;
+      const lit = rpmNorm >= 0.94 ? redlineFlash : (rpmNorm >= thresh);
+      shiftLedMats[i].color.setHex(lit ? shiftLedColors[i] : 0x16181c);
+    }
+
+    // 5. Throttled Digital Dash CanvasTexture update (~15 Hz or on gear change)
+    if (cockpitAnimState.isCockpit) {
+      cockpitAnimState.dashTimer += cdt;
+      const spdInt = Math.round(st.speedKmh || 0);
+      const boostNorm = Math.max(0, Math.min(1, st.turboBoost || 0));
+      const key = `${gear}|${spdInt}|${Math.round(rpmNorm * 16)}|${Math.round(boostNorm * 20)}`;
+      if (cockpitAnimState.dashTimer >= 0.066 && key !== cockpitAnimState.dashLastKey) {
+        cockpitAnimState.dashTimer = 0;
+        cockpitAnimState.dashLastKey = key;
+        if (redrawDigitalDash) redrawDigitalDash(gear, spdInt, rpmNorm, boostNorm);
+      }
+    }
+  }
+
   return {
     root,
     bodyGroup,
     updateDynamicBody,
+    updateCockpit,
+    setCockpitMode,
     setSuspensionOffsets,
     setBrakeHeat,
     wheels,

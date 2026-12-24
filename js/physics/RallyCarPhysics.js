@@ -236,6 +236,11 @@ export class RallyCarPhysics {
     this.resetBannerTimer = 0;
     this.justAutoRespawned = false;
     this.backfireTimer = 0;
+    this.alsPopPulse = 0;
+    this._alsQueue = [];
+    this._alsCooldown = 0;
+    this.puddleWetnessSmooth = 0;
+    this.puddleSplashIntensity = 0;
     this._prevThrottle = 0;
     this.isLaunchControl = false;
     this.impactEvent = 0;
@@ -358,6 +363,11 @@ export class RallyCarPhysics {
     this.roadSlopePitch = 0;
     this.suspBounce = 0;
     this.backfireTimer = 0;
+    this.alsPopPulse = 0;
+    this._alsQueue.length = 0;
+    this._alsCooldown = 0;
+    this.puddleWetnessSmooth = 0;
+    this.puddleSplashIntensity = 0;
     this._prevThrottle = 0;
     this.lastSampleIdx = 0;
     this.progress = 0;
@@ -446,11 +456,40 @@ export class RallyCarPhysics {
     const brakeInput = THREE.MathUtils.clamp(input.brake || 0, 0, 1);
     const handbrakeInput = input.handbrake ? 1 : 0;
 
-    // WRC Anti-Lag exhaust pop on lift-off
-    if (this._prevThrottle > 0.60 && throttle < 0.15 && this.rpm > 4200 && this.speedMs > 9) {
-      this.backfireTimer = 0.15;
+    // Smooth surface puddle wetness blending (zero violent snap on touch controls)
+    const rawPuddle = (q && q.puddleWetness) ? q.puddleWetness : 0;
+    const puddleBlend = 1.0 - Math.exp(-clampedDt / 0.075);
+    this.puddleWetnessSmooth += (rawPuddle - this.puddleWetnessSmooth) * puddleBlend;
+    this.puddleSplashIntensity = (!this.isAirborne && this.puddleWetnessSmooth > 0.12 && this.speedMs > 5.0)
+      ? THREE.MathUtils.clamp(this.puddleWetnessSmooth * ((this.speedMs - 5.0) / 18.0), 0, 1)
+      : 0;
+
+    // Group B Rhythmic Multi-Pop Anti-Lag (ALS) Queue on throttle lift from boost
+    this.alsPopPulse = 0;
+    if (this._alsCooldown > 0) this._alsCooldown = Math.max(0, this._alsCooldown - clampedDt);
+    const throttleDrop = this._prevThrottle - throttle;
+    if (throttleDrop > 0.38 && this.turboBoost > 0.38 && this.rpm > 3700 && this.speedMs > 8 && this._alsQueue.length === 0 && this._alsCooldown <= 0) {
+      const popCount = 1 + (this.rpm > 5000 ? 1 : 0) + (this.turboBoost > 0.65 ? 1 : 0);
+      let tOff = 0.025 + Math.random() * 0.025;
+      for (let pi = 0; pi < popCount; pi++) {
+        this._alsQueue.push({
+          delay: tOff,
+          intensity: THREE.MathUtils.clamp((0.68 + 0.32 * this.turboBoost) * (1.0 - pi * 0.20), 0.38, 1.0),
+        });
+        tOff += 0.068 + Math.random() * 0.078;
+      }
+      this._alsCooldown = 0.36;
     }
     this._prevThrottle = throttle;
+
+    for (let qi = this._alsQueue.length - 1; qi >= 0; qi--) {
+      this._alsQueue[qi].delay -= clampedDt;
+      if (this._alsQueue[qi].delay <= 0) {
+        const popped = this._alsQueue.splice(qi, 1)[0];
+        this.backfireTimer = 0.095;
+        this.alsPopPulse = popped.intensity;
+      }
+    }
 
     // Real Rally Launch Control: hold Handbrake + Gas at standstill -> spools 100% boost + 5300 RPM ALS pops!
     const launchControl = handbrakeInput > 0.5 && throttle > 0.5 && this.speedMs < 1.8;
@@ -458,22 +497,25 @@ export class RallyCarPhysics {
     if (launchControl) {
       this._lcPopTimer -= clampedDt;
       if (this._lcPopTimer <= 0) {
-        this.backfireTimer = 0.07;
-        this._lcPopTimer = 0.14 + Math.random() * 0.09;
+        this.backfireTimer = 0.075;
+        this.alsPopPulse = 0.85;
+        this._lcPopTimer = 0.13 + Math.random() * 0.08;
       }
     } else {
       this._lcPopTimer = 0;
     }
 
-    // Turbo spool + WRC Anti-Lag System (ALS)
+    // Authentic Group B Asymmetric Turbo Spool (perceptible lag <3400 RPM, explosive surge >4200 RPM) + ALS boost shelf
     const lfbActive = throttle > 0.2 && this.brakePressure > 0.15 && this.forwardSpeed > 6;
-    const alsFloor = this.rpm > 3500 ? ch.alsFloor : 0.0;
+    const alsActive = this.rpm > 3500;
+    const alsFloor = alsActive ? Math.max(ch.alsFloor || 0.28, 0.30 * smoothstep(3500, 5600, this.rpm)) : 0.0;
+    const spoolThresh = smoothstep(2500, 4300, this.rpm);
     const rawTargetBoost = launchControl
       ? 1.0
-      : ((throttle > 0.12 && this.rpm > 2200)
-        ? THREE.MathUtils.clamp((this.rpm - 2000) / 3300, 0.2, 1.0) * (lfbActive ? 1.0 : throttle)
-        : alsFloor);
-    const boostRate = launchControl ? 5.5 : (rawTargetBoost > this.turboBoost ? 3.5 : 2.0);
+      : Math.max(alsFloor, (lfbActive ? 1.0 : throttle) * spoolThresh);
+    const spoolUpRate = THREE.MathUtils.lerp(1.65, 5.4, smoothstep(3000, 4700, this.rpm));
+    const spoolDnRate = alsActive ? 2.2 : 5.2;
+    const boostRate = launchControl ? 6.0 : (rawTargetBoost > this.turboBoost ? spoolUpRate : spoolDnRate);
     this.turboBoost += (rawTargetBoost - this.turboBoost) * (1 - Math.exp(-boostRate * clampedDt));
 
     const wantBoost = !!(input.nitro && this.nitro > 4 && throttle >= 0.1 && brakeInput < 0.1);
@@ -803,7 +845,8 @@ export class RallyCarPhysics {
       const onPower = throttle > 0.08 && !inReverseMode && !isBrakingReverseNow;
       if (throttle > 0.01 && !launchControl && this.shiftCutTimer <= 0 && !inReverseMode && !isBrakingReverseNow) {
         const revCutMul = this.revLimiterCut > 0 ? 0.35 : 1.0;
-        const turboMul = (0.88 + this.turboBoost * 0.22) * revCutMul;
+        const surgeCurve = smoothstep(3700, 5300, effectiveRpm);
+        const turboMul = (0.78 + this.turboBoost * (0.24 + 0.18 * surgeCurve)) * revCutMul;
         const engineNm = sampleEngineTorqueNm(effectiveRpm, ch.powerScale) * turboMul * (wantBoost ? 1.24 : 1.0);
         totalDriveTorque = engineNm * curGRatio * FINAL_DRIVE * DRIVETRAIN_EFF * throttle;
       } else if (inReverseMode && brakeInput > 0.05 && vFwd > -7.8) {
@@ -839,8 +882,9 @@ export class RallyCarPhysics {
       const rDiffVisc = THREE.MathUtils.clamp((this.wheelOmega[3] - this.wheelOmega[2]) * 26 * rLockRate, -190, 190) * this.centerDiffCoupling;
 
       // Gear-dependent engine braking
+      const alsEbScale = effectiveRpm > 3600 ? 0.42 : 1.0;
       const engBrakeTotal = (!onPower && !inReverseMode && vFwd > 1.0)
-        ? (22 + effectiveRpm * 0.006) * curGRatio * FINAL_DRIVE * (1 - throttle)
+        ? (22 + effectiveRpm * 0.006) * curGRatio * FINAL_DRIVE * (1 - throttle) * alsEbScale
         : ((inReverseMode && brakeInput < 0.05 && vFwd < -0.3) ? 420 : 0);
 
       const driveTorque = [
@@ -900,14 +944,18 @@ export class RallyCarPhysics {
         const alphaRaw = -Math.atan2(vWheelLat, lowSpdAlphaDenom); // Always opposes vWheelLat (both forward & reverse!)
         this.wheelAlphaLagged[i] += (alphaRaw - this.wheelAlphaLagged[i]) * relaxK;
 
-        // Per-wheel surface grip (Split-Mu + high-speed wet hydroplaning on Alpine!)
+        // 4-Surface Rally Tire Model: Packed Groove / Loose Berm / Slippery Grass / Wet Mud Puddles
         const edge = this.wheelEdgeFactor[i];
         const wOff = this.wheelOffRoad[i];
-        const hydroLoss = surf.wetHydroplane > 0 ? surf.wetHydroplane * smoothstep(26, 48, Math.abs(vFwd)) : 0;
+        const puddleW = wOff ? 0 : this.puddleWetnessSmooth;
+        const hydroLoss = (surf.wetHydroplane > 0 ? surf.wetHydroplane * smoothstep(26, 48, Math.abs(vFwd)) : 0)
+          + puddleW * 0.32 * smoothstep(6, 26, Math.abs(vFwd));
         const rut = this.wheelRutFactor[i] || 0;
-        const surfGripMul = (wOff ? 0.80 : (1.0 + rut * 0.08 - edge * 0.14)) * (1.0 - hydroLoss);
-        const muLongI = surf.muLong * carGripScale * surfGripMul;
-        const muLatI = surf.muLat * carGripScale * surfGripMul;
+        const lowSpdFrontBite = isFront ? THREE.MathUtils.lerp(1.15, 1.0, smoothstep(7, 16, totalSpeedSub)) : 1.0;
+        const surfGripLong = (wOff ? 0.72 : (1.0 + rut * 0.09 - edge * 0.16)) * (1.0 - hydroLoss);
+        const surfGripLat = (wOff ? 0.62 : (1.0 + rut * 0.10 - edge * 0.19)) * (1.0 - hydroLoss) * lowSpdFrontBite;
+        const muLongI = surf.muLong * carGripScale * surfGripLong;
+        const muLatI = surf.muLat * carGripScale * surfGripLat;
 
         const Fz = this.wheelLoadFz[i];
         const nomFz = isFront ? nomWheelLoadF : nomWheelLoadR;
@@ -939,9 +987,12 @@ export class RallyCarPhysics {
         const tireB = isFront ? surf.B : surf.B * 0.94;
         let FyW = pacejkaNorm(this.wheelAlphaLagged[i], tireB, surf.C, surf.E) * fLatMax * latBudget;
 
-        // Per-wheel rolling resistance + Gravel Dig-In ("Плуг") + Lateral Gravel Buttress!
-        const crrI = wOff ? 26 : (surf.rollingNPerMs * 0.25 + edge * 8);
-        const FrrW = -crrI * vWheelLong;
+        // Per-wheel rolling resistance + Puddle Hydroplane Drag Kick + Gravel Dig-In ("Плуг")!
+        const crrI = wOff ? 34 : (surf.rollingNPerMs * 0.25 + edge * 13 + puddleW * 24);
+        const puddleQuadDrag = puddleW > 0.05 && Math.abs(vWheelLong) > 7.5
+          ? -Math.sign(vWheelLong) * puddleW * 16.5 * Math.pow(Math.abs(vWheelLong) - 7.5, 1.45)
+          : 0;
+        const FrrW = -crrI * vWheelLong + puddleQuadDrag;
 
         const gravelIntensity = Math.min(1, surf.gravelDigFactor + edge * 0.7 + (wOff ? 0.5 : 0));
         const absAlphaDeg = Math.abs(THREE.MathUtils.radToDeg(this.wheelAlphaLagged[i]));

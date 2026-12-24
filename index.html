@@ -2657,6 +2657,14 @@ function createRallyCar80s(THREE, options = {}) {
   // =========================================================================
   // 6. ULTRA-DETAILED RALLY COCKPIT (CARBON, ALCANTARA, DIAMOND-PLATE, 3D SWITCHES!)
   // =========================================================================
+  let steerGrp = null;
+  let shifterPivot = null;
+  let handbrakePivot = null;
+  let shiftLedMats = [];
+  let shiftLedColors = [0x1be34a, 0x1be34a, 0xffd400, 0xffd400, 0xff2828, 0xff2828];
+  let redrawDigitalDash = null;
+
+
   if (isLod1) {
     const lodDash = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.24, 0.42), darkTrimMat);
     lodDash.position.set(0, 0.88, 0.64);
@@ -2899,17 +2907,124 @@ function createRallyCar80s(THREE, options = {}) {
     bodyGroup.add(ring);
   }
 
-  // Digital LED RPM shift-light strip mounted atop steering column!
+  // Animated Digital LED RPM shift-light strip + Live Group B Digital Telemetry Dash!
+  const cockpitAnimState = {
+    steerWheelRot: 0,
+    hbAngle: 0,
+    shiftKick: 0,
+    shiftVel: 0,
+    lastGear: 1,
+    dashTimer: 0,
+    dashLastKey: '',
+    flashPhase: 0,
+    isCockpit: false,
+  };
+
+  const shiftPodGroup = new THREE.Group();
+  bodyGroup.add(shiftPodGroup);
+  dynamicBodyPivots.push(shiftPodGroup);
+
   const shiftPod = new THREE.Mesh(createRoundedBoxGeo(0.16, 0.024, 0.028, 0.006, 0.003), rubberMat);
-  shiftPod.position.set(0.38, 1.045, 0.29);
-  bodyGroup.add(shiftPod);
-  const yellowLedMat = new THREE.MeshBasicMaterial({ color: 0xf5d424 });
-  const shiftMats = [greenLedMat, greenLedMat, yellowLedMat, yellowLedMat, redLedMat, redLedMat];
+  shiftPod.position.set(0.38, 1.058, 0.295);
+  shiftPodGroup.add(shiftPod);
+
+  shiftLedMats = [];
   for (let sl = 0; sl < 6; sl++) {
-    const sLed = new THREE.Mesh(new THREE.SphereGeometry(0.0055, isUltra ? 8 : 5, isUltra ? 6 : 4), shiftMats[sl]);
-    sLed.position.set(0.38 - 0.055 + sl * 0.022, 1.045, 0.275);
-    bodyGroup.add(sLed);
+    const lMat = new THREE.MeshBasicMaterial({ color: 0x16181c, toneMapped: false });
+    shiftLedMats.push(lMat);
+    const sLed = new THREE.Mesh(new THREE.SphereGeometry(0.0062, isUltra ? 8 : 6, isUltra ? 6 : 4), lMat);
+    sLed.position.set(0.38 - 0.055 + sl * 0.022, 1.058, 0.280);
+    shiftPodGroup.add(sLed);
   }
+
+  // Live 256x128 Group B Digital Rally Dash (Gear, KM/H, RPM & Turbo Boost bar)
+  const dashCanvas = document.createElement('canvas');
+  dashCanvas.width = 256;
+  dashCanvas.height = 128;
+  const dashCtx = dashCanvas.getContext('2d');
+  const dashTex = new THREE.CanvasTexture(dashCanvas);
+  dashTex.colorSpace = THREE.SRGBColorSpace;
+  dashTex.generateMipmaps = false;
+  dashTex.minFilter = THREE.LinearFilter;
+  dashTex.magFilter = THREE.LinearFilter;
+
+  redrawDigitalDash = function(gear, speedKmh, rpmNorm, boostNorm) {
+    if (!dashCtx) return;
+    dashCtx.fillStyle = '#090c10';
+    dashCtx.fillRect(0, 0, 256, 128);
+    // Subtle bezel border
+    dashCtx.strokeStyle = '#2a3340';
+    dashCtx.lineWidth = 3;
+    dashCtx.strokeRect(2, 2, 252, 124);
+
+    // Top RPM bar (16 segments)
+    const segs = 16;
+    const activeSegs = Math.round(Math.max(0, Math.min(1, rpmNorm)) * segs);
+    for (let s = 0; s < segs; s++) {
+      const col = s < 10 ? '#22e55c' : (s < 13 ? '#facc15' : '#ff2e2e');
+      dashCtx.fillStyle = s < activeSegs ? col : '#182028';
+      dashCtx.fillRect(10 + s * 14.8, 10, 12, 14);
+    }
+
+    // Center Gear box
+    dashCtx.fillStyle = '#141a22';
+    dashCtx.fillRect(12, 32, 64, 62);
+    dashCtx.strokeStyle = '#f5c424';
+    dashCtx.lineWidth = 2;
+    dashCtx.strokeRect(12, 32, 64, 62);
+    dashCtx.fillStyle = '#fff5d6';
+    dashCtx.font = 'bold 48px monospace';
+    dashCtx.textAlign = 'center';
+    dashCtx.textBaseline = 'middle';
+    dashCtx.fillText(String(gear), 44, 66);
+
+    // Right Speed readout
+    dashCtx.fillStyle = '#f8fafc';
+    dashCtx.font = 'bold 42px monospace';
+    dashCtx.textAlign = 'right';
+    dashCtx.fillText(String(Math.round(speedKmh)).padStart(3, ' '), 212, 62);
+    dashCtx.fillStyle = '#94a3b8';
+    dashCtx.font = 'bold 14px monospace';
+    dashCtx.fillText('KM/H', 244, 74);
+
+    // Bottom Turbo Boost bar
+    dashCtx.fillStyle = '#94a3b8';
+    dashCtx.font = 'bold 12px monospace';
+    dashCtx.textAlign = 'left';
+    dashCtx.fillText('TURBO', 12, 111);
+    dashCtx.fillStyle = '#182028';
+    dashCtx.fillRect(62, 102, 182, 14);
+    const bFill = Math.max(0, Math.min(1, boostNorm)) * 182;
+    dashCtx.fillStyle = boostNorm > 0.72 ? '#ff6b1a' : '#38bdf8';
+    dashCtx.fillRect(62, 102, bFill, 14);
+    dashTex.needsUpdate = true;
+  }
+  redrawDigitalDash(1, 0, 0.15, 0);
+
+  const dashScreenMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.185, 0.088),
+    new THREE.MeshBasicMaterial({ map: dashTex, toneMapped: false })
+  );
+  dashScreenMesh.position.set(0.38, 1.005, 0.315);
+  dashScreenMesh.rotation.y = Math.PI;
+  dashScreenMesh.rotation.x = 0.16;
+  shiftPodGroup.add(dashScreenMesh);
+
+  // Interior Rearview Mirror mounted on upper windshield header
+  const mirrorStem = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.09, 6), darkTrimMat);
+  mirrorStem.position.set(0.0, 1.355, 0.39);
+  shiftPodGroup.add(mirrorStem);
+  const mirrorHousing = new THREE.Mesh(createRoundedBoxGeo(0.19, 0.052, 0.022, 0.006, 0.003), darkTrimMat);
+  mirrorHousing.position.set(0.0, 1.308, 0.38);
+  mirrorHousing.rotation.y = -0.14;
+  shiftPodGroup.add(mirrorHousing);
+  const mirrorGlass = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.175, 0.040),
+    new THREE.MeshBasicMaterial({ color: 0x6ea8c9, toneMapped: false })
+  );
+  mirrorGlass.position.set(0.0, 1.308, 0.368);
+  mirrorGlass.rotation.y = Math.PI - 0.14;
+  shiftPodGroup.add(mirrorGlass);
 
   // Co-driver Halda Twinmaster rally computer with glowing LED screen + flexible map light!
   const tripMeter = new THREE.Mesh(createRoundedBoxGeo(0.28, 0.12, 0.14, 0.016, 0.008), carbonMat);
@@ -2934,10 +3049,11 @@ function createRallyCar80s(THREE, options = {}) {
     bodyGroup.add(stalk);
   }
 
-  const steerGrp = new THREE.Group();
+  steerGrp = new THREE.Group();
   steerGrp.position.set(0.38, 0.99, 0.21);
   steerGrp.rotation.x = -0.32;
   bodyGroup.add(steerGrp);
+  dynamicBodyPivots.push(steerGrp);
   steerGrp.add(new THREE.Mesh(new THREE.TorusGeometry(0.150, 0.021, isUltra ? 14 : 8, isUltra ? 32 : 20), alcantaraDashMat));
   const topMark = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.046, 0.046), yellowMat);
   topMark.position.set(0, 0.150, 0);
@@ -2962,12 +3078,16 @@ function createRallyCar80s(THREE, options = {}) {
   const shiftBase = new THREE.Mesh(createRoundedBoxGeo(0.12, 0.08, 0.16, 0.015, 0.006), alloyMat);
   shiftBase.position.set(-0.04, 0.63, 0.16);
   bodyGroup.add(shiftBase);
+  shifterPivot = new THREE.Group();
+  shifterPivot.position.set(-0.04, 0.65, 0.16);
+  bodyGroup.add(shifterPivot);
+  dynamicBodyPivots.push(shifterPivot);
   const shifter = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.013, 0.34, 10), chromeMat);
-  shifter.position.set(-0.04, 0.80, 0.16);
-  bodyGroup.add(shifter);
+  shifter.position.set(0, 0.15, 0);
+  shifterPivot.add(shifter);
   const shiftKnob = new THREE.Mesh(new THREE.SphereGeometry(0.027, 14, 12), carbonMat);
-  shiftKnob.position.set(-0.04, 0.97, 0.16);
-  bodyGroup.add(shiftKnob);
+  shiftKnob.position.set(0, 0.32, 0);
+  shifterPivot.add(shiftKnob);
 
   const hbBase = new THREE.Mesh(createRoundedBoxGeo(0.07, 0.10, 0.12, 0.012, 0.005), alloyMat);
   hbBase.position.set(0.08, 0.64, 0.04);
@@ -2979,14 +3099,18 @@ function createRallyCar80s(THREE, options = {}) {
   // Braided blue hydraulic handbrake line running along tunnel
   bodyGroup.add(makeTube([[0.08, 0.66, -0.12], [0.09, 0.61, -0.28], [0.06, 0.60, -0.58]], 0.006, braidedBlueMat, 14, 6));
 
+  handbrakePivot = new THREE.Group();
+  handbrakePivot.position.set(0.08, 0.65, 0.04);
+  bodyGroup.add(handbrakePivot);
+  dynamicBodyPivots.push(handbrakePivot);
   const hbStick = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.014, 0.42, 10), chromeMat);
-  hbStick.position.set(0.08, 0.85, 0.01);
+  hbStick.position.set(0, 0.20, -0.03);
   hbStick.rotation.x = -0.16;
-  bodyGroup.add(hbStick);
+  handbrakePivot.add(hbStick);
   const hbGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.019, 0.12, 12), harnessMat);
-  hbGrip.position.set(0.08, 1.02, -0.02);
+  hbGrip.position.set(0, 0.37, -0.06);
   hbGrip.rotation.x = -0.16;
-  bodyGroup.add(hbGrip);
+  handbrakePivot.add(hbGrip);
 
   // 6D. WELDED ROLL CAGE + FIA BLACK FOAM PADDING + ZIP TIES + BOLTED STEEL FLOOR PLATES!
   const cageR = 0.024;
@@ -4058,10 +4182,66 @@ function createRallyCar80s(THREE, options = {}) {
     }
   }
 
+  function setCockpitMode(isCockpit) {
+    cockpitAnimState.isCockpit = !!isCockpit;
+    glassMat.opacity = cockpitAnimState.isCockpit ? 0.11 : 0.36;
+  }
+
+  function updateCockpit(dt, st = {}) {
+    const cdt = Math.min(0.05, Math.max(0.001, dt || 0.016));
+    // 1. Steering wheel spin (±360 deg quick-rack rally lock)
+    const steerNorm = Math.max(-1, Math.min(1, st.steerNorm || 0));
+    const targetWheelRot = steerNorm * Math.PI * 1.65;
+    cockpitAnimState.steerWheelRot += (targetWheelRot - cockpitAnimState.steerWheelRot) * (1 - Math.exp(-20 * cdt));
+    if (steerGrp) steerGrp.rotation.z = cockpitAnimState.steerWheelRot;
+
+    // 2. Hydraulic handbrake pull rearward
+    const hb = Math.max(0, Math.min(1, st.handbrake || 0));
+    const targetHb = -hb * 0.46;
+    cockpitAnimState.hbAngle += (targetHb - cockpitAnimState.hbAngle) * (1 - Math.exp(-18 * cdt));
+    if (handbrakePivot) handbrakePivot.rotation.x = cockpitAnimState.hbAngle;
+
+    // 3. Sequential shifter kick on gear change
+    const gear = st.gear || 1;
+    if (gear !== cockpitAnimState.lastGear) {
+      const dir = gear > cockpitAnimState.lastGear ? -1 : 1;
+      cockpitAnimState.shiftVel += dir * 3.8;
+      cockpitAnimState.lastGear = gear;
+    }
+    cockpitAnimState.shiftVel += (-160 * cockpitAnimState.shiftKick - 18 * cockpitAnimState.shiftVel) * cdt;
+    cockpitAnimState.shiftKick = Math.max(-0.24, Math.min(0.24, cockpitAnimState.shiftKick + cockpitAnimState.shiftVel * cdt));
+    if (shifterPivot) shifterPivot.rotation.x = cockpitAnimState.shiftKick;
+
+    // 4. Live RPM Shift-Light LEDs (zero texture uploads)
+    const rpmNorm = Math.max(0, Math.min(1, st.rpmNorm || 0));
+    cockpitAnimState.flashPhase += cdt * Math.PI * 2 * 14;
+    const redlineFlash = rpmNorm >= 0.94 ? (Math.sin(cockpitAnimState.flashPhase) > 0) : false;
+    for (let i = 0; i < shiftLedMats.length; i++) {
+      const thresh = 0.56 + i * 0.065;
+      const lit = rpmNorm >= 0.94 ? redlineFlash : (rpmNorm >= thresh);
+      shiftLedMats[i].color.setHex(lit ? shiftLedColors[i] : 0x16181c);
+    }
+
+    // 5. Throttled Digital Dash CanvasTexture update (~15 Hz or on gear change)
+    if (cockpitAnimState.isCockpit) {
+      cockpitAnimState.dashTimer += cdt;
+      const spdInt = Math.round(st.speedKmh || 0);
+      const boostNorm = Math.max(0, Math.min(1, st.turboBoost || 0));
+      const key = `${gear}|${spdInt}|${Math.round(rpmNorm * 16)}|${Math.round(boostNorm * 20)}`;
+      if (cockpitAnimState.dashTimer >= 0.066 && key !== cockpitAnimState.dashLastKey) {
+        cockpitAnimState.dashTimer = 0;
+        cockpitAnimState.dashLastKey = key;
+        if (redrawDigitalDash) redrawDigitalDash(gear, spdInt, rpmNorm, boostNorm);
+      }
+    }
+  }
+
   return {
     root,
     bodyGroup,
     updateDynamicBody,
+    updateCockpit,
+    setCockpitMode,
     setSuspensionOffsets,
     setBrakeHeat,
     wheels,
@@ -4159,6 +4339,12 @@ function createWrappedRallyCar80s(opts = {}) {
   };
   wrapper.userData.updateDynamicBody = (dt, state) => {
     if (car.updateDynamicBody) car.updateDynamicBody(dt, state);
+  };
+  wrapper.userData.updateCockpit = (dt, state) => {
+    if (car.updateCockpit) car.updateCockpit(dt, state);
+  };
+  wrapper.userData.setCockpitMode = (isCockpit) => {
+    if (car.setCockpitMode) car.setCockpitMode(isCockpit);
   };
   wrapper.userData.dispose = () => car.dispose(false);
 
@@ -5012,8 +5198,80 @@ function generateTrackLayout(rawSeed = 'HARVEST-84', mode = 'circuit') {
 return { normalizeSeed, randomSeedCode, cyrb128, createSeededRng, generateTrackLayout, PRESET_SEEDS };
 })();
 
-// === js/assets/models/GoldenHarvestWorldPack.js ===
+// === js/world/RoadPuddleField.js ===
 const __m7 = (() => {
+/**
+ * GOLDEN HARVEST RALLY 3D — RoadPuddleField.js
+ * Single source of truth for deterministic wet/muddy puddle patches on the gravel road.
+ * Exact mathematical parity with the GLSL road shader in TrackBuilder.js (integer-free highp hash).
+ *
+ * Road UV convention:
+ *   u in [0, 1] across track width (0.5 = centerline, 0.32 & 0.68 = wheel ruts)
+ *   v = track distance along centerline in road-UV units (dist / 8.0)
+ */
+
+const PUDDLE_CONFIG = {
+  freqU: 1.6,
+  freqV: 0.085,
+  thresholdLow: 0.66,
+  thresholdHigh: 0.80,
+  rutU1: 0.32,
+  rutU2: 0.68,
+  rutWidth: 0.14,
+};
+
+function fract(x) {
+  return x - Math.floor(x);
+}
+
+function hash21(px, py) {
+  let x = fract(px * 123.34);
+  let y = fract(py * 456.21);
+  const d = x * (x + 45.32) + y * (y + 45.32);
+  x += d;
+  y += d;
+  return fract(x * y);
+}
+
+function smoothstep(e0, e1, x) {
+  const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
+  return t * t * (3 - 2 * t);
+}
+
+function valueNoise(px, py) {
+  const ix = Math.floor(px);
+  const iy = Math.floor(py);
+  let fx = px - ix;
+  let fy = py - iy;
+  fx = fx * fx * (3 - 2 * fx);
+  fy = fy * fy * (3 - 2 * fy);
+  const a = hash21(ix, iy);
+  const b = hash21(ix + 1, iy);
+  const c = hash21(ix, iy + 1);
+  const d = hash21(ix + 1, iy + 1);
+  return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+}
+
+/**
+ * Sample deterministic puddle wetness in [0, 1] for road UV (u, v).
+ * Returns 0 on outer grass shoulders (u < 0.08 || u > 0.92).
+ */
+function samplePuddleWetness(u, v) {
+  if (u < 0.08 || u > 0.92) return 0;
+  const n =
+    valueNoise(u * PUDDLE_CONFIG.freqU, v * PUDDLE_CONFIG.freqV) * 0.68 +
+    valueNoise(u * PUDDLE_CONFIG.freqU * 2.13 + 7.1, v * PUDDLE_CONFIG.freqV * 2.13 + 3.4) * 0.32;
+  const r1 = 1.0 - smoothstep(0.0, PUDDLE_CONFIG.rutWidth, Math.abs(u - PUDDLE_CONFIG.rutU1));
+  const r2 = 1.0 - smoothstep(0.0, PUDDLE_CONFIG.rutWidth, Math.abs(u - PUDDLE_CONFIG.rutU2));
+  const rutBias = Math.max(r1, r2) * 0.14;
+  return smoothstep(PUDDLE_CONFIG.thresholdLow, PUDDLE_CONFIG.thresholdHigh, n + rutBias);
+}
+
+return { samplePuddleWetness, PUDDLE_CONFIG };
+})();
+
+// === js/assets/models/GoldenHarvestWorldPack.js ===
+const __m8 = (() => {
 /**
  * GOLDEN HARVEST RALLY 3D — GoldenHarvestWorldPack.js
  * Ported directly from Golden Harvest 3D's beloved stylized cartoon art engine:
@@ -5032,6 +5290,73 @@ const _windUniform = { value: 0.0 };
 const _carWakePos = { value: new THREE.Vector3(0, -100, 0) };
 // .x = vx, .z = vz, .y = normalized speed (0..1.4)
 const _carWakeVel = { value: new THREE.Vector3(0, 0, 0) };
+const _atmoUniforms = {
+  uAtmoNearColor: { value: new THREE.Color(0xf3dfba) },
+  uAtmoFarColor: { value: new THREE.Color(0xbcdbf2) },
+  uAtmoSunColor: { value: new THREE.Color(0xffe4a8) },
+  uAtmoSunDir: { value: new THREE.Vector3(0.42, 0.58, -0.70).normalize() },
+  uAtmoDensity: { value: 0.00145 },
+  uAtmoHeightFalloff: { value: 0.022 },
+  uAtmoBaseHeight: { value: 4.0 },
+};
+
+function setWorldAtmoPreset(isSunset, sunDirVec = null) {
+  if (isSunset) {
+    _atmoUniforms.uAtmoNearColor.value.setHex(0xf2a25c);
+    _atmoUniforms.uAtmoFarColor.value.setHex(0x88526e);
+    _atmoUniforms.uAtmoSunColor.value.setHex(0xffc66e);
+    _atmoUniforms.uAtmoDensity.value = 0.00195;
+    _atmoUniforms.uAtmoHeightFalloff.value = 0.026;
+  } else {
+    _atmoUniforms.uAtmoNearColor.value.setHex(0xf3dfba);
+    _atmoUniforms.uAtmoFarColor.value.setHex(0xbcdbf2);
+    _atmoUniforms.uAtmoSunColor.value.setHex(0xffe4a8);
+    _atmoUniforms.uAtmoDensity.value = 0.00145;
+    _atmoUniforms.uAtmoHeightFalloff.value = 0.022;
+  }
+  if (sunDirVec) _atmoUniforms.uAtmoSunDir.value.copy(sunDirVec).normalize();
+}
+
+function _patchAerialHaze(mat) {
+  const prevKey = mat.customProgramCacheKey ? mat.customProgramCacheKey() : '';
+  mat.customProgramCacheKey = () => prevKey + '|ghr-atmo-haze-v1';
+  const prevCompile = mat.onBeforeCompile;
+  mat.onBeforeCompile = (shader, renderer) => {
+    if (prevCompile) prevCompile(shader, renderer);
+    Object.assign(shader.uniforms, _atmoUniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <fog_pars_vertex>', '#include <fog_pars_vertex>\nvarying vec3 vAtmoWorldPos;')
+      .replace('#include <fog_vertex>', `#include <fog_vertex>
+        vec4 atmoWp = vec4(transformed, 1.0);
+        #ifdef USE_INSTANCING
+          atmoWp = instanceMatrix * atmoWp;
+        #endif
+        vAtmoWorldPos = (modelMatrix * atmoWp).xyz;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <fog_pars_fragment>', `#include <fog_pars_fragment>
+        varying vec3 vAtmoWorldPos;
+        uniform vec3 uAtmoNearColor;
+        uniform vec3 uAtmoFarColor;
+        uniform vec3 uAtmoSunColor;
+        uniform vec3 uAtmoSunDir;
+        uniform float uAtmoDensity;
+        uniform float uAtmoHeightFalloff;
+        uniform float uAtmoBaseHeight;`)
+      .replace('#include <fog_fragment>', `#ifdef USE_FOG
+        vec3 atmoToFrag = vAtmoWorldPos - cameraPosition;
+        float atmoDist = length(atmoToFrag);
+        vec3 atmoDir = atmoToFrag / max(atmoDist, 0.0001);
+        float heightFactor = exp(-max(0.0, vAtmoWorldPos.y - uAtmoBaseHeight) * uAtmoHeightFalloff);
+        float distFog = 1.0 - exp(-atmoDist * uAtmoDensity * mix(0.38, 1.18, heightFactor));
+        float atmoFactor = clamp(distFog, 0.0, 0.92);
+        vec3 atmoCol = mix(uAtmoNearColor, uAtmoFarColor, smoothstep(0.0, 1.0, atmoFactor));
+        float sunScatter = pow(max(dot(atmoDir, uAtmoSunDir), 0.0), 5.0);
+        atmoCol = mix(atmoCol, uAtmoSunColor, sunScatter * 0.55);
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, atmoCol, atmoFactor);
+      #endif`);
+  };
+  return mat;
+}
 
 function _injectSlipstreamWake(mat, bendStrength = 0.42, baseSway = 0.14) {
   mat.customProgramCacheKey = () => `gh-slipstream-${bendStrength.toFixed(3)}-${baseSway.toFixed(3)}`;
@@ -6972,11 +7297,11 @@ function buildScenicMountainBackdrop(centerX = 160, centerZ = 40, minSafeRadius 
   grp.name = 'ScenicMountainBackdrop';
   const gradMap = createToonGradientMap();
 
-  const hillGreenMat = new THREE.MeshToonMaterial({ color: 0x52ad3b, gradientMap: gradMap });
-  const hillGoldMat = new THREE.MeshToonMaterial({ color: 0xe6bc47, gradientMap: gradMap });
-  const mtnNearMat = new THREE.MeshToonMaterial({ color: 0x568fb0, gradientMap: gradMap });
-  const mtnFarMat = new THREE.MeshToonMaterial({ color: 0x76abc9, gradientMap: gradMap });
-  const snowCapMat = new THREE.MeshToonMaterial({ color: 0xf4f7fa, gradientMap: gradMap });
+  const hillGreenMat = _patchAerialHaze(new THREE.MeshToonMaterial({ color: 0x52ad3b, gradientMap: gradMap }));
+  const hillGoldMat = _patchAerialHaze(new THREE.MeshToonMaterial({ color: 0xe6bc47, gradientMap: gradMap }));
+  const mtnNearMat = _patchAerialHaze(new THREE.MeshToonMaterial({ color: 0x568fb0, gradientMap: gradMap }));
+  const mtnFarMat = _patchAerialHaze(new THREE.MeshToonMaterial({ color: 0x76abc9, gradientMap: gradMap }));
+  const snowCapMat = _patchAerialHaze(new THREE.MeshToonMaterial({ color: 0xf4f7fa, gradientMap: gradMap }));
 
   // Layer 1: 22 Rolling Midground Hills strictly OUTSIDE the entire track loop!
   const hillGeo = new THREE.SphereGeometry(66, 14, 10);
@@ -7056,11 +7381,11 @@ function buildCountrysideBirds(centerX = 160, centerZ = 40) {
   return root;
 }
 
-return { resetGoldenHarvestAnimations, resetPerchedBirdFlocks, updateGoldenHarvestAnimations, createToonGradientMap, createGoldenHarvestSkyDome, createGoldenHarvestClouds, createMeadowGrassTexture, createCountryRallyRoadTextures, buildFarmBarn, buildFarmWindmill, buildHayBale, buildWoodFenceSection, buildContinuousRanchFence, buildCountrysideInstancedFoliage, buildRoadsideGrassTufts, buildHaystack, buildCartoonTractor, buildRallyBollard, buildFestivalFlagPole, buildPerchedBirdFlock, buildScenicMountainBackdrop, buildCountrysideBirds };
+return { setWorldAtmoPreset, resetGoldenHarvestAnimations, resetPerchedBirdFlocks, updateGoldenHarvestAnimations, createToonGradientMap, createGoldenHarvestSkyDome, createGoldenHarvestClouds, createMeadowGrassTexture, createCountryRallyRoadTextures, buildFarmBarn, buildFarmWindmill, buildHayBale, buildWoodFenceSection, buildContinuousRanchFence, buildCountrysideInstancedFoliage, buildRoadsideGrassTufts, buildHaystack, buildCartoonTractor, buildRallyBollard, buildFestivalFlagPole, buildPerchedBirdFlock, buildScenicMountainBackdrop, buildCountrysideBirds };
 })();
 
 // === js/assets/models/CanyonCartoonPack.js ===
-const __m8 = (() => {
+const __m9 = (() => {
 /**
  * NEON RALLY 3D — CanyonCartoonPack.js
  * Complete stylized cartoon 3D asset library for the Red Rock Canyon stage (Packs 1–4, v2 High Detail):
@@ -8120,6 +8445,7 @@ const __m5 = (() => {
 /* external three */
 const {  getStageById  } = __m4;
 const {  generateTrackLayout, createSeededRng, normalizeSeed  } = __m6;
+const {  samplePuddleWetness  } = __m7;
 function yieldToMain() {
   if (typeof globalThis !== 'undefined' && globalThis.scheduler && typeof globalThis.scheduler.yield === 'function') {
     return globalThis.scheduler.yield();
@@ -8176,14 +8502,15 @@ const {
   buildPerchedBirdFlock,
   resetPerchedBirdFlocks,
   buildScenicMountainBackdrop,
+  setWorldAtmoPreset,
   buildCountrysideBirds,
- } = __m7;
+ } = __m8;
 const { 
   buildStartFinishArch,
   buildTurnChevron,
   buildDist100Sign,
   buildTireWall,
- } = __m8;
+ } = __m9;
 function mulberry32(seed) {
   let a = seed >>> 0;
   return () => {
@@ -8616,6 +8943,12 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
   const grassTex = createMeadowGrassTexture(1024);
 
   const toonGrad = createToonGradientMap();
+  const roadShaderUniforms = {
+    uSunDir: { value: new THREE.Vector3(0.48, 0.62, -0.52).normalize() },
+    uSkyReflect: { value: new THREE.Color(0xbce0ff) },
+    uSunSpec: { value: new THREE.Color(0xfff4d4) },
+    uPuddleEnable: { value: 1.0 },
+  };
   const roadMat = new THREE.MeshToonMaterial({
     map: roadTex.map,
     gradientMap: toonGrad,
@@ -8625,6 +8958,74 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
     polygonOffsetFactor: -3,
     polygonOffsetUnits: -3,
   });
+  roadMat.userData.roadUniforms = roadShaderUniforms;
+  roadMat.customProgramCacheKey = () => 'ghr-gravel-puddle-v1';
+  roadMat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, roadShaderUniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vGhrRoadUv;\nvarying vec3 vGhrRoadWp;\nvarying vec3 vGhrRoadWn;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vGhrRoadUv = uv;
+        vGhrRoadWp = (modelMatrix * vec4(transformed, 1.0)).xyz;
+        vGhrRoadWn = normalize(mat3(modelMatrix) * objectNormal);`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec2 vGhrRoadUv;
+        varying vec3 vGhrRoadWp;
+        varying vec3 vGhrRoadWn;
+        uniform vec3 uSunDir;
+        uniform vec3 uSkyReflect;
+        uniform vec3 uSunSpec;
+        uniform float uPuddleEnable;
+
+        highp float ghrHash21(highp vec2 p) {
+          p = fract(p * vec2(123.34, 456.21));
+          p += dot(p, p + 45.32);
+          return fract(p.x * p.y);
+        }
+        highp float ghrNoise(highp vec2 p) {
+          highp vec2 i = floor(p);
+          highp vec2 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          float a = ghrHash21(i);
+          float b = ghrHash21(i + vec2(1.0, 0.0));
+          float c = ghrHash21(i + vec2(0.0, 1.0));
+          float d = ghrHash21(i + vec2(1.0, 1.0));
+          return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+        }
+        float ghrPuddleMask(highp vec2 uv) {
+          if (uv.x < 0.08 || uv.x > 0.92) return 0.0;
+          float n = ghrNoise(uv * vec2(1.6, 0.085)) * 0.68
+                  + ghrNoise(uv * vec2(1.6 * 2.13, 0.085 * 2.13) + vec2(7.1, 3.4)) * 0.32;
+          float r1 = 1.0 - smoothstep(0.0, 0.14, abs(uv.x - 0.32));
+          float r2 = 1.0 - smoothstep(0.0, 0.14, abs(uv.x - 0.68));
+          float rutBias = max(r1, r2) * 0.14;
+          return smoothstep(0.66, 0.80, n + rutBias);
+        }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        float ghrPebble = ghrNoise(vGhrRoadUv * vec2(78.0, 11.5));
+        float ghrMicro = ghrNoise(vGhrRoadUv * vec2(165.0, 24.0));
+        float ghrRut1 = 1.0 - smoothstep(0.04, 0.13, abs(vGhrRoadUv.x - 0.32));
+        float ghrRut2 = 1.0 - smoothstep(0.04, 0.13, abs(vGhrRoadUv.x - 0.68));
+        float ghrRutMask = max(ghrRut1, ghrRut2);
+        float ghrWet = ghrPuddleMask(vGhrRoadUv) * uPuddleEnable;
+        diffuseColor.rgb *= mix(0.92, 1.08, ghrPebble * 0.65 + ghrMicro * 0.35);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.84, 0.78, 0.72), ghrRutMask * 0.34);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.24, 0.17, 0.11), ghrWet * 0.68);`)
+      .replace('#include <dithering_fragment>', `
+        vec3 ghrV = normalize(cameraPosition - vGhrRoadWp);
+        vec3 ghrN = normalize(vGhrRoadWn);
+        vec3 ghrH = normalize(uSunDir + ghrV);
+        float ghrGlint = pow(max(dot(ghrN, ghrH), 0.0), 22.0) * (0.06 + 0.10 * ghrMicro) * (1.0 - ghrWet);
+        gl_FragColor.rgb += uSunSpec * ghrGlint;
+        if (ghrWet > 0.02) {
+          float ghrNdotV = max(dot(ghrN, ghrV), 0.0);
+          float ghrFresnel = 0.06 + 0.94 * pow(1.0 - ghrNdotV, 3.6);
+          float ghrSpec = pow(max(dot(ghrN, ghrH), 0.0), 84.0);
+          gl_FragColor.rgb += (uSkyReflect * ghrFresnel * 0.52 + uSunSpec * ghrSpec * 1.15) * ghrWet;
+        }
+        #include <dithering_fragment>`);
+  };
   const shoulderMat = new THREE.MeshToonMaterial({
     map: grassTex,
     color: 0xffffff,
@@ -9205,6 +9606,10 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
     queryOut.progress = s.progress;
     queryOut.surfaceHeight = interpY + 0.03;
     queryOut.slopePitch = slopePitch;
+    const roadU = (lat / (roadHalfW + 0.85) + 1.0) * 0.5;
+    const roadV = (s.dist + along) * vScale;
+    queryOut.puddleWetness = queryOut.offRoad ? 0 : samplePuddleWetness(roadU, roadV);
+    queryOut.isBermEdge = !queryOut.offRoad && queryOut.absLateral > roadHalfW * 0.62;
     return queryOut;
   }
 
@@ -9398,6 +9803,19 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
       if (cloudsGroup?.userData?.cloudMat) {
         cloudsGroup.userData.cloudMat.color.setHex(isSunset ? 0xffcaa6 : 0xffffff);
       }
+      if (roadMat?.userData?.roadUniforms) {
+        const ru = roadMat.userData.roadUniforms;
+        if (isSunset) {
+          ru.uSunDir.value.set(0.55, 0.24, 0.45).normalize();
+          ru.uSkyReflect.value.setHex(0xffb470);
+          ru.uSunSpec.value.setHex(0xffd27a);
+        } else {
+          ru.uSunDir.value.set(0.48, 0.62, -0.52).normalize();
+          ru.uSkyReflect.value.setHex(0xbce0ff);
+          ru.uSunSpec.value.setHex(0xfff4d4);
+        }
+        setWorldAtmoPreset(isSunset, ru.uSunDir.value);
+      }
     },
     sunflowerSpots,
     resetReactiveWorld() {
@@ -9422,7 +9840,7 @@ return { buildRallyTrackAsync, buildRallyTrack };
 })();
 
 // === js/physics/RallyCarPhysics.js ===
-const __m9 = (() => {
+const __m10 = (() => {
 /**
  * NEON RALLY 3D — RallyCarPhysics.js (Physics v10 — Pure SIM PRO)
  *
@@ -9660,6 +10078,11 @@ class RallyCarPhysics {
     this.resetBannerTimer = 0;
     this.justAutoRespawned = false;
     this.backfireTimer = 0;
+    this.alsPopPulse = 0;
+    this._alsQueue = [];
+    this._alsCooldown = 0;
+    this.puddleWetnessSmooth = 0;
+    this.puddleSplashIntensity = 0;
     this._prevThrottle = 0;
     this.isLaunchControl = false;
     this.impactEvent = 0;
@@ -9782,6 +10205,11 @@ class RallyCarPhysics {
     this.roadSlopePitch = 0;
     this.suspBounce = 0;
     this.backfireTimer = 0;
+    this.alsPopPulse = 0;
+    this._alsQueue.length = 0;
+    this._alsCooldown = 0;
+    this.puddleWetnessSmooth = 0;
+    this.puddleSplashIntensity = 0;
     this._prevThrottle = 0;
     this.lastSampleIdx = 0;
     this.progress = 0;
@@ -9870,11 +10298,40 @@ class RallyCarPhysics {
     const brakeInput = THREE.MathUtils.clamp(input.brake || 0, 0, 1);
     const handbrakeInput = input.handbrake ? 1 : 0;
 
-    // WRC Anti-Lag exhaust pop on lift-off
-    if (this._prevThrottle > 0.60 && throttle < 0.15 && this.rpm > 4200 && this.speedMs > 9) {
-      this.backfireTimer = 0.15;
+    // Smooth surface puddle wetness blending (zero violent snap on touch controls)
+    const rawPuddle = (q && q.puddleWetness) ? q.puddleWetness : 0;
+    const puddleBlend = 1.0 - Math.exp(-clampedDt / 0.075);
+    this.puddleWetnessSmooth += (rawPuddle - this.puddleWetnessSmooth) * puddleBlend;
+    this.puddleSplashIntensity = (!this.isAirborne && this.puddleWetnessSmooth > 0.12 && this.speedMs > 5.0)
+      ? THREE.MathUtils.clamp(this.puddleWetnessSmooth * ((this.speedMs - 5.0) / 18.0), 0, 1)
+      : 0;
+
+    // Group B Rhythmic Multi-Pop Anti-Lag (ALS) Queue on throttle lift from boost
+    this.alsPopPulse = 0;
+    if (this._alsCooldown > 0) this._alsCooldown = Math.max(0, this._alsCooldown - clampedDt);
+    const throttleDrop = this._prevThrottle - throttle;
+    if (throttleDrop > 0.38 && this.turboBoost > 0.38 && this.rpm > 3700 && this.speedMs > 8 && this._alsQueue.length === 0 && this._alsCooldown <= 0) {
+      const popCount = 1 + (this.rpm > 5000 ? 1 : 0) + (this.turboBoost > 0.65 ? 1 : 0);
+      let tOff = 0.025 + Math.random() * 0.025;
+      for (let pi = 0; pi < popCount; pi++) {
+        this._alsQueue.push({
+          delay: tOff,
+          intensity: THREE.MathUtils.clamp((0.68 + 0.32 * this.turboBoost) * (1.0 - pi * 0.20), 0.38, 1.0),
+        });
+        tOff += 0.068 + Math.random() * 0.078;
+      }
+      this._alsCooldown = 0.36;
     }
     this._prevThrottle = throttle;
+
+    for (let qi = this._alsQueue.length - 1; qi >= 0; qi--) {
+      this._alsQueue[qi].delay -= clampedDt;
+      if (this._alsQueue[qi].delay <= 0) {
+        const popped = this._alsQueue.splice(qi, 1)[0];
+        this.backfireTimer = 0.095;
+        this.alsPopPulse = popped.intensity;
+      }
+    }
 
     // Real Rally Launch Control: hold Handbrake + Gas at standstill -> spools 100% boost + 5300 RPM ALS pops!
     const launchControl = handbrakeInput > 0.5 && throttle > 0.5 && this.speedMs < 1.8;
@@ -9882,22 +10339,25 @@ class RallyCarPhysics {
     if (launchControl) {
       this._lcPopTimer -= clampedDt;
       if (this._lcPopTimer <= 0) {
-        this.backfireTimer = 0.07;
-        this._lcPopTimer = 0.14 + Math.random() * 0.09;
+        this.backfireTimer = 0.075;
+        this.alsPopPulse = 0.85;
+        this._lcPopTimer = 0.13 + Math.random() * 0.08;
       }
     } else {
       this._lcPopTimer = 0;
     }
 
-    // Turbo spool + WRC Anti-Lag System (ALS)
+    // Authentic Group B Asymmetric Turbo Spool (perceptible lag <3400 RPM, explosive surge >4200 RPM) + ALS boost shelf
     const lfbActive = throttle > 0.2 && this.brakePressure > 0.15 && this.forwardSpeed > 6;
-    const alsFloor = this.rpm > 3500 ? ch.alsFloor : 0.0;
+    const alsActive = this.rpm > 3500;
+    const alsFloor = alsActive ? Math.max(ch.alsFloor || 0.28, 0.30 * smoothstep(3500, 5600, this.rpm)) : 0.0;
+    const spoolThresh = smoothstep(2500, 4300, this.rpm);
     const rawTargetBoost = launchControl
       ? 1.0
-      : ((throttle > 0.12 && this.rpm > 2200)
-        ? THREE.MathUtils.clamp((this.rpm - 2000) / 3300, 0.2, 1.0) * (lfbActive ? 1.0 : throttle)
-        : alsFloor);
-    const boostRate = launchControl ? 5.5 : (rawTargetBoost > this.turboBoost ? 3.5 : 2.0);
+      : Math.max(alsFloor, (lfbActive ? 1.0 : throttle) * spoolThresh);
+    const spoolUpRate = THREE.MathUtils.lerp(1.65, 5.4, smoothstep(3000, 4700, this.rpm));
+    const spoolDnRate = alsActive ? 2.2 : 5.2;
+    const boostRate = launchControl ? 6.0 : (rawTargetBoost > this.turboBoost ? spoolUpRate : spoolDnRate);
     this.turboBoost += (rawTargetBoost - this.turboBoost) * (1 - Math.exp(-boostRate * clampedDt));
 
     const wantBoost = !!(input.nitro && this.nitro > 4 && throttle >= 0.1 && brakeInput < 0.1);
@@ -10227,7 +10687,8 @@ class RallyCarPhysics {
       const onPower = throttle > 0.08 && !inReverseMode && !isBrakingReverseNow;
       if (throttle > 0.01 && !launchControl && this.shiftCutTimer <= 0 && !inReverseMode && !isBrakingReverseNow) {
         const revCutMul = this.revLimiterCut > 0 ? 0.35 : 1.0;
-        const turboMul = (0.88 + this.turboBoost * 0.22) * revCutMul;
+        const surgeCurve = smoothstep(3700, 5300, effectiveRpm);
+        const turboMul = (0.78 + this.turboBoost * (0.24 + 0.18 * surgeCurve)) * revCutMul;
         const engineNm = sampleEngineTorqueNm(effectiveRpm, ch.powerScale) * turboMul * (wantBoost ? 1.24 : 1.0);
         totalDriveTorque = engineNm * curGRatio * FINAL_DRIVE * DRIVETRAIN_EFF * throttle;
       } else if (inReverseMode && brakeInput > 0.05 && vFwd > -7.8) {
@@ -10263,8 +10724,9 @@ class RallyCarPhysics {
       const rDiffVisc = THREE.MathUtils.clamp((this.wheelOmega[3] - this.wheelOmega[2]) * 26 * rLockRate, -190, 190) * this.centerDiffCoupling;
 
       // Gear-dependent engine braking
+      const alsEbScale = effectiveRpm > 3600 ? 0.42 : 1.0;
       const engBrakeTotal = (!onPower && !inReverseMode && vFwd > 1.0)
-        ? (22 + effectiveRpm * 0.006) * curGRatio * FINAL_DRIVE * (1 - throttle)
+        ? (22 + effectiveRpm * 0.006) * curGRatio * FINAL_DRIVE * (1 - throttle) * alsEbScale
         : ((inReverseMode && brakeInput < 0.05 && vFwd < -0.3) ? 420 : 0);
 
       const driveTorque = [
@@ -10324,14 +10786,18 @@ class RallyCarPhysics {
         const alphaRaw = -Math.atan2(vWheelLat, lowSpdAlphaDenom); // Always opposes vWheelLat (both forward & reverse!)
         this.wheelAlphaLagged[i] += (alphaRaw - this.wheelAlphaLagged[i]) * relaxK;
 
-        // Per-wheel surface grip (Split-Mu + high-speed wet hydroplaning on Alpine!)
+        // 4-Surface Rally Tire Model: Packed Groove / Loose Berm / Slippery Grass / Wet Mud Puddles
         const edge = this.wheelEdgeFactor[i];
         const wOff = this.wheelOffRoad[i];
-        const hydroLoss = surf.wetHydroplane > 0 ? surf.wetHydroplane * smoothstep(26, 48, Math.abs(vFwd)) : 0;
+        const puddleW = wOff ? 0 : this.puddleWetnessSmooth;
+        const hydroLoss = (surf.wetHydroplane > 0 ? surf.wetHydroplane * smoothstep(26, 48, Math.abs(vFwd)) : 0)
+          + puddleW * 0.32 * smoothstep(6, 26, Math.abs(vFwd));
         const rut = this.wheelRutFactor[i] || 0;
-        const surfGripMul = (wOff ? 0.80 : (1.0 + rut * 0.08 - edge * 0.14)) * (1.0 - hydroLoss);
-        const muLongI = surf.muLong * carGripScale * surfGripMul;
-        const muLatI = surf.muLat * carGripScale * surfGripMul;
+        const lowSpdFrontBite = isFront ? THREE.MathUtils.lerp(1.15, 1.0, smoothstep(7, 16, totalSpeedSub)) : 1.0;
+        const surfGripLong = (wOff ? 0.72 : (1.0 + rut * 0.09 - edge * 0.16)) * (1.0 - hydroLoss);
+        const surfGripLat = (wOff ? 0.62 : (1.0 + rut * 0.10 - edge * 0.19)) * (1.0 - hydroLoss) * lowSpdFrontBite;
+        const muLongI = surf.muLong * carGripScale * surfGripLong;
+        const muLatI = surf.muLat * carGripScale * surfGripLat;
 
         const Fz = this.wheelLoadFz[i];
         const nomFz = isFront ? nomWheelLoadF : nomWheelLoadR;
@@ -10363,9 +10829,12 @@ class RallyCarPhysics {
         const tireB = isFront ? surf.B : surf.B * 0.94;
         let FyW = pacejkaNorm(this.wheelAlphaLagged[i], tireB, surf.C, surf.E) * fLatMax * latBudget;
 
-        // Per-wheel rolling resistance + Gravel Dig-In ("Плуг") + Lateral Gravel Buttress!
-        const crrI = wOff ? 26 : (surf.rollingNPerMs * 0.25 + edge * 8);
-        const FrrW = -crrI * vWheelLong;
+        // Per-wheel rolling resistance + Puddle Hydroplane Drag Kick + Gravel Dig-In ("Плуг")!
+        const crrI = wOff ? 34 : (surf.rollingNPerMs * 0.25 + edge * 13 + puddleW * 24);
+        const puddleQuadDrag = puddleW > 0.05 && Math.abs(vWheelLong) > 7.5
+          ? -Math.sign(vWheelLong) * puddleW * 16.5 * Math.pow(Math.abs(vWheelLong) - 7.5, 1.45)
+          : 0;
+        const FrrW = -crrI * vWheelLong + puddleQuadDrag;
 
         const gravelIntensity = Math.min(1, surf.gravelDigFactor + edge * 0.7 + (wOff ? 0.5 : 0));
         const absAlphaDeg = Math.abs(THREE.MathUtils.radToDeg(this.wheelAlphaLagged[i]));
@@ -10709,7 +11178,7 @@ return { RallyCarPhysics };
 })();
 
 // === js/assets/textures/tex_garage_and_vfx.js ===
-const __m11 = (() => {
+const __m12 = (() => {
 /**
  * tex_garage_and_vfx.js — 6th & Final Procedural Texture Generator
  * Shared PBR textures for the Garage Showroom (#29–#33) and in-game VFX particles:
@@ -10912,7 +11381,7 @@ return { createGarageFloorTextures, createDiamondPlateTexture, createCorrugatedW
 })();
 
 // === js/vfx/RallyVFX.js ===
-const __m10 = (() => {
+const __m11 = (() => {
 /**
  * NEON RALLY 3D — RallyVFX.js (v25 — AAA Stylized Rally Particles & Dynamic Lighting)
  * Zero-allocation pooled particle, skidmark, ember & atmospheric system:
@@ -10925,7 +11394,7 @@ const __m10 = (() => {
  *   - Radial jump-landing dust & gravel shockwave burst
  */
 /* external three */
-const {  createSoftParticleTexture  } = __m11;
+const {  createSoftParticleTexture  } = __m12;
 const POOL_SIZE = 220;
 const ROCK_POOL = 96;
 const SPARK_POOL = 48;
@@ -12415,6 +12884,28 @@ class RallyVFX {
     }
     if (rocksDirty) this.rockMesh.instanceMatrix.needsUpdate = true;
 
+    // 3B-2. Wet Mud / Water Puddle Splash Spray when driving through road puddles!
+    if (!physics.isAirborne && (physics.puddleSplashIntensity || 0) > 0.08 && this.densityScale > 0.15) {
+      const spInt = physics.puddleSplashIntensity * this.densityScale;
+      if (Math.random() < spInt * 0.85) {
+        const wSide = Math.random() > 0.5 ? 0.82 : -0.82;
+        const wx = physics.position.x + cosY * wSide + sinY * (Math.random() > 0.5 ? 1.15 : -1.15);
+        const wz = physics.position.z - sinY * wSide + cosY * (Math.random() > 0.5 ? 1.15 : -1.15);
+        const outX = cosY * wSide * (1.8 + Math.random() * 2.4);
+        const outZ = -sinY * wSide * (1.8 + Math.random() * 2.4);
+        this._spawn(
+          wx, physics.position.y + 0.14, wz,
+          outX + (Math.random() - 0.5) * 1.4,
+          2.2 + spInt * 3.2 + Math.random() * 1.4,
+          outZ + (Math.random() - 0.5) * 1.4,
+          0.32 + Math.random() * 0.22,
+          0.26, 0.85 + spInt * 0.45,
+          0.55 * spInt,
+          Math.random() > 0.42 ? 0xdbe9f4 : 0x5c432b
+        );
+      }
+    }
+
     // 3C. Exhaust Sparks & Embers on Backfire / Nitro!
     const activeFlame = physics.isBoosting || physics.backfireTimer > 0;
     if (activeFlame) {
@@ -12678,8 +13169,8 @@ const __m1 = (() => {
 const {  getVehicleById  } = __m2;
 const {  getStageById  } = __m4;
 const {  buildRallyTrack, buildRallyTrackAsync  } = __m5;
-const {  RallyCarPhysics  } = __m9;
-const {  RallyVFX  } = __m10;
+const {  RallyCarPhysics  } = __m10;
+const {  RallyVFX  } = __m11;
 const RACE_CAMERA_MODES = [
   { id: 'chase', label: 'Погоня' },
   { id: 'cockpit', label: 'Салон' },
@@ -12691,6 +13182,98 @@ const _desiredCamPos = new THREE.Vector3();
 const _desiredLookAt = new THREE.Vector3();
 const _carFwd = new THREE.Vector3();
 const _camFwd = new THREE.Vector3();
+const _sunTmpFwd = new THREE.Vector3();
+
+function createSunFlareBillboard() {
+  const mat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    depthTest: true,
+    blending: THREE.AdditiveBlending,
+    uniforms: {
+      uSunColor: { value: new THREE.Color(0xfff1c4) },
+      uHaloColor: { value: new THREE.Color(0xff9c42) },
+      uViewAlign: { value: 0.4 },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      precision mediump float;
+      varying vec2 vUv;
+      uniform vec3 uSunColor;
+      uniform vec3 uHaloColor;
+      uniform float uViewAlign;
+      void main() {
+        vec2 p = vUv * 2.0 - 1.0;
+        float r = length(p);
+        float angle = atan(p.y, p.x);
+        float core = 1.0 - smoothstep(0.09, 0.14, r);
+        float halo = exp(-r * 3.6) * 0.52;
+        float rays = pow(max(0.0, sin(angle * 7.0) * 0.5 + 0.5), 4.0);
+        float shafts = rays * exp(-r * 2.5) * 0.24 * smoothstep(0.28, 0.88, uViewAlign);
+        float streak = exp(-abs(p.y) * 24.0) * exp(-abs(p.x) * 2.1) * 0.30 * smoothstep(0.45, 0.94, uViewAlign);
+        vec3 col = uSunColor * (core + streak) + uHaloColor * (halo + shafts);
+        float alpha = clamp(core + halo * 0.8 + shafts + streak, 0.0, 0.95);
+        if (alpha < 0.005) discard;
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(135, 135), mat);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = -1;
+  mesh.userData.sunDir = new THREE.Vector3(0.48, 0.62, -0.52).normalize();
+  mesh.userData.update = (camera) => {
+    _sunTmpFwd.set(0, 0, -1).applyQuaternion(camera.quaternion);
+    mat.uniforms.uViewAlign.value = Math.max(0, _sunTmpFwd.dot(mesh.userData.sunDir));
+    mesh.position.copy(camera.position).addScaledVector(mesh.userData.sunDir, 440);
+    mesh.quaternion.copy(camera.quaternion);
+  };
+  return mesh;
+}
+
+function createCarContactShadow(width = 2.35, length = 4.65) {
+  const mat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    uniforms: {
+      uOpacity: { value: 0.54 },
+      uColor: { value: new THREE.Color(0x28160c) },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      precision mediump float;
+      varying vec2 vUv;
+      uniform float uOpacity;
+      uniform vec3 uColor;
+      void main() {
+        vec2 p = (vUv * 2.0 - 1.0) * vec2(1.06, 1.0);
+        float d = length(p);
+        float a = (1.0 - smoothstep(0.32, 1.0, d)) * uOpacity;
+        if (a < 0.01) discard;
+        gl_FragColor = vec4(uColor, a);
+      }
+    `,
+  });
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(width, length), mat);
+  quad.rotation.x = -Math.PI / 2;
+  quad.position.y = 0.035;
+  quad.renderOrder = 3;
+  return quad;
+}
 const _camRight = new THREE.Vector3();
 
 function smoothstep(edge0, edge1, x) {
@@ -13268,6 +13851,10 @@ class RallyRaceScene {
     this.rimLight = new THREE.DirectionalLight(0xffcba4, 0.34);
     this.rimLight.position.set(-28, 16, -22);
     this.scene.add(this.rimLight);
+
+    this.sunFlare = createSunFlareBillboard();
+    this.scene.add(this.sunFlare);
+    this._cockpitHead = { lat: 0, latV: 0, fwd: 0, fwdV: 0, vibPhase: 0, lastMode: '' };
   }
 
   setSunsetMode(isSunset) {
@@ -13306,6 +13893,17 @@ class RallyRaceScene {
     }
     if (this.track && this.track.setSunsetMode) {
       this.track.setSunsetMode(this.isSunset);
+    }
+    if (this.sunFlare) {
+      if (this.isSunset) {
+        this.sunFlare.userData.sunDir.set(0.55, 0.24, 0.45).normalize();
+        this.sunFlare.material.uniforms.uSunColor.value.setHex(0xffd27a);
+        this.sunFlare.material.uniforms.uHaloColor.value.setHex(0xff7733);
+      } else {
+        this.sunFlare.userData.sunDir.set(0.48, 0.62, -0.52).normalize();
+        this.sunFlare.material.uniforms.uSunColor.value.setHex(0xfff4d0);
+        this.sunFlare.material.uniforms.uHaloColor.value.setHex(0xffb85c);
+      }
     }
     if (this.carMesh?.userData?.setHeadlightMode) {
       this.carMesh.userData.setHeadlightMode(this.isSunset);
@@ -13427,6 +14025,8 @@ class RallyRaceScene {
     if (this.carMesh.userData.setHeadlightMode) {
       this.carMesh.userData.setHeadlightMode(this.isSunset);
     }
+    this.carContactShadow = createCarContactShadow(2.35, 4.65);
+    this.carMesh.add(this.carContactShadow);
     this.scene.add(this.carMesh);
     this.physics.applyToCarMesh(this.carMesh, 0.016);
 
@@ -13445,6 +14045,8 @@ class RallyRaceScene {
       isLegacyGL: this.isLegacyGL,
     });
     enhanceCarGloss(this.rivalMesh);
+    this.rivalContactShadow = createCarContactShadow(2.30, 4.55);
+    this.rivalMesh.add(this.rivalContactShadow);
     this.scene.add(this.rivalMesh);
     this.rivalSampleF = 6.0;
     return spec;
@@ -13555,6 +14157,21 @@ class RallyRaceScene {
         handbrake: this.physics.handbrakePressure || (input.handbrake ? 1 : 0),
         weightShiftFront: this.physics.weightShiftFront || 0,
       });
+    }
+    if (this.carMesh?.userData?.updateCockpit) {
+      const rpmNorm = THREE.MathUtils.clamp(((this.physics.rpm || 1200) - 1200) / 6300, 0, 1);
+      this.carMesh.userData.updateCockpit(clampedDt, {
+        steerNorm: this.physics.steerInputSmoothed || 0,
+        handbrake: this.physics.handbrakePressure || 0,
+        gear: this.physics.gear || 1,
+        rpmNorm,
+        speedKmh: this.physics.speedKmh || 0,
+        turboBoost: this.physics.turboBoost || 0,
+      });
+    }
+    if (this.carContactShadow) {
+      const airFade = this.physics.isAirborne ? 0.14 : 0.54;
+      this.carContactShadow.material.uniforms.uOpacity.value += (airFade - this.carContactShadow.material.uniforms.uOpacity.value) * (1 - Math.exp(-10 * clampedDt));
     }
 
     // Move sun shadow frustum with player car
@@ -13950,13 +14567,26 @@ class RallyRaceScene {
         if (camera.near !== 0.2) camera.near = 0.2;
         camera.updateProjectionMatrix();
       } else if (mode === 'cockpit') {
-        // DiRT Rally Dash/Driver Cam: elevated forward eye-point over wheel & binnacle for crystal-clear road visibility!
+        // TRUE Inside-the-Cabin Group B Driver Eye-Point (seated behind steering wheel @ (-0.38, 0.99, +0.21))
         const pitch = this.physics.chassisPitch || 0;
         const roll = this.physics.chassisRoll || 0;
-        const vibY = this.camLandingOffset * 0.28;
-        const eyeRight = -0.24;
-        const eyeFwd = 0.38;
-        const eyeUp = 1.29 + vibY * 0.30 + Math.max(0, Math.sin(pitch)) * 0.10;
+        const chHead = this._cockpitHead || (this._cockpitHead = { lat: 0, latV: 0, fwd: 0, fwdV: 0, vibPhase: 0, lastMode: '' });
+        const latG = THREE.MathUtils.clamp((this.physics.aLatSmooth || 0) / 9.81, -1.8, 1.8);
+        const longG = THREE.MathUtils.clamp((this.physics.aLongSmooth || 0) / 9.81, -1.8, 1.8);
+        // Semi-implicit spring-damper G-force head sway (clamped so driver never clips A-pillars or wheel)
+        chHead.latV += (55 * (-0.022 * latG - chHead.lat) - 11.5 * chHead.latV) * clampedDt;
+        chHead.lat = THREE.MathUtils.clamp(chHead.lat + chHead.latV * clampedDt, -0.048, 0.055);
+        chHead.fwdV += (48 * (-0.018 * longG - chHead.fwd) - 10.5 * chHead.fwdV) * clampedDt;
+        chHead.fwd = THREE.MathUtils.clamp(chHead.fwd + chHead.fwdV * clampedDt, -0.032, 0.045);
+        chHead.vibPhase += clampedDt * (18 + Math.min(26, this.physics.speedMs * 0.65));
+        const gravelVib = this.physics.isAirborne ? 0 : Math.sin(chHead.vibPhase) * 0.0022 * Math.min(1, this.physics.speedMs / 22);
+        const vibY = this.camLandingOffset * 0.22 + gravelVib;
+
+        const aspect = camera.aspect || 1.6;
+        const isPortrait = aspect < 0.85;
+        const eyeRight = (isPortrait ? -0.34 : -0.38) + chHead.lat;
+        const eyeFwd = -0.22 + chHead.fwd;
+        const eyeUp = 1.155 + vibY + Math.max(0, Math.sin(pitch)) * 0.06;
         const cRightX = cosY;
         const cRightZ = -sinY;
         _desiredCamPos.set(
@@ -13964,20 +14594,25 @@ class RallyRaceScene {
           py + eyeUp,
           pz + _carFwd.z * eyeFwd + cRightZ * eyeRight
         );
-        const driftPeek = THREE.MathUtils.clamp((this.physics.signedSlipDeg || 0) / 30, -1, 1) * 3.8 * smoothstep(5, 15, this.physics.speedMs);
-        this.camDriftLookOffset += (driftPeek - this.camDriftLookOffset) * (1 - Math.exp(-7.5 * clampedDt));
+        const driftPeek = THREE.MathUtils.clamp((this.physics.signedSlipDeg || 0) / 28, -1, 1) * 3.4 * smoothstep(5, 15, this.physics.speedMs)
+          + (this.physics.steerInputSmoothed || 0) * 1.45 * smoothstep(4, 14, this.physics.speedMs);
+        this.camDriftLookOffset += (driftPeek - this.camDriftLookOffset) * (1 - Math.exp(-8.5 * clampedDt));
         _desiredLookAt.set(
           _desiredCamPos.x + _carFwd.x * 18 + cRightX * this.camDriftLookOffset,
-          py + 1.02 + Math.sin(pitch) * 4.2,
+          py + 1.03 + Math.sin(pitch) * 4.5 - longG * 0.25,
           _desiredCamPos.z + _carFwd.z * 18 + cRightZ * this.camDriftLookOffset
         );
-        const rollTilt = THREE.MathUtils.clamp(roll * 0.45, -0.14, 0.14);
+        const rollTilt = THREE.MathUtils.clamp(roll * 0.42 - latG * 0.018, -0.14, 0.14);
         camera.up.set(cRightX * Math.sin(rollTilt), Math.cos(rollTilt), cRightZ * Math.sin(rollTilt));
         camera.position.copy(_desiredCamPos);
         camera.lookAt(_desiredLookAt);
         if (camera.near !== 0.08) camera.near = 0.08;
+        // Responsive portrait/landscape FOV so mobile sees steering wheel, A-pillars AND road cleanly
+        const baseCockpitFov = aspect < 1.0
+          ? THREE.MathUtils.clamp(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(58) / 2) / aspect) * (180 / Math.PI), 62, 88)
+          : 62;
         const spdN = THREE.MathUtils.clamp(this.physics.speedMs / 48.0, 0, 1.1);
-        const targetFov = 68 + 12.0 * Math.pow(spdN, 1.2) + (this.physics.isBoosting ? 7.0 : 0);
+        const targetFov = baseCockpitFov + 9.0 * Math.pow(spdN, 1.2) + (this.physics.isBoosting ? 6.0 : 0);
         camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-7.5 * clampedDt));
         camera.updateProjectionMatrix();
       } else if (mode === 'hood') {
@@ -14019,6 +14654,15 @@ class RallyRaceScene {
         camera.lookAt(_desiredLookAt);
         camera.fov += (52 - camera.fov) * (1 - Math.exp(-6 * clampedDt));
         camera.updateProjectionMatrix();
+      }
+      if (this._cockpitHead && this._cockpitHead.lastMode !== mode) {
+        this._cockpitHead.lastMode = mode;
+        if (this.carMesh?.userData?.setCockpitMode) {
+          this.carMesh.userData.setCockpitMode(mode === 'cockpit');
+        }
+      }
+      if (this.sunFlare?.userData?.update) {
+        this.sunFlare.userData.update(camera);
       }
     }
   }
@@ -14194,7 +14838,7 @@ return { RallyRaceScene, RACE_CAMERA_MODES };
 })();
 
 // === js/input/RallyInputController.js ===
-const __m12 = (() => {
+const __m13 = (() => {
 /**
  * NEON RALLY 3D — RallyInputController.js (v2)
  * Unified Desktop Keyboard + Fluid Mobile Multi-Touch + Analog Gamepad API (Xbox/PS/Wheel).
@@ -14397,7 +15041,7 @@ return { RallyInputController };
 })();
 
 // === js/audio/RallyAudio.js ===
-const __m13 = (() => {
+const __m14 = (() => {
 /**
  * NEON RALLY 3D — RallyAudio.js
  * Zero-dependency procedural Web Audio rally sound engine:
@@ -14673,20 +15317,20 @@ class RallyAudio {
     this.engFilter.frequency.setTargetAtTime(240 + rpmNorm * 1150 + throttle * 480, now, 0.04);
     this.engGain.gain.setTargetAtTime(0.24 * load * cutDuck, now, 0.03);
 
-    // Turbo whine
+    // Group B Turbo whine (clearer spool pitch & surge presence)
     const boost = physics.turboBoost || 0;
-    this.turboOsc.frequency.setTargetAtTime(1150 + boost * 1950 + rpmNorm * 450, now, 0.05);
-    this.turboGain.gain.setTargetAtTime(boost * 0.035 * (0.4 + throttle * 0.6), now, 0.05);
+    this.turboOsc.frequency.setTargetAtTime(1200 + boost * 3100 + rpmNorm * 650, now, 0.035);
+    this.turboGain.gain.setTargetAtTime(Math.pow(boost, 1.25) * 0.055 * (0.45 + throttle * 0.55), now, 0.035);
 
-    // Blow-off flutter on sudden boost drop
-    if (this._prevBoost > 0.65 && throttle < 0.12 && this._bovCooldown <= 0 && physics.speedMs > 10) {
+    // Blow-off flutter ("stu-tu-tu") on sudden boost drop
+    if (this._prevBoost > 0.56 && throttle < 0.14 && this._bovCooldown <= 0 && physics.speedMs > 9) {
       this._triggerBovFlutter();
-      this._bovCooldown = 0.65;
+      this._bovCooldown = 0.48;
     }
     this._prevBoost = boost;
 
-    // Exhaust backfire pop
-    if (physics.backfireTimer > 0.02 && this._prevBackfire <= 0.02) {
+    // Rhythmic ALS Exhaust backfire pops (supports 1-3 rapid spaced crackles!)
+    if ((physics.alsPopPulse && physics.alsPopPulse > 0.05) || (physics.backfireTimer > 0.02 && this._prevBackfire <= 0.02)) {
       this._triggerBackfirePop();
     }
     this._prevBackfire = physics.backfireTimer;
@@ -14708,8 +15352,10 @@ class RallyAudio {
       const gravelRoll = Math.min(0.14, (physics.speedMs / 38) * 0.14);
       const edgeCue = Math.max(0, Math.min(1, (physics.driftAngleDeg - 4.5) / 14));
       const offRoadBoost = physics.offRoad ? 0.11 : 0;
-      const vol = (physics.isAirborne ? 0 : (gravelRoll + edgeCue * 0.22 + slipIntensity * 0.24 + offRoadBoost)) * speedFactor;
-      this.scrubFilter.frequency.setTargetAtTime(560 + edgeCue * 420 + slipIntensity * 620, now, 0.04);
+      const puddleBoost = (physics.puddleSplashIntensity || 0) * 0.28;
+      const vol = (physics.isAirborne ? 0 : (gravelRoll + edgeCue * 0.22 + slipIntensity * 0.24 + offRoadBoost + puddleBoost)) * speedFactor;
+      const wetFreqShift = (physics.puddleSplashIntensity || 0) * 950;
+      this.scrubFilter.frequency.setTargetAtTime(560 + edgeCue * 420 + slipIntensity * 620 + wetFreqShift, now, 0.04);
       this.scrubFilter.Q.setTargetAtTime(1.0 + edgeCue * 1.2, now, 0.05);
       this.scrubGain.gain.setTargetAtTime(vol, now, 0.035);
     } else if (stageId === 'coastal') {
@@ -14745,9 +15391,9 @@ const __m0 = (() => {
 /* external addon three/addons/postprocessing/UnrealBloomPass.js */
 /* external addon three/addons/postprocessing/OutputPass.js */
 const {  RallyRaceScene  } = __m1;
-const {  RallyInputController  } = __m12;
+const {  RallyInputController  } = __m13;
 const {  VEHICLE_CATALOG  } = __m2;
-const {  RallyAudio  } = __m13;
+const {  RallyAudio  } = __m14;
 const {  generateTrackLayout, normalizeSeed, randomSeedCode  } = __m6;
 function formatTime(sec) {
   const m = Math.floor(sec / 60);

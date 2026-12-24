@@ -53,6 +53,12 @@ function createWrappedRallyCar80s(opts = {}) {
   wrapper.userData.updateDynamicBody = (dt, state) => {
     if (car.updateDynamicBody) car.updateDynamicBody(dt, state);
   };
+  wrapper.userData.updateCockpit = (dt, state) => {
+    if (car.updateCockpit) car.updateCockpit(dt, state);
+  };
+  wrapper.userData.setCockpitMode = (isCockpit) => {
+    if (car.setCockpitMode) car.setCockpitMode(isCockpit);
+  };
   wrapper.userData.dispose = () => car.dispose(false);
 
   return wrapper;

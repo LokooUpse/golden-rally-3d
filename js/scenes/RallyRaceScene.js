@@ -26,6 +26,98 @@ const _desiredCamPos = new THREE.Vector3();
 const _desiredLookAt = new THREE.Vector3();
 const _carFwd = new THREE.Vector3();
 const _camFwd = new THREE.Vector3();
+const _sunTmpFwd = new THREE.Vector3();
+
+function createSunFlareBillboard() {
+  const mat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    depthTest: true,
+    blending: THREE.AdditiveBlending,
+    uniforms: {
+      uSunColor: { value: new THREE.Color(0xfff1c4) },
+      uHaloColor: { value: new THREE.Color(0xff9c42) },
+      uViewAlign: { value: 0.4 },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      precision mediump float;
+      varying vec2 vUv;
+      uniform vec3 uSunColor;
+      uniform vec3 uHaloColor;
+      uniform float uViewAlign;
+      void main() {
+        vec2 p = vUv * 2.0 - 1.0;
+        float r = length(p);
+        float angle = atan(p.y, p.x);
+        float core = 1.0 - smoothstep(0.09, 0.14, r);
+        float halo = exp(-r * 3.6) * 0.52;
+        float rays = pow(max(0.0, sin(angle * 7.0) * 0.5 + 0.5), 4.0);
+        float shafts = rays * exp(-r * 2.5) * 0.24 * smoothstep(0.28, 0.88, uViewAlign);
+        float streak = exp(-abs(p.y) * 24.0) * exp(-abs(p.x) * 2.1) * 0.30 * smoothstep(0.45, 0.94, uViewAlign);
+        vec3 col = uSunColor * (core + streak) + uHaloColor * (halo + shafts);
+        float alpha = clamp(core + halo * 0.8 + shafts + streak, 0.0, 0.95);
+        if (alpha < 0.005) discard;
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(135, 135), mat);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = -1;
+  mesh.userData.sunDir = new THREE.Vector3(0.48, 0.62, -0.52).normalize();
+  mesh.userData.update = (camera) => {
+    _sunTmpFwd.set(0, 0, -1).applyQuaternion(camera.quaternion);
+    mat.uniforms.uViewAlign.value = Math.max(0, _sunTmpFwd.dot(mesh.userData.sunDir));
+    mesh.position.copy(camera.position).addScaledVector(mesh.userData.sunDir, 440);
+    mesh.quaternion.copy(camera.quaternion);
+  };
+  return mesh;
+}
+
+function createCarContactShadow(width = 2.35, length = 4.65) {
+  const mat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    uniforms: {
+      uOpacity: { value: 0.54 },
+      uColor: { value: new THREE.Color(0x28160c) },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      precision mediump float;
+      varying vec2 vUv;
+      uniform float uOpacity;
+      uniform vec3 uColor;
+      void main() {
+        vec2 p = (vUv * 2.0 - 1.0) * vec2(1.06, 1.0);
+        float d = length(p);
+        float a = (1.0 - smoothstep(0.32, 1.0, d)) * uOpacity;
+        if (a < 0.01) discard;
+        gl_FragColor = vec4(uColor, a);
+      }
+    `,
+  });
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(width, length), mat);
+  quad.rotation.x = -Math.PI / 2;
+  quad.position.y = 0.035;
+  quad.renderOrder = 3;
+  return quad;
+}
 const _camRight = new THREE.Vector3();
 
 function smoothstep(edge0, edge1, x) {
@@ -603,6 +695,10 @@ export class RallyRaceScene {
     this.rimLight = new THREE.DirectionalLight(0xffcba4, 0.34);
     this.rimLight.position.set(-28, 16, -22);
     this.scene.add(this.rimLight);
+
+    this.sunFlare = createSunFlareBillboard();
+    this.scene.add(this.sunFlare);
+    this._cockpitHead = { lat: 0, latV: 0, fwd: 0, fwdV: 0, vibPhase: 0, lastMode: '' };
   }
 
   setSunsetMode(isSunset) {
@@ -641,6 +737,17 @@ export class RallyRaceScene {
     }
     if (this.track && this.track.setSunsetMode) {
       this.track.setSunsetMode(this.isSunset);
+    }
+    if (this.sunFlare) {
+      if (this.isSunset) {
+        this.sunFlare.userData.sunDir.set(0.55, 0.24, 0.45).normalize();
+        this.sunFlare.material.uniforms.uSunColor.value.setHex(0xffd27a);
+        this.sunFlare.material.uniforms.uHaloColor.value.setHex(0xff7733);
+      } else {
+        this.sunFlare.userData.sunDir.set(0.48, 0.62, -0.52).normalize();
+        this.sunFlare.material.uniforms.uSunColor.value.setHex(0xfff4d0);
+        this.sunFlare.material.uniforms.uHaloColor.value.setHex(0xffb85c);
+      }
     }
     if (this.carMesh?.userData?.setHeadlightMode) {
       this.carMesh.userData.setHeadlightMode(this.isSunset);
@@ -762,6 +869,8 @@ export class RallyRaceScene {
     if (this.carMesh.userData.setHeadlightMode) {
       this.carMesh.userData.setHeadlightMode(this.isSunset);
     }
+    this.carContactShadow = createCarContactShadow(2.35, 4.65);
+    this.carMesh.add(this.carContactShadow);
     this.scene.add(this.carMesh);
     this.physics.applyToCarMesh(this.carMesh, 0.016);
 
@@ -780,6 +889,8 @@ export class RallyRaceScene {
       isLegacyGL: this.isLegacyGL,
     });
     enhanceCarGloss(this.rivalMesh);
+    this.rivalContactShadow = createCarContactShadow(2.30, 4.55);
+    this.rivalMesh.add(this.rivalContactShadow);
     this.scene.add(this.rivalMesh);
     this.rivalSampleF = 6.0;
     return spec;
@@ -890,6 +1001,21 @@ export class RallyRaceScene {
         handbrake: this.physics.handbrakePressure || (input.handbrake ? 1 : 0),
         weightShiftFront: this.physics.weightShiftFront || 0,
       });
+    }
+    if (this.carMesh?.userData?.updateCockpit) {
+      const rpmNorm = THREE.MathUtils.clamp(((this.physics.rpm || 1200) - 1200) / 6300, 0, 1);
+      this.carMesh.userData.updateCockpit(clampedDt, {
+        steerNorm: this.physics.steerInputSmoothed || 0,
+        handbrake: this.physics.handbrakePressure || 0,
+        gear: this.physics.gear || 1,
+        rpmNorm,
+        speedKmh: this.physics.speedKmh || 0,
+        turboBoost: this.physics.turboBoost || 0,
+      });
+    }
+    if (this.carContactShadow) {
+      const airFade = this.physics.isAirborne ? 0.14 : 0.54;
+      this.carContactShadow.material.uniforms.uOpacity.value += (airFade - this.carContactShadow.material.uniforms.uOpacity.value) * (1 - Math.exp(-10 * clampedDt));
     }
 
     // Move sun shadow frustum with player car
@@ -1285,13 +1411,26 @@ export class RallyRaceScene {
         if (camera.near !== 0.2) camera.near = 0.2;
         camera.updateProjectionMatrix();
       } else if (mode === 'cockpit') {
-        // DiRT Rally Dash/Driver Cam: elevated forward eye-point over wheel & binnacle for crystal-clear road visibility!
+        // TRUE Inside-the-Cabin Group B Driver Eye-Point (seated behind steering wheel @ (-0.38, 0.99, +0.21))
         const pitch = this.physics.chassisPitch || 0;
         const roll = this.physics.chassisRoll || 0;
-        const vibY = this.camLandingOffset * 0.28;
-        const eyeRight = -0.24;
-        const eyeFwd = 0.38;
-        const eyeUp = 1.29 + vibY * 0.30 + Math.max(0, Math.sin(pitch)) * 0.10;
+        const chHead = this._cockpitHead || (this._cockpitHead = { lat: 0, latV: 0, fwd: 0, fwdV: 0, vibPhase: 0, lastMode: '' });
+        const latG = THREE.MathUtils.clamp((this.physics.aLatSmooth || 0) / 9.81, -1.8, 1.8);
+        const longG = THREE.MathUtils.clamp((this.physics.aLongSmooth || 0) / 9.81, -1.8, 1.8);
+        // Semi-implicit spring-damper G-force head sway (clamped so driver never clips A-pillars or wheel)
+        chHead.latV += (55 * (-0.022 * latG - chHead.lat) - 11.5 * chHead.latV) * clampedDt;
+        chHead.lat = THREE.MathUtils.clamp(chHead.lat + chHead.latV * clampedDt, -0.048, 0.055);
+        chHead.fwdV += (48 * (-0.018 * longG - chHead.fwd) - 10.5 * chHead.fwdV) * clampedDt;
+        chHead.fwd = THREE.MathUtils.clamp(chHead.fwd + chHead.fwdV * clampedDt, -0.032, 0.045);
+        chHead.vibPhase += clampedDt * (18 + Math.min(26, this.physics.speedMs * 0.65));
+        const gravelVib = this.physics.isAirborne ? 0 : Math.sin(chHead.vibPhase) * 0.0022 * Math.min(1, this.physics.speedMs / 22);
+        const vibY = this.camLandingOffset * 0.22 + gravelVib;
+
+        const aspect = camera.aspect || 1.6;
+        const isPortrait = aspect < 0.85;
+        const eyeRight = (isPortrait ? -0.34 : -0.38) + chHead.lat;
+        const eyeFwd = -0.22 + chHead.fwd;
+        const eyeUp = 1.155 + vibY + Math.max(0, Math.sin(pitch)) * 0.06;
         const cRightX = cosY;
         const cRightZ = -sinY;
         _desiredCamPos.set(
@@ -1299,20 +1438,25 @@ export class RallyRaceScene {
           py + eyeUp,
           pz + _carFwd.z * eyeFwd + cRightZ * eyeRight
         );
-        const driftPeek = THREE.MathUtils.clamp((this.physics.signedSlipDeg || 0) / 30, -1, 1) * 3.8 * smoothstep(5, 15, this.physics.speedMs);
-        this.camDriftLookOffset += (driftPeek - this.camDriftLookOffset) * (1 - Math.exp(-7.5 * clampedDt));
+        const driftPeek = THREE.MathUtils.clamp((this.physics.signedSlipDeg || 0) / 28, -1, 1) * 3.4 * smoothstep(5, 15, this.physics.speedMs)
+          + (this.physics.steerInputSmoothed || 0) * 1.45 * smoothstep(4, 14, this.physics.speedMs);
+        this.camDriftLookOffset += (driftPeek - this.camDriftLookOffset) * (1 - Math.exp(-8.5 * clampedDt));
         _desiredLookAt.set(
           _desiredCamPos.x + _carFwd.x * 18 + cRightX * this.camDriftLookOffset,
-          py + 1.02 + Math.sin(pitch) * 4.2,
+          py + 1.03 + Math.sin(pitch) * 4.5 - longG * 0.25,
           _desiredCamPos.z + _carFwd.z * 18 + cRightZ * this.camDriftLookOffset
         );
-        const rollTilt = THREE.MathUtils.clamp(roll * 0.45, -0.14, 0.14);
+        const rollTilt = THREE.MathUtils.clamp(roll * 0.42 - latG * 0.018, -0.14, 0.14);
         camera.up.set(cRightX * Math.sin(rollTilt), Math.cos(rollTilt), cRightZ * Math.sin(rollTilt));
         camera.position.copy(_desiredCamPos);
         camera.lookAt(_desiredLookAt);
         if (camera.near !== 0.08) camera.near = 0.08;
+        // Responsive portrait/landscape FOV so mobile sees steering wheel, A-pillars AND road cleanly
+        const baseCockpitFov = aspect < 1.0
+          ? THREE.MathUtils.clamp(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(58) / 2) / aspect) * (180 / Math.PI), 62, 88)
+          : 62;
         const spdN = THREE.MathUtils.clamp(this.physics.speedMs / 48.0, 0, 1.1);
-        const targetFov = 68 + 12.0 * Math.pow(spdN, 1.2) + (this.physics.isBoosting ? 7.0 : 0);
+        const targetFov = baseCockpitFov + 9.0 * Math.pow(spdN, 1.2) + (this.physics.isBoosting ? 6.0 : 0);
         camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-7.5 * clampedDt));
         camera.updateProjectionMatrix();
       } else if (mode === 'hood') {
@@ -1354,6 +1498,15 @@ export class RallyRaceScene {
         camera.lookAt(_desiredLookAt);
         camera.fov += (52 - camera.fov) * (1 - Math.exp(-6 * clampedDt));
         camera.updateProjectionMatrix();
+      }
+      if (this._cockpitHead && this._cockpitHead.lastMode !== mode) {
+        this._cockpitHead.lastMode = mode;
+        if (this.carMesh?.userData?.setCockpitMode) {
+          this.carMesh.userData.setCockpitMode(mode === 'cockpit');
+        }
+      }
+      if (this.sunFlare?.userData?.update) {
+        this.sunFlare.userData.update(camera);
       }
     }
   }
