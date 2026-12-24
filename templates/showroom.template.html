@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>NEON RALLY 3D — Этап 1: Интерактивный Гараж-Шоурум</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #060a12; color: #e2e8f0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      touch-action: none;
+    }
+    #canvas-wrap { position: fixed; inset: 0; }
+    canvas { display: block; width: 100%; height: 100%; }
+
+    .hud-top {
+      position: fixed; top: 10px; left: 10px; right: 10px;
+      pointer-events: none; z-index: 10;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .header-card {
+      background: rgba(8, 14, 26, 0.84);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      border-radius: 14px; padding: 10px 12px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    }
+    .top-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .car-name { font-size: 16px; font-weight: 900; letter-spacing: 0.6px; color: #ffffff; font-style: italic; }
+    .car-badge {
+      font-size: 10px; font-weight: 800; letter-spacing: 0.5px;
+      padding: 3px 8px; border-radius: 999px;
+      background: rgba(0, 229, 255, 0.16); border: 1px solid rgba(0, 229, 255, 0.55);
+      color: #67e8f9; white-space: nowrap;
+    }
+    .stats-grid {
+      margin-top: 8px;
+      display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px;
+    }
+    .stat-item { display: flex; flex-direction: column; gap: 3px; }
+    .stat-label { font-size: 9px; font-weight: 700; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.3px; }
+    .stat-track { height: 5px; background: rgba(148, 163, 184, 0.2); border-radius: 999px; overflow: hidden; }
+    .stat-fill {
+      height: 100%; border-radius: 999px;
+      background: linear-gradient(90deg, #0ea5e9, #00e5ff);
+      transition: width 0.3s ease;
+    }
+    .stats-pill {
+      align-self: flex-start;
+      background: rgba(8, 14, 26, 0.78);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 999px; padding: 3px 10px;
+      font-size: 10px; color: #cbd5e1;
+      backdrop-filter: blur(8px);
+    }
+    .stats-pill b { color: #38bdf8; }
+
+    .hud-bottom {
+      position: fixed; bottom: 12px; left: 10px; right: 10px;
+      z-index: 10;
+      background: rgba(8, 14, 26, 0.88);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      border-radius: 16px; padding: 8px;
+      display: flex; flex-direction: column; gap: 6px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+    }
+    .btn-row { display: grid; gap: 6px; }
+    .btn-row.cols-4 { grid-template-columns: repeat(4, 1fr); }
+    .btn-row.cols-3 { grid-template-columns: repeat(3, 1fr); }
+    .swatch-row {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 5px; width: 100%;
+    }
+    .swatches-group { display: flex; align-items: center; gap: 6px; }
+    .swatch-btn {
+      width: 26px; height: 26px; border-radius: 50%; padding: 0;
+      border: 2px solid rgba(255,255,255,0.28);
+      flex-shrink: 0;
+    }
+    .swatch-btn.active { border-color: #ffffff; box-shadow: 0 0 10px rgba(56,189,248,0.8); transform: scale(1.08); }
+    .toggles-group { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+    .toggles-group button { padding: 7px 8px; font-size: 10.5px; white-space: nowrap; }
+
+    button {
+      appearance: none; border: 1px solid rgba(148, 163, 184, 0.25);
+      background: rgba(30, 41, 59, 0.68); color: #e2e8f0;
+      border-radius: 10px; padding: 7px 4px;
+      font-size: 11px; font-weight: 700; cursor: pointer;
+      transition: all 0.15s ease; line-height: 1.15;
+    }
+    button.active {
+      background: rgba(14, 165, 233, 0.28);
+      border-color: #38bdf8; color: #ffffff;
+      box-shadow: 0 0 12px rgba(56, 189, 248, 0.3);
+    }
+    button:active { transform: scale(0.96); }
+  </style>
+  <script type="importmap">
+/*__IMPORTMAP_JSON__*/
+  </script>
+</head>
+<body>
+  <div id="canvas-wrap"></div>
+
+  <div class="hud-top">
+    <div class="header-card">
+      <div class="top-row">
+        <div class="car-name" id="car-name">STRADA 4WD</div>
+        <div class="car-badge" id="car-class">GROUP A · CLASSIC</div>
+      </div>
+      <div class="stats-grid">
+        <div class="stat-item"><span class="stat-label">Скор.</span><div class="stat-track"><div class="stat-fill" id="bar-speed"></div></div></div>
+        <div class="stat-item"><span class="stat-label">Разгон</span><div class="stat-track"><div class="stat-fill" id="bar-accel"></div></div></div>
+        <div class="stat-item"><span class="stat-label">Управл.</span><div class="stat-track"><div class="stat-fill" id="bar-handling"></div></div></div>
+        <div class="stat-item"><span class="stat-label">Дрифт</span><div class="stat-track"><div class="stat-fill" id="bar-drift"></div></div></div>
+        <div class="stat-item"><span class="stat-label">Нитро</span><div class="stat-track"><div class="stat-fill" id="bar-nitro"></div></div></div>
+      </div>
+    </div>
+    <div class="stats-pill">
+      ЭТАП 1 · ГАРАЖ-ШОУРУМ &nbsp;·&nbsp; Полигоны: <b id="tri-count">0 Δ</b>
+    </div>
+  </div>
+
+  <div class="hud-bottom">
+    <div class="btn-row cols-4">
+      <button data-car="strada" class="active">Strada</button>
+      <button data-car="apex">Apex WRC</button>
+      <button data-car="sedan">Evo RS</button>
+      <button data-car="drift">Neon GT</button>
+    </div>
+    <div class="swatch-row">
+      <div class="swatches-group">
+        <button class="swatch-btn active" data-livery="stradaRedWhite" style="background:#d42622" title="Strada Red/White"></button>
+        <button class="swatch-btn" data-livery="alpineBlueWhite" style="background:#1d5bbf" title="Alpine Blue"></button>
+        <button class="swatch-btn" data-livery="worksYellowBlue" style="background:#eab308" title="Canyon Gold"></button>
+        <button class="swatch-btn" data-livery="nightCarbonNeon" style="background:#00e5ff" title="Night Carbon Neon"></button>
+      </div>
+      <div class="toggles-group">
+        <button id="btn-pod" class="active">Люстра</button>
+        <button id="btn-lights" class="active">Фары: ВКЛ</button>
+      </div>
+    </div>
+    <div class="btn-row cols-3">
+      <button id="btn-theme">LED: Циан</button>
+      <button id="btn-cam">Камера: 3/4</button>
+      <button id="btn-spin" class="active">Подиум: ВКЛ</button>
+    </div>
+    <div class="btn-row" style="grid-template-columns: 1fr;">
+      <button id="btn-gl">WebGL2 PBR</button>
+    </div>
+  </div>
+
+  <script type="module">
+    import '/*__ENTRY_SPEC__*/';
+  </script>
+</body>
+</html>
