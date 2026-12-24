@@ -11,7 +11,7 @@
 import * as THREE from 'three';
 import { getVehicleById } from '../game/VehicleCatalog.js';
 import { getStageById } from '../game/StageCatalog.js';
-import { buildRallyTrack } from '../world/TrackBuilder.js';
+import { buildRallyTrack, buildRallyTrackAsync } from '../world/TrackBuilder.js';
 import { RallyCarPhysics } from '../physics/RallyCarPhysics.js';
 import { RallyVFX } from '../vfx/RallyVFX.js';
 
@@ -72,18 +72,19 @@ function createContactShadowMesh() {
 function injectCarDirtShader(mat, dirtUniforms, isGlass) {
   if (!mat || mat.userData._hasCarDirtShader) return mat;
   mat.userData._hasCarDirtShader = true;
-  mat.customProgramCacheKey = () => (isGlass ? 'rally-car-dirt-glass-v1' : 'rally-car-dirt-paint-v1');
+  mat.customProgramCacheKey = () => (isGlass ? 'rally-car-dirt-glass-v2' : 'rally-car-dirt-paint-v3');
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uDirtAmount = dirtUniforms.uDirtAmount;
     shader.uniforms.uMudAmount = dirtUniforms.uMudAmount;
+    shader.uniforms.uCarInvMatrix = dirtUniforms.uCarInvMatrix;
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
-        '#include <common>\nvarying vec3 vCarDirtPos;\nvarying vec3 vCarDirtNorm;'
+        '#include <common>\nuniform mat4 uCarInvMatrix;\nvarying vec3 vCarDirtPos;\nvarying vec3 vCarDirtNorm;'
       )
       .replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\nvCarDirtPos = position;\nvCarDirtNorm = normalize(normal);'
+        '#include <begin_vertex>\nvCarDirtPos = (uCarInvMatrix * modelMatrix * vec4(position, 1.0)).xyz;\nvCarDirtNorm = normalize(normal);'
       );
 
     const fragDecl = `
@@ -137,31 +138,51 @@ function injectCarDirtShader(mat, dirtUniforms, isGlass) {
         float _carDirtMask = 0.0;
         float _carMudMask = 0.0;
         if (uDirtAmount > 0.005 || uMudAmount > 0.005) {
-          // Smooth multi-scale dry dust + fine directional airflow mud spray streaks (no chunky cow-spots!)
-          float n1 = carDirtFbm(vec3(vCarDirtPos.x * 2.8, vCarDirtPos.y * 3.4, vCarDirtPos.z * 2.4));
-          float nStreak = carDirtNoise(vec3(vCarDirtPos.x * 24.0, vCarDirtPos.y * 30.0, vCarDirtPos.z * 6.5));
-          float nSpeck = carDirtNoise(vCarDirtPos * 42.0);
-          // Lower body height gradient (heaviest on rockers, sills, lower doors, bumpers)
-          float lowGrad = smoothstep(1.02, 0.24, vCarDirtPos.y);
-          // Rear aerodynamic wake veil (model -Z is rear hatch & rear bumper, tapers before top wing)
-          float rearWake = smoothstep(-0.75, -1.85, vCarDirtPos.z) * smoothstep(1.24, 0.32, vCarDirtPos.y);
-          // Wheel-arch side spray cones swept backward behind front (+1.24) and rear (-1.22) wheels
-          float sideEdge = smoothstep(0.55, 0.90, abs(vCarDirtPos.x));
-          float archF = exp(-pow((vCarDirtPos.z - 0.65) * 1.35, 2.0)) * sideEdge * smoothstep(0.92, 0.28, vCarDirtPos.y);
-          float archR = exp(-pow((vCarDirtPos.z + 1.58) * 1.55, 2.0)) * sideEdge * smoothstep(0.92, 0.28, vCarDirtPos.y);
-          float sprayZone = clamp(lowGrad * 0.88 + rearWake * 0.84 + (archF + archR) * 0.65, 0.0, 1.0);
+          // 3-Layer Rally Weathering Shader:
+          // 1) Diagonal aerodynamic wheel-arch mud-spray fans behind front (+1.24m) & rear (-1.22m) wheels
+          // 2) Two-tone dried-ochre halo + dark wet-espresso caked mud crust along rockers, sills & lower rear
+          // 3) Strict upper-body clean guard (y > 0.84m stays 100% gleaming crimson!) + clearcoat suppression
+          float nMacro = carDirtFbm(vec3(vCarDirtPos.x * 3.4, vCarDirtPos.y * 4.4, vCarDirtPos.z * 2.8));
+          // Swept diagonal airflow coordinates for realistic tire-fling streaks
+          vec3 streakP = vec3(vCarDirtPos.x * 16.0, (vCarDirtPos.y - vCarDirtPos.z * 0.22) * 32.0, vCarDirtPos.z * 4.8);
+          float nStreak = carDirtNoise(streakP);
+          float nDrops = carDirtNoise(vCarDirtPos * 52.0);
+          float nFine = carDirtNoise(vCarDirtPos * 88.0);
 
-          _carDirtMask = clamp(uDirtAmount * sprayZone * (0.58 + 0.55 * n1), 0.0, 0.78);
-          // Fine crusty mud droplets & swept streaks concentrated on lower 40cm & behind wheel arches
-          float fineSplatter = smoothstep(0.56, 0.82, nStreak * 0.52 + nSpeck * 0.48);
-          float lowCrust = smoothstep(0.54, 0.20, vCarDirtPos.y) * (0.45 + 0.65 * n1);
-          float mudZone = clamp(lowCrust + (archF + archR) * 0.82 + rearWake * smoothstep(0.68, 0.24, vCarDirtPos.y) * 0.75, 0.0, 1.0);
-          _carMudMask = clamp(uMudAmount * mudZone * (0.35 + 0.95 * fineSplatter), 0.0, 0.82);
+          float upperClean = smoothstep(0.86, 0.64, vCarDirtPos.y);
+          float sideEdge = smoothstep(0.58, 0.92, abs(vCarDirtPos.x));
 
-          vec3 goldenDust = vec3(0.78, 0.61, 0.38);
-          vec3 darkMud = vec3(0.32, 0.21, 0.12);
-          diffuseColor.rgb = mix(diffuseColor.rgb, goldenDust, _carDirtMask);
-          diffuseColor.rgb = mix(diffuseColor.rgb, darkMud, _carMudMask);
+          // Diagonal upward-sweeping spray fans behind front & rear tires
+          float backF = clamp(1.18 - vCarDirtPos.z, 0.0, 1.85);
+          float fanF = smoothstep(1.24, 0.96, vCarDirtPos.z) * smoothstep(-0.55, 0.25, vCarDirtPos.z)
+                     * smoothstep(0.48 + backF * 0.28, 0.22, vCarDirtPos.y) * sideEdge;
+          float backR = clamp(-1.24 - vCarDirtPos.z, 0.0, 1.10);
+          float fanR = smoothstep(-1.18, -1.42, vCarDirtPos.z)
+                     * smoothstep(0.54 + backR * 0.34, 0.22, vCarDirtPos.y) * sideEdge;
+
+          float lowSill = smoothstep(0.54, 0.20, vCarDirtPos.y);
+          float rearLower = smoothstep(-1.44, -1.96, vCarDirtPos.z) * smoothstep(0.76, 0.26, vCarDirtPos.y);
+
+          // Layer 1: Warm dry terracotta-ochre gravel dust rim + dried-mud edge halo
+          float dustPattern = smoothstep(0.28, 0.74, nMacro * 0.72 + nStreak * 0.28);
+          float dustZone = clamp((lowSill * 0.90 + rearLower * 0.85 + (fanF + fanR) * 0.95) * upperClean, 0.0, 1.0);
+          _carDirtMask = clamp(uDirtAmount * dustZone * (0.24 + 0.86 * dustPattern), 0.0, 0.72);
+
+          // Layer 2: Crisp dark espresso wet-mud chunks + flicked droplets + swept tire streaks
+          float flickDrops = smoothstep(0.48, 0.72, nStreak * 0.48 + nDrops * 0.36 + nFine * 0.16);
+          float cakedRim = smoothstep(0.42, 0.18, vCarDirtPos.y) * smoothstep(0.30, 0.68, nMacro);
+          float mudZone = clamp((cakedRim * 1.05 + (fanF + fanR) * 1.25 + rearLower * 0.95) * upperClean, 0.0, 1.0);
+          _carMudMask = clamp(uMudAmount * mudZone * (0.25 + 1.15 * flickDrops), 0.0, 0.92);
+
+          // Two-tone dried edge halo around wet mud cores!
+          float driedHalo = clamp(smoothstep(0.18, 0.42, _carMudMask) * (1.0 - smoothstep(0.42, 0.72, _carMudMask)), 0.0, 1.0);
+          vec3 dryOchreDust = vec3(0.62, 0.42, 0.21);
+          vec3 driedRimCol = vec3(0.42, 0.27, 0.14);
+          vec3 wetEspressoMud = vec3(0.11, 0.06, 0.03);
+
+          diffuseColor.rgb = mix(diffuseColor.rgb, dryOchreDust, _carDirtMask);
+          diffuseColor.rgb = mix(diffuseColor.rgb, driedRimCol, driedHalo * 0.68);
+          diffuseColor.rgb = mix(diffuseColor.rgb, wetEspressoMud, _carMudMask);
         }
       `;
 
@@ -176,8 +197,8 @@ function injectCarDirtShader(mat, dirtUniforms, isGlass) {
           '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.95, clamp(_carDirtMask * 0.9 + _carMudMask, 0.0, 1.0));'
         )
         .replace(
-          '#include <clearcoat_normal_fragment_begin>',
-          '#include <clearcoat_normal_fragment_begin>'
+          '#include <lights_physical_fragment>',
+          '#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat *= (1.0 - clamp(_carDirtMask * 0.92 + _carMudMask, 0.0, 1.0));\n#endif'
         );
     }
   };
@@ -272,11 +293,16 @@ function enhanceCarGloss(carGroup) {
   const dirtUniforms = {
     uDirtAmount: { value: 0.0 },
     uMudAmount: { value: 0.0 },
+    uCarInvMatrix: { value: new THREE.Matrix4() },
   };
   carGroup.userData.dirtUniforms = dirtUniforms;
   carGroup.userData.setDirtLevels = (dust, mud) => {
     dirtUniforms.uDirtAmount.value = THREE.MathUtils.clamp(dust, 0, 1);
     dirtUniforms.uMudAmount.value = THREE.MathUtils.clamp(mud, 0, 1);
+  };
+  carGroup.userData.updateDirtTransform = () => {
+    carGroup.updateMatrixWorld(true);
+    dirtUniforms.uCarInvMatrix.value.copy(carGroup.matrixWorld).invert();
   };
   const matCache = new Map();
   const toOutline = [];
@@ -506,6 +532,10 @@ export class RallyRaceScene {
     this.raceTime = 0;
     this.raceStarted = false;
     this.bestLapTime = null;
+    this.trackSeed = 'HARVEST-84';
+    this.trackMode = 'circuit';
+    this.stageFinished = false;
+    this.stageFinishTime = null;
     this.currentLapStart = 0;
 
     // Velocity-blended chase camera state
@@ -528,9 +558,16 @@ export class RallyRaceScene {
     this.rivalMesh = null;
     this.rivalSampleF = 6.5;
     this.rivalPos = new THREE.Vector3();
+    this.rivalVel = new THREE.Vector3();
+    this.rivalLatOffset = 1.1;
+    this.rivalLatVel = 0;
+    this.rivalBumpRoll = 0;
+    this.rivalBumpRollVel = 0;
+    this.rivalCollisionCd = 0;
     this.rivalYaw = 0;
     this.rivalDustAccum = 0;
     this.carDust = 0;
+    this.dirtEnabled = true;
     this.carMud = 0;
     this.rivalDirt = 0.18;
     this.rivalGapSec = 1.2;
@@ -611,9 +648,11 @@ export class RallyRaceScene {
     return this.isSunset;
   }
 
-  loadStage(stageId) {
-    if (this.track && this.track.root) {
-      this.scene.remove(this.track.root);
+  _prepareStageScene(stageId) {
+    if (this.track) {
+      if (this.track.root) this.scene.remove(this.track.root);
+      if (typeof this.track.dispose === 'function') this.track.dispose();
+      this.track = null;
     }
     const stage = getStageById(stageId);
     this.stageId = stage.id;
@@ -634,15 +673,27 @@ export class RallyRaceScene {
       this.hemiLight.groundColor.setHex(0x1f6e8c);
       this.hemiLight.intensity = 0.95;
     }
+    return stage;
+  }
 
-    this.track = buildRallyTrack(stage.id, { isLegacyGL: this.isLegacyGL });
+  _finalizeStageTrack(stage, track) {
+    this.track = track;
+    this.trackSeed = track.seed || this.trackSeed;
+    this.trackMode = track.mode || this.trackMode;
     this.scene.add(this.track.root);
+    if (this.track.setSunsetMode) this.track.setSunsetMode(this.isSunset);
     this.vfx.setBiome(stage.id);
 
     const spawn = this.track.getSpawnTransform();
     this.physics.reset(spawn.position, spawn.yaw);
+    this.physics.lastSampleIdx = this.track.startIdx || 0;
+    this.physics.stageFinished = false;
     this.carDust = 0;
     this.carMud = 0;
+    this.rivalDirt = 0;
+    this.rivalSampleF = (this.track.startIdx || 0) + 3.0;
+    this.rivalLatOffset = 2.0;
+    this.rivalLatVel = 0;
     if (this.carMesh?.userData?.setDirtLevels) this.carMesh.userData.setDirtLevels(0, 0);
     this.camYaw = spawn.yaw;
     this.camDistOffset = 0;
@@ -650,12 +701,42 @@ export class RallyRaceScene {
     this.camInitialized = false;
     this.raceTime = 0;
     this.raceStarted = false;
+    this.stageFinished = false;
+    this.stageFinishTime = null;
+    this.physics.stageFinished = false;
+    this.physics.lastSampleIdx = this.track?.startIdx || 0;
+    this.rivalSampleF = (this.track?.startIdx || 0) + 3.0;
+    this.stageFinished = false;
+    this.stageFinishTime = null;
     this.currentLapStart = 0;
+    this.bestLapTime = null;
     this.physics.lap = 1;
     if (this.carMesh) {
       this.physics.applyToCarMesh(this.carMesh, 0.016);
     }
     return stage;
+  }
+
+  loadStage(stageId, options = {}) {
+    const stage = this._prepareStageScene(stageId);
+    const track = buildRallyTrack(stage.id, {
+      isLegacyGL: this.isLegacyGL,
+      seed: options.seed || this.trackSeed,
+      mode: options.mode || this.trackMode,
+      layout: options.layout || null,
+    });
+    return this._finalizeStageTrack(stage, track);
+  }
+
+  async loadStageAsync(stageId, options = {}, onProgress = null) {
+    const stage = this._prepareStageScene(stageId);
+    const track = await buildRallyTrackAsync(stage.id, {
+      isLegacyGL: this.isLegacyGL,
+      seed: options.seed || this.trackSeed,
+      mode: options.mode || this.trackMode,
+      layout: options.layout || null,
+    }, onProgress);
+    return this._finalizeStageTrack(stage, track);
   }
 
   loadCar(carId, liveryOverride = null) {
@@ -704,6 +785,34 @@ export class RallyRaceScene {
     return spec;
   }
 
+  resetRace() {
+    if (!this.track) return;
+    const spawn = this.track.getSpawnTransform();
+    this.physics.reset(spawn.position, spawn.yaw);
+    this.physics.lastSampleIdx = this.track.startIdx || 0;
+    this.physics.stageFinished = false;
+    this.physics.passedHalfway = false;
+    this.physics.lap = 1;
+    this.raceTime = 0;
+    this.raceStarted = false;
+    this.stageFinished = false;
+    this.stageFinishTime = null;
+    this.currentLapStart = 0;
+    this.carDust = 0;
+    this.carMud = 0;
+    this.rivalDirt = 0;
+    this.rivalSampleF = (this.track.startIdx || 0) + 3.0;
+    this.rivalLatOffset = 2.0;
+    this.rivalLatVel = 0;
+    if (this.carMesh?.userData?.setDirtLevels) this.carMesh.userData.setDirtLevels(0, 0);
+    if (this.vfx?.setBiome) this.vfx.setBiome(this.stageId);
+    this.camYaw = spawn.yaw;
+    this.camDistOffset = 0;
+    this.camDriftLookOffset = 0;
+    this.camInitialized = false;
+    if (this.carMesh) this.physics.applyToCarMesh(this.carMesh, 0.016);
+  }
+
   respawnCar() {
     if (this.track) {
       this.physics.respawnOnTrack(this.track);
@@ -722,16 +831,25 @@ export class RallyRaceScene {
     const clampedDt = Math.min(0.05, dt);
     this.elapsedTime += clampedDt;
     if (!this.raceStarted && (input.throttle > 0.05 || this.physics.speedMs > 1.5)) this.raceStarted = true;
-    if (this.raceStarted) this.raceTime += clampedDt;
+    if (this.raceStarted && !this.stageFinished) this.raceTime += clampedDt;
 
     // Fixed 60Hz physics outer step (240Hz internal substeps) + render interpolation!
     const FIXED_DT = 1 / 60;
     this._physAccum = Math.min(0.06, this._physAccum + clampedDt);
     let lapCompleted = false;
+    let stageCompleted = false;
     while (this._physAccum >= FIXED_DT) {
       const res = this.physics.step(FIXED_DT, input, this.track);
       if (res.lapCompleted) lapCompleted = true;
+      if (res.stageCompleted) stageCompleted = true;
       this._physAccum -= FIXED_DT;
+    }
+    if (stageCompleted && !this.stageFinished) {
+      this.stageFinished = true;
+      this.stageFinishTime = this.raceTime;
+      if (this.vfx && this.vfx.triggerLapFinishBurst) {
+        this.vfx.triggerLapFinishBurst(this.physics.position);
+      }
     }
     if (lapCompleted) {
       if (this.vfx && this.vfx.triggerLapFinishBurst) {
@@ -742,6 +860,12 @@ export class RallyRaceScene {
       if (this.bestLapTime === null || lapDuration < this.bestLapTime) {
         this.bestLapTime = lapDuration;
       }
+    }
+    if (this.physics.justAutoRespawned) {
+      this.physics.justAutoRespawned = false;
+      this.camYaw = this.physics.yaw;
+      this.camDriftLookOffset = 0;
+      this.camInitialized = false;
     }
     const interpAlpha = this._physAccum / FIXED_DT;
     this.physics.applyToCarMesh(this.carMesh, clampedDt, interpAlpha);
@@ -788,10 +912,10 @@ export class RallyRaceScene {
       if (this.physics.speedMs > 18 && this.vfx?.spawnWakePetals) {
         const edgeProx = Math.max(this.physics.wheelEdgeFactor?.[0] || 0, this.physics.wheelEdgeFactor?.[1] || 0, this.physics.offRoad ? 1 : 0);
         if (edgeProx > 0.35 && Math.random() < clampedDt * 12.0 * edgeProx) {
-          this.vfx.spawnWakePetals(this.physics.position, this.physics.velocity, edgeProx > 0.75 ? 5 : 2, this.physics.offRoad);
+          this.vfx.spawnWakePetals(this.physics.position, this.physics.velocity, edgeProx > 0.75 ? 4 : 2, this.physics.offRoad, this.physics.yaw);
         }
       }
-    this.vfx.update(clampedDt, this.physics);
+    this.vfx.update(clampedDt, this.physics, camera?.position);
 
     // Dynamic rally dust & mud accumulation on chassis, rockers, rear hatch & windshield!
     if (this.carMesh?.userData?.setDirtLevels) {
@@ -802,11 +926,13 @@ export class RallyRaceScene {
         this.carDust = Math.min(1.0, this.carDust + clampedDt * (0.014 * spdN + 0.026 * slipN * spdN) * offRoadBoost);
         this.carMud = Math.min(1.0, this.carMud + clampedDt * (0.006 * spdN + 0.028 * slipN * spdN) * (this.physics.offRoad ? 3.2 : 1.0));
       }
-      this.carMesh.userData.setDirtLevels(this.carDust, this.carMud);
+      this.carMesh.userData.setDirtLevels(this.dirtEnabled ? this.carDust : 0, this.dirtEnabled ? this.carMud : 0);
+      if (this.carMesh.userData.updateDirtTransform) this.carMesh.userData.updateDirtTransform();
     }
     if (this.rivalMesh?.userData?.setDirtLevels) {
       this.rivalDirt = Math.min(0.88, this.rivalDirt + clampedDt * 0.012);
-      this.rivalMesh.userData.setDirtLevels(this.rivalDirt, this.rivalDirt * 0.72);
+      this.rivalMesh.userData.setDirtLevels(this.dirtEnabled ? this.rivalDirt : 0, this.dirtEnabled ? this.rivalDirt * 0.72 : 0);
+      if (this.rivalMesh.userData.updateDirtTransform) this.rivalMesh.userData.updateDirtTransform();
     }
 
     // Update Blue #7 Rival Rally Car cruising & drifting ahead on the canyon track!
@@ -815,39 +941,180 @@ export class RallyRaceScene {
       const N = samps.length;
       const stepM = this.track.totalLength / N;
       const pIdx = this.physics.lastSampleIdx || 0;
+      const isClosed = this.track.closed !== false;
       let diffSamples = this.rivalSampleF - pIdx;
-      if (diffSamples < -N * 0.5) diffSamples += N;
-      if (diffSamples > N * 0.5) diffSamples -= N;
+      if (isClosed) {
+        if (diffSamples < -N * 0.5) diffSamples += N;
+        if (diffSamples > N * 0.5) diffSamples -= N;
+      }
       const diffM = diffSamples * stepM;
 
-      // Smart rally pace with gentle rubber-banding so rival stays an exciting chase target
       const baseSpeedMs = 24.5;
       let targetSpeedMs = baseSpeedMs;
       if (diffM > 52) targetSpeedMs = Math.max(15.5, this.physics.speedMs * 0.86);
       else if (diffM < -12) targetSpeedMs = Math.min(34.0, Math.max(24.0, this.physics.speedMs * 1.10));
       else if (diffM < 18) targetSpeedMs = Math.min(31.0, Math.max(21.5, this.physics.speedMs * 1.04));
 
-      this.rivalSampleF = (this.rivalSampleF + (targetSpeedMs * clampedDt) / Math.max(0.5, stepM)) % N;
-      const i0 = Math.floor(this.rivalSampleF) % N;
-      const i1 = (i0 + 1) % N;
+      if (!isClosed) {
+        const finIdx = this.track.finishIdx || (N - 36);
+        if (this.rivalSampleF >= finIdx) {
+          const stopDistLeft = Math.max(0, (N - 6) - this.rivalSampleF);
+          targetSpeedMs = Math.min(targetSpeedMs, stopDistLeft * 1.1);
+        }
+        this.rivalSampleF = Math.min(N - 6, this.rivalSampleF + (targetSpeedMs * clampedDt) / Math.max(0.5, stepM));
+      } else {
+        this.rivalSampleF = (this.rivalSampleF + (targetSpeedMs * clampedDt) / Math.max(0.5, stepM)) % N;
+      }
+      const i0 = isClosed ? (Math.floor(this.rivalSampleF) % N) : Math.min(N - 2, Math.floor(this.rivalSampleF));
+      const i1 = isClosed ? ((i0 + 1) % N) : Math.min(N - 1, i0 + 1);
       const frac = this.rivalSampleF - Math.floor(this.rivalSampleF);
       const s0 = samps[i0];
       const s1 = samps[i1];
 
-      // Subtle racing line offset across gravel road
-      const lineOff = Math.sin(this.elapsedTime * 0.65) * 1.15;
+      // Smart lateral racing line + active side-by-side overtaking avoidance on 13m track
+      const pDx = this.physics.position.x - s0.point.x;
+      const pDz = this.physics.position.z - s0.point.z;
+      const playerLat = pDx * s0.right.x + pDz * s0.right.z;
+      let targetLat = Math.sin(this.elapsedTime * 0.62) * 1.35;
+      if (Math.abs(diffM) < 16.5) {
+        // Actively steer to opposite lane so rival passes cleanly instead of ghosting into player's rear!
+        const passSide = playerLat >= 0 ? -1 : 1;
+        targetLat = THREE.MathUtils.clamp(playerLat + passSide * 3.15, -4.6, 4.6);
+      }
+      // Spring-damped lateral dynamics so bumps visibly push rival sideways!
+      const latForce = (targetLat - this.rivalLatOffset) * 7.5 - this.rivalLatVel * 4.4;
+      this.rivalLatVel += latForce * clampedDt;
+      this.rivalLatOffset = THREE.MathUtils.clamp(this.rivalLatOffset + this.rivalLatVel * clampedDt, -5.2, 5.2);
+
+      const prevRx = this.rivalPos.x, prevRz = this.rivalPos.z;
       this.rivalPos.lerpVectors(s0.point, s1.point, frac);
-      this.rivalPos.addScaledVector(s0.right, lineOff);
-      this.rivalPos.y += 0.04;
+      this.rivalPos.addScaledVector(s0.right, this.rivalLatOffset);
+      const sinBankR = Math.sin(s0.camberAngle || 0);
+      this.rivalPos.y += this.rivalLatOffset * sinBankR + 0.04;
 
       const tanX = THREE.MathUtils.lerp(s0.tangent.x, s1.tangent.x, frac);
       const tanZ = THREE.MathUtils.lerp(s0.tangent.z, s1.tangent.z, frac);
-      const driftSlip = THREE.MathUtils.clamp((s0.curvature || 0) * 0.42, -0.26, 0.26);
-      this.rivalYaw = Math.atan2(tanX, tanZ) + Math.PI + driftSlip;
+      const tanLen = Math.hypot(tanX, tanZ) || 1;
+      const dirX = tanX / tanLen, dirZ = tanZ / tanLen;
+      if (clampedDt > 0.001) {
+        this.rivalVel.set(dirX * targetSpeedMs + s0.right.x * this.rivalLatVel, 0, dirZ * targetSpeedMs + s0.right.z * this.rivalLatVel);
+      }
+      const driftSlip = THREE.MathUtils.clamp((s0.curvature || 0) * 0.42 + this.rivalLatVel * 0.035, -0.32, 0.32);
+      this.rivalYaw = Math.atan2(dirX, dirZ) + Math.PI + driftSlip;
+
+      // Real Dual-Sphere Capsule Car-to-Car Physics Collision (door-to-door rubbing, bumper hits, sparks & body jolt!)
+      this.rivalCollisionCd = Math.max(0, (this.rivalCollisionCd || 0) - clampedDt);
+      const pSin = Math.sin(this.physics.yaw), pCos = Math.cos(this.physics.yaw);
+      const pFwdX = -pSin, pFwdZ = -pCos;
+      const rSin = Math.sin(this.rivalYaw), rCos = Math.cos(this.rivalYaw);
+      const rFwdX = -rSin, rFwdZ = -rCos;
+      const AXLE_HALF = 1.18;
+      const CAR_RAD = 0.96;
+      const MIN_DIST = CAR_RAD * 2.0;
+
+      // Quick broadphase check (< 5.2m center-to-center)
+      const cDx = this.physics.position.x - this.rivalPos.x;
+      const cDz = this.physics.position.z - this.rivalPos.z;
+      if (cDx * cDx + cDz * cDz < 27.0) {
+        let deepestPen = 0;
+        let hitNx = 0, hitNz = 0, hitCx = 0, hitCz = 0, hitLeverP = 0;
+        for (const pSign of [-1, 1]) {
+          const pxS = this.physics.position.x + pFwdX * (pSign * AXLE_HALF);
+          const pzS = this.physics.position.z + pFwdZ * (pSign * AXLE_HALF);
+          for (const rSign of [-1, 1]) {
+            const rxS = this.rivalPos.x + rFwdX * (rSign * AXLE_HALF);
+            const rzS = this.rivalPos.z + rFwdZ * (rSign * AXLE_HALF);
+            const dx = pxS - rxS;
+            const dz = pzS - rzS;
+            const d2 = dx * dx + dz * dz;
+            if (d2 < MIN_DIST * MIN_DIST && d2 > 1e-6) {
+              const d = Math.sqrt(d2);
+              const pen = MIN_DIST - d;
+              if (pen > deepestPen) {
+                deepestPen = pen;
+                hitNx = dx / d;
+                hitNz = dz / d;
+                hitCx = (pxS + rxS) * 0.5;
+                hitCz = (pzS + rzS) * 0.5;
+                // Torque arm along player forward axis (front/rear quarter-panel hits spin realistically!)
+                hitLeverP = pSign * AXLE_HALF * (pFwdX * hitNz - pFwdZ * hitNx);
+              }
+            }
+          }
+        }
+
+        if (deepestPen > 0.001) {
+          // 1. Positional separation (60% player, 40% rival) — ZERO ghosting or clipping!
+          const pPush = deepestPen * 0.62;
+          const rPush = deepestPen * 0.38;
+          this.physics.position.x += hitNx * pPush;
+          this.physics.position.z += hitNz * pPush;
+
+          const rPushLat = -(hitNx * s0.right.x + hitNz * s0.right.z) * rPush;
+          const rPushFwd = -(hitNx * dirX + hitNz * dirZ) * rPush;
+          this.rivalLatOffset = THREE.MathUtils.clamp(this.rivalLatOffset + rPushLat, -5.4, 5.4);
+          const dR = rPushFwd / Math.max(0.5, stepM);
+          this.rivalSampleF = isClosed ? ((this.rivalSampleF + dR + N) % N) : THREE.MathUtils.clamp(this.rivalSampleF + dR, 0, N - 6);
+          this.rivalPos.x -= hitNx * rPush;
+          this.rivalPos.z -= hitNz * rPush;
+
+          // 2. Elastic + friction velocity impulse
+          const relVx = this.physics.velocity.x - this.rivalVel.x;
+          const relVz = this.physics.velocity.z - this.rivalVel.z;
+          const vRelN = relVx * hitNx + relVz * hitNz;
+          if (vRelN < 0) {
+            const impactSpd = -vRelN;
+            const restitution = 0.36;
+            const jImp = (1 + restitution) * impactSpd;
+            this.physics.velocity.x += hitNx * (jImp * 0.62);
+            this.physics.velocity.z += hitNz * (jImp * 0.62);
+            this.physics.angularVel = THREE.MathUtils.clamp(
+              (this.physics.angularVel || 0) + hitLeverP * impactSpd * 0.14,
+              -3.4, 3.4
+            );
+            // Push rival sideways & rock its suspension body!
+            const rImpLat = -(hitNx * s0.right.x + hitNz * s0.right.z) * (jImp * 0.45);
+            this.rivalLatVel += rImpLat;
+            this.rivalBumpRollVel += Math.sign(rImpLat || 1) * Math.min(2.6, 0.7 + impactSpd * 0.25);
+
+            // 3. Bright metal contact sparks + camera thud + audio crunch!
+            if (this.rivalCollisionCd <= 0 && impactSpd > 0.6) {
+              this.rivalCollisionCd = 0.08;
+              this.physics.impactEvent = Math.max(this.physics.impactEvent || 0, Math.min(1.0, impactSpd / 14.0));
+              this.camLandingVel -= Math.min(1.6, impactSpd * 0.16);
+              if (this.vfx && this.vfx._spawnSpark) {
+                const sparkCount = Math.min(18, Math.max(6, Math.round(impactSpd * 1.8)));
+                for (let sk = 0; sk < sparkCount; sk++) {
+                  const sAng = Math.random() * Math.PI * 2;
+                  const sSpd = 2.5 + Math.random() * (4.5 + impactSpd * 0.6);
+                  this.vfx._spawnSpark(
+                    hitCx + (Math.random() - 0.5) * 0.25,
+                    this.rivalPos.y + 0.52 + Math.random() * 0.35,
+                    hitCz + (Math.random() - 0.5) * 0.25,
+                    Math.cos(sAng) * sSpd + this.rivalVel.x * 0.35,
+                    1.6 + Math.random() * 3.4,
+                    Math.sin(sAng) * sSpd + this.rivalVel.z * 0.35,
+                    sAng,
+                    false,
+                    this.rivalPos.y + 0.04
+                  );
+                }
+              }
+            }
+          }
+          // Re-sync player mesh immediately so visual never lags inside rival
+          this.physics.applyToCarMesh(this.carMesh, 0.001, 1.0);
+        }
+      }
+
+      // Damped suspension rock on rival after door-to-door hit
+      this.rivalBumpRollVel += (-this.rivalBumpRoll * 28.0 - this.rivalBumpRollVel * 5.2) * clampedDt;
+      this.rivalBumpRoll = THREE.MathUtils.clamp(this.rivalBumpRoll + this.rivalBumpRollVel * clampedDt, -0.24, 0.24);
 
       this.rivalMesh.position.copy(this.rivalPos);
       this.rivalMesh.rotation.order = 'YXZ';
-      this.rivalMesh.rotation.set(0, this.rivalYaw, -driftSlip * 0.14);
+      this.rivalMesh.rotation.set(0, this.rivalYaw, -driftSlip * 0.14 + this.rivalBumpRoll);
+      if (this.rivalMesh.userData?.updateDirtTransform) this.rivalMesh.userData.updateDirtTransform();
       if (this.rivalMesh.userData?.applyPhysicsWheels) {
         const rOmega = targetSpeedMs / 0.34;
         this.rivalMesh.userData.applyPhysicsWheels([0, 0, 0, 0], [rOmega, rOmega, rOmega, rOmega], clampedDt);
@@ -864,7 +1131,7 @@ export class RallyRaceScene {
       this.rivalGapSec = diffM / refSpd;
 
       // Kick up sunlit gravel dust behind rival rear tires!
-      this.rivalDustAccum += clampedDt * 18;
+      this.rivalDustAccum += clampedDt * 18 * (this.vfx?.densityScale ?? 1.0);
       if (this.rivalDustAccum >= 1 && this.vfx && this.vfx._spawn) {
         this.rivalDustAccum -= 1;
         const rSin = Math.sin(this.rivalYaw);
@@ -1015,15 +1282,16 @@ export class RallyRaceScene {
         const targetFov = THREE.MathUtils.clamp((54.0 + portraitT * 14.0) + speedFovGain + driftFovGain + boostFovGain, 54, 92);
         const fovRate = targetFov > camera.fov ? 8.5 : 4.8; // snappy punch on accel/nitro, smooth settle on braking
         camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-fovRate * clampedDt));
+        if (camera.near !== 0.2) camera.near = 0.2;
         camera.updateProjectionMatrix();
       } else if (mode === 'cockpit') {
-        // Driver eye-point inside the Group B 3D cockpit with active head-turn into drift apex!
+        // DiRT Rally Dash/Driver Cam: elevated forward eye-point over wheel & binnacle for crystal-clear road visibility!
         const pitch = this.physics.chassisPitch || 0;
         const roll = this.physics.chassisRoll || 0;
-        const vibY = this.camLandingOffset * 0.35;
-        const eyeRight = -0.34;
-        const eyeFwd = -0.44;
-        const eyeUp = 1.32 + vibY * 0.4;
+        const vibY = this.camLandingOffset * 0.28;
+        const eyeRight = -0.24;
+        const eyeFwd = 0.38;
+        const eyeUp = 1.29 + vibY * 0.30 + Math.max(0, Math.sin(pitch)) * 0.10;
         const cRightX = cosY;
         const cRightZ = -sinY;
         _desiredCamPos.set(
@@ -1031,19 +1299,20 @@ export class RallyRaceScene {
           py + eyeUp,
           pz + _carFwd.z * eyeFwd + cRightZ * eyeRight
         );
-        const driftPeek = THREE.MathUtils.clamp((this.physics.signedSlipDeg || 0) / 30, -1, 1) * 4.4 * smoothstep(5, 15, this.physics.speedMs);
+        const driftPeek = THREE.MathUtils.clamp((this.physics.signedSlipDeg || 0) / 30, -1, 1) * 3.8 * smoothstep(5, 15, this.physics.speedMs);
         this.camDriftLookOffset += (driftPeek - this.camDriftLookOffset) * (1 - Math.exp(-7.5 * clampedDt));
         _desiredLookAt.set(
           _desiredCamPos.x + _carFwd.x * 18 + cRightX * this.camDriftLookOffset,
-          py + 1.24 + Math.sin(pitch) * 6.0,
+          py + 1.02 + Math.sin(pitch) * 4.2,
           _desiredCamPos.z + _carFwd.z * 18 + cRightZ * this.camDriftLookOffset
         );
-        const rollTilt = THREE.MathUtils.clamp(roll * 0.55, -0.16, 0.16);
+        const rollTilt = THREE.MathUtils.clamp(roll * 0.45, -0.14, 0.14);
         camera.up.set(cRightX * Math.sin(rollTilt), Math.cos(rollTilt), cRightZ * Math.sin(rollTilt));
         camera.position.copy(_desiredCamPos);
         camera.lookAt(_desiredLookAt);
+        if (camera.near !== 0.08) camera.near = 0.08;
         const spdN = THREE.MathUtils.clamp(this.physics.speedMs / 48.0, 0, 1.1);
-        const targetFov = 64 + 13.0 * Math.pow(spdN, 1.2) + (this.physics.isBoosting ? 7.5 : 0);
+        const targetFov = 68 + 12.0 * Math.pow(spdN, 1.2) + (this.physics.isBoosting ? 7.0 : 0);
         camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-7.5 * clampedDt));
         camera.updateProjectionMatrix();
       } else if (mode === 'hood') {
@@ -1111,9 +1380,28 @@ export class RallyRaceScene {
     return { visible: true, x: sx, y: sy, intensity };
   }
 
+  setShadowQuality(level, renderer) {
+    const enabled = level !== 'off';
+    const res = level === 'high' ? 2048 : (level === 'medium' ? 1024 : 512);
+    if (renderer) {
+      renderer.shadowMap.enabled = enabled;
+    }
+    if (this.sunLight) {
+      this.sunLight.castShadow = enabled;
+      if (enabled && (this.sunLight.shadow.mapSize.x !== res || this.sunLight.shadow.mapSize.y !== res)) {
+        if (this.sunLight.shadow.map) {
+          this.sunLight.shadow.map.dispose();
+          this.sunLight.shadow.map = null;
+        }
+        this.sunLight.shadow.mapSize.set(res, res);
+      }
+      this.sunLight.shadow.needsUpdate = true;
+    }
+  }
+
   getPacenote() {
     if (!this.track?.getUpcomingPacenote) return null;
-    return this.track.getUpcomingPacenote(this.physics.lastSampleIdx);
+    return this.track.getUpcomingPacenote(this.physics.lastSampleIdx, this.physics.speedMs || 0);
   }
 
   drawMinimap(ctx, w, h) {
@@ -1166,13 +1454,14 @@ export class RallyRaceScene {
     // Road outer black cartoon stroke
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
+    const isClosed = this.track.closed !== false;
     ctx.beginPath();
     for (let i = 0; i < samples.length; i += 2) {
       const [sx, sy] = toRadar(samples[i].point.x, samples[i].point.z);
       if (i === 0) ctx.moveTo(sx, sy);
       else ctx.lineTo(sx, sy);
     }
-    ctx.closePath();
+    if (isClosed) ctx.closePath();
     ctx.strokeStyle = '#181210';
     ctx.lineWidth = 10.5;
     ctx.stroke();
@@ -1182,8 +1471,9 @@ export class RallyRaceScene {
     ctx.lineWidth = 6.2;
     ctx.stroke();
 
-    // Start/Finish marker dot
-    const [s0x, s0y] = toRadar(samples[0].point.x, samples[0].point.z);
+    // Start marker dot (green)
+    const stI = this.track.startIdx || 0;
+    const [s0x, s0y] = toRadar(samples[stI].point.x, samples[stI].point.z);
     ctx.fillStyle = '#22c55e';
     ctx.strokeStyle = '#181210';
     ctx.lineWidth = 2;
@@ -1192,10 +1482,23 @@ export class RallyRaceScene {
     ctx.fill();
     ctx.stroke();
 
+    // Flying Finish marker dot on open A->B stage (gold/red)
+    if (!isClosed) {
+      const fnI = this.track.finishIdx || (samples.length - 36);
+      const [fx, fy] = toRadar(samples[fnI].point.x, samples[fnI].point.z);
+      ctx.fillStyle = '#ef4444';
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(fx, fy, 4.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
     // Live Blue #7 Rival Car dot on radar (matches reference!)
     const [ax, ay] = this.rivalMesh
       ? toRadar(this.rivalPos.x, this.rivalPos.z)
-      : toRadar(samples[(this.physics.lastSampleIdx + 12) % samples.length].point.x, samples[(this.physics.lastSampleIdx + 12) % samples.length].point.z);
+      : toRadar(samples[isClosed ? ((this.physics.lastSampleIdx + 12) % samples.length) : Math.min(samples.length - 1, this.physics.lastSampleIdx + 12)].point.x, samples[isClosed ? ((this.physics.lastSampleIdx + 12) % samples.length) : Math.min(samples.length - 1, this.physics.lastSampleIdx + 12)].point.z);
     ctx.fillStyle = '#38bdf8';
     ctx.beginPath();
     ctx.arc(ax, ay, 3.6, 0, Math.PI * 2);

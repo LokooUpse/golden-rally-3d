@@ -7,6 +7,42 @@
  */
 import * as THREE from 'three';
 import { getStageById } from '../game/StageCatalog.js';
+import { generateTrackLayout, createSeededRng, normalizeSeed } from './SeededTrackGen.js';
+
+function yieldToMain() {
+  if (typeof globalThis !== 'undefined' && globalThis.scheduler && typeof globalThis.scheduler.yield === 'function') {
+    return globalThis.scheduler.yield();
+  }
+  return new Promise((r) => setTimeout(r, 0));
+}
+
+const TEX_SLOTS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'bumpMap', 'displacementMap', 'alphaMap'];
+function disposeTrackRoot(root) {
+  if (!root) return;
+  const geos = new Set();
+  const mats = new Set();
+  const texs = new Set();
+  root.traverse((obj) => {
+    if (obj.isInstancedMesh && typeof obj.dispose === 'function') {
+      obj.dispose();
+    }
+    if (obj.geometry && !obj.geometry.userData?.shared) {
+      geos.add(obj.geometry);
+    }
+    const mList = Array.isArray(obj.material) ? obj.material : (obj.material ? [obj.material] : []);
+    for (const m of mList) {
+      if (!m || m.userData?.shared) continue;
+      mats.add(m);
+      for (const slot of TEX_SLOTS) {
+        const t = m[slot];
+        if (t && !t.userData?.shared) texs.add(t);
+      }
+    }
+  });
+  for (const t of texs) t.dispose();
+  for (const m of mats) m.dispose();
+  for (const g of geos) g.dispose();
+}
 import {
   resetGoldenHarvestAnimations,
   updateGoldenHarvestAnimations,
@@ -84,7 +120,7 @@ const COUNTRYSIDE_WAYPOINTS = [
 const _tmpVec = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
 
-function buildGreenHillRibbon(samples, side, profile, seed) {
+function buildGreenHillRibbon(samples, side, profile, seed, roadClearRadius = 8.2, closed = true) {
   const N = samples.length;
   const P = profile.length;
   const positions = [];
@@ -92,22 +128,37 @@ function buildGreenHillRibbon(samples, side, profile, seed) {
   const uvs = [];
   const indices = [];
   const col = new THREE.Color();
+  const clearSq = roadClearRadius * roadClearRadius;
 
-  for (let i = 0; i <= N; i++) {
-    const idx = i % N;
+  const rowMax = closed ? N : N - 1;
+  for (let i = 0; i <= rowMax; i++) {
+    const idx = closed ? (i % N) : i;
     const s = samples[idx];
+    const sinC = Math.sin(s.camberAngle || 0);
     for (let j = 0; j < P; j++) {
       const pt = profile[j];
       const n1 = (hash1D(idx * 3 + j * 17, seed) - 0.5) * 2;
       const n2 = (hash1D(idx * 7 + j * 31, seed + 13) - 0.5) * 2;
       const d = pt.dist + n1 * (pt.jitterD || 0);
-      const y = pt.y + n2 * (pt.jitterY || 0);
+      const bankFade = j === 0 ? 1.0 : (j === 1 ? 0.65 : 0.25);
+      const bankY = side * Math.min(d, 10.5) * sinC * bankFade;
+      let vx = s.point.x + s.right.x * side * d;
+      let vy = s.point.y + pt.y + bankY + n2 * (pt.jitterY || 0);
+      let vz = s.point.z + s.right.z * side * d;
 
-      positions.push(
-        s.point.x + s.right.x * side * d,
-        s.point.y + y,
-        s.point.z + s.right.z * side * d
-      );
+      // Safety clearance: NEVER allow any hill ribbon vertex to poke through a tight corner or switchback road!
+      if (j >= 1) {
+        for (let k = 0; k < N; k += 2) {
+          const sp = samples[k].point;
+          const dx = vx - sp.x;
+          const dz = vz - sp.z;
+          if (dx * dx + dz * dz < clearSq) {
+            vy = Math.min(vy, sp.y - 0.85);
+          }
+        }
+      }
+
+      positions.push(vx, vy, vz);
 
       col.setHex(pt.colorHex);
       const shade = 0.94 + hash1D(idx * 11 + j * 5, seed + 29) * 0.12;
@@ -120,7 +171,8 @@ function buildGreenHillRibbon(samples, side, profile, seed) {
     }
   }
 
-  for (let i = 0; i < N; i++) {
+  const segCount = closed ? N : N - 1;
+  for (let i = 0; i < segCount; i++) {
     for (let j = 0; j < P - 1; j++) {
       const a = i * P + j;
       const b = a + 1;
@@ -244,12 +296,40 @@ function mergeStaticScenery(sceneryGroup, targetRoot) {
 }
 
 export function buildRallyTrack(stageId = 'canyon', options = {}) {
+  return _buildRallyTrackCore(stageId, options);
+}
+
+export async function buildRallyTrackAsync(stageId = 'canyon', options = {}, onProgress = null) {
+  const report = async (pct, label, layoutObj = null) => {
+    if (typeof onProgress === 'function') {
+      onProgress({ pct, label, layout: layoutObj });
+    }
+    await yieldToMain();
+  };
+  const seed = normalizeSeed(options.seed || 'HARVEST-84');
+  const mode = options.mode === 'stage' ? 'stage' : 'circuit';
+  await report(12, 'Генерация траектории и 3D-рельефа...', null);
+  const layout = options.layout || generateTrackLayout(seed, mode);
+  await report(34, 'Построение гравийного полотна и трамплинов...', layout);
+  const track = _buildRallyTrackCore(stageId, { ...options, seed, mode, layout });
+  await report(78, 'Расстановка ферм, мельниц, деревьев и арок...', layout);
+  await report(94, 'Сборка стенограмм и прогрев 3D-сцены...', layout);
+  return track;
+}
+
+function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
   const stage = getStageById(stageId);
-  const rng = mulberry32(303);
+  const seed = normalizeSeed(options.seed || 'HARVEST-84');
+  const mode = options.mode === 'stage' ? 'stage' : 'circuit';
+  const layout = options.layout || generateTrackLayout(seed, mode);
+  const closed = layout.closed;
+  const startIdx = layout.startIdx;
+  const finishIdx = layout.finishIdx;
+  const rng = createSeededRng(seed, `scenery:${mode}`);
   resetGoldenHarvestAnimations();
 
   const root = new THREE.Group();
-  root.name = `Track_GoldenHarvest_${stage.id}`;
+  root.name = `Track_GoldenHarvest_${stage.id}_${seed}_${mode}`;
 
   // 1. Exact Golden Harvest 3D Cartoon Sky Dome (GLSL Sun + Animated Sunbeams!) & 18 Fluffy Outlined Clouds!
   const skyDome = createGoldenHarvestSkyDome();
@@ -257,37 +337,31 @@ export function buildRallyTrack(stageId = 'canyon', options = {}) {
   const cloudsGroup = createGoldenHarvestClouds();
   root.add(cloudsGroup);
 
-  const rawPts = COUNTRYSIDE_WAYPOINTS.map(([x, y, z]) => new THREE.Vector3(x, y, z));
-  const curve = new THREE.CatmullRomCurve3(rawPts, true, 'catmullrom', 0.5);
-
-  const SAMPLE_COUNT = 520;
+  const SAMPLE_COUNT = layout.sampleCount;
   const roadHalfW = stage.trackWidth * 0.5;
   const shoulderW = 2.1;
   const wallLimit = roadHalfW + shoulderW - 0.55;
 
+  const spacedPoints = layout.spacedPoints;
+  const JUMP_CRESTS = layout.jumpCrests;
+  const jumpCrestFlags = layout.jumpCrestFlags;
+
   const samples = [];
-  const spacedPoints = curve.getSpacedPoints(SAMPLE_COUNT);
-  // Add organic DiRT Rally rolling crests, dips & gentle jump humps along fast sections (keep start/finish smooth!)
-  for (let i = 0; i < spacedPoints.length; i++) {
-    const prog = i / SAMPLE_COUNT;
-    const startQuiet = Math.min(1.0, Math.min(i, SAMPLE_COUNT - i) / 24.0);
-    const crestWave =
-      Math.sin(prog * Math.PI * 18.0) * 0.72 +
-      Math.sin(prog * Math.PI * 34.0 + 1.1) * 0.36 +
-      Math.max(0.0, Math.sin(prog * Math.PI * 10.0 - 0.6)) * 0.85;
-    spacedPoints[i].y += crestWave * startQuiet;
-  }
   let totalLength = 0;
   for (let i = 0; i < SAMPLE_COUNT; i++) {
     const p = spacedPoints[i];
-    const pNext = spacedPoints[(i + 1) % SAMPLE_COUNT];
-    const pPrev = spacedPoints[(i - 1 + SAMPLE_COUNT) % SAMPLE_COUNT];
+    const iNext = closed ? (i + 1) % SAMPLE_COUNT : Math.min(SAMPLE_COUNT - 1, i + 1);
+    const iPrev = closed ? (i - 1 + SAMPLE_COUNT) % SAMPLE_COUNT : Math.max(0, i - 1);
+    const pNext = spacedPoints[iNext];
+    const pPrev = spacedPoints[iPrev];
     const tan = new THREE.Vector3().subVectors(pNext, pPrev).normalize();
     const right = new THREE.Vector3().crossVectors(tan, _up).normalize();
     const normal = new THREE.Vector3().crossVectors(right, tan).normalize();
 
-    const tNext = new THREE.Vector3().subVectors(spacedPoints[(i + 4) % SAMPLE_COUNT], p).normalize();
-    const tPrev = new THREE.Vector3().subVectors(p, spacedPoints[(i - 4 + SAMPLE_COUNT) % SAMPLE_COUNT]).normalize();
+    const iA = closed ? (i + 4) % SAMPLE_COUNT : Math.min(SAMPLE_COUNT - 1, i + 4);
+    const iB = closed ? (i - 4 + SAMPLE_COUNT) % SAMPLE_COUNT : Math.max(0, i - 4);
+    const tNext = new THREE.Vector3().subVectors(spacedPoints[iA], p).normalize();
+    const tPrev = new THREE.Vector3().subVectors(p, spacedPoints[iB]).normalize();
     const crossY = tPrev.z * tNext.x - tPrev.x * tNext.z;
 
     if (i > 0) totalLength += p.distanceTo(spacedPoints[i - 1]);
@@ -299,18 +373,30 @@ export function buildRallyTrack(stageId = 'canyon', options = {}) {
       normal,
       curvature: crossY,
       dist: totalLength,
-      progress: i / SAMPLE_COUNT,
+      progress: closed ? (i / SAMPLE_COUNT) : THREE.MathUtils.clamp((i - startIdx) / Math.max(1, finishIdx - startIdx), 0, 1),
+      isJumpCrest: !!jumpCrestFlags[i],
     });
+  }
+  if (closed) {
+    totalLength += spacedPoints[0].distanceTo(spacedPoints[SAMPLE_COUNT - 1]);
   }
 
   for (let i = 0; i < SAMPLE_COUNT; i++) {
     const s = samples[i];
-    const sAhead = samples[(i + 5) % SAMPLE_COUNT];
-    const sBehind = samples[(i - 5 + SAMPLE_COUNT) % SAMPLE_COUNT];
+    const iAhead = closed ? (i + 5) % SAMPLE_COUNT : Math.min(SAMPLE_COUNT - 1, i + 5);
+    const iBehind = closed ? (i - 5 + SAMPLE_COUNT) % SAMPLE_COUNT : Math.max(0, i - 5);
+    const sAhead = samples[iAhead];
+    const sBehind = samples[iBehind];
     const crossY = sBehind.tangent.z * sAhead.tangent.x - sBehind.tangent.x * sAhead.tangent.z;
-    // Stronger DiRT-style superelevation banking (~5.5 deg) in sweeping turns + occasional subtle off-camber twist
     const rawCamber = THREE.MathUtils.clamp(crossY * 0.24, -0.096, 0.096);
-    s.camberAngle = rawCamber * (Math.sin(s.progress * Math.PI * 12) > -0.50 ? 1.0 : -0.45);
+    let bankFade = 1.0;
+    if (!closed) {
+      if (i <= startIdx + 8 || i >= finishIdx - 8) bankFade = 0.0;
+      else bankFade = Math.min(1.0, Math.min(i - startIdx - 8, finishIdx - 8 - i) / 14.0);
+    } else {
+      bankFade = Math.min(1.0, Math.min(i, SAMPLE_COUNT - i) / 16.0);
+    }
+    s.camberAngle = rawCamber * bankFade * (Math.sin(s.progress * Math.PI * 12) > -0.50 ? 1.0 : -0.45);
   }
 
   // 2. Country Dirt Rally Road & Lush Grassy Shoulders
@@ -342,9 +428,10 @@ export function buildRallyTrack(stageId = 'canyon', options = {}) {
   const vScale = 0.068;
   const _bankNorm = new THREE.Vector3();
   const _colPt = new THREE.Vector3();
-  for (let i = 0; i <= SAMPLE_COUNT; i++) {
-    const s = samples[i % SAMPLE_COUNT];
-    const vCoord = (i === SAMPLE_COUNT ? totalLength + 5 : s.dist) * vScale;
+  const roadRowMax = closed ? SAMPLE_COUNT : SAMPLE_COUNT - 1;
+  for (let i = 0; i <= roadRowMax; i++) {
+    const s = samples[closed ? (i % SAMPLE_COUNT) : i];
+    const vCoord = (closed && i === SAMPLE_COUNT ? totalLength + 5 : s.dist) * vScale;
     const sinC = Math.sin(s.camberAngle);
     const visualHalfW = roadHalfW + 0.85;
     _bankNorm.copy(s.normal).addScaledVector(s.right, -sinC).normalize();
@@ -367,23 +454,39 @@ export function buildRallyTrack(stageId = 'canyon', options = {}) {
       roadUvs.push((f + 1.0) * 0.5, vCoord);
     }
 
+    // 11-column exact-matched sculpted grass shoulder (same inner X stations as roadMesh, strictly 6.5cm below — ZERO green slivers!)
     const shHalf = roadHalfW + shoulderW + 1.4;
-    const shBankY = shHalf * sinC * 0.78;
-    const sl = s.point.clone().addScaledVector(s.right, -shHalf);
-    const sr = s.point.clone().addScaledVector(s.right, shHalf);
-    shoulderPositions.push(sl.x, sl.y - 0.022 - shBankY, sl.z, sr.x, sr.y - 0.022 + shBankY, sr.z);
-    shoulderNormals.push(_bankNorm.x, _bankNorm.y, _bankNorm.z, _bankNorm.x, _bankNorm.y, _bankNorm.z);
-    shoulderUvs.push(0, vCoord * 0.35, 1.8, vCoord * 0.35);
+    const shCols = [
+      -shHalf,
+      ...colFracs.map((cf) => cf * visualHalfW),
+      shHalf,
+    ];
+    const SH_COLS = shCols.length;
+    for (let sIdx = 0; sIdx < SH_COLS; sIdx++) {
+      const latS = shCols[sIdx];
+      const absNormS = Math.abs(latS) / roadHalfW;
+      const profS = (sIdx > 0 && sIdx < SH_COLS - 1) ? evalRoadCrossProfileY(absNormS) : -0.055;
+      const bankS = latS * sinC;
+      const dropY = (sIdx > 0 && sIdx < SH_COLS - 1) ? -0.065 : -0.065;
+      _colPt.copy(s.point).addScaledVector(s.right, latS);
+      shoulderPositions.push(_colPt.x, _colPt.y + 0.025 + profS + bankS + dropY, _colPt.z);
+      shoulderNormals.push(_bankNorm.x, _bankNorm.y, _bankNorm.z);
+      shoulderUvs.push(((latS / shHalf) + 1.0) * 0.9, vCoord * 0.35);
+    }
 
-    if (i < SAMPLE_COUNT) {
+    if (i < roadRowMax) {
       const rowA = i * ROAD_COLS;
       const rowB = (i + 1) * ROAD_COLS;
       for (let cIdx = 0; cIdx < ROAD_COLS - 1; cIdx++) {
         const a = rowA + cIdx, b = a + 1, c = rowB + cIdx, d = c + 1;
         roadIndices.push(a, b, c, b, d, c);
       }
-      const sa = i * 2, sb = sa + 1, sc = sa + 2, sd = sa + 3;
-      shoulderIndices.push(sa, sb, sc, sb, sd, sc);
+      const sRowA = i * SH_COLS;
+      const sRowB = (i + 1) * SH_COLS;
+      for (let sIdx = 0; sIdx < SH_COLS - 1; sIdx++) {
+        const sa = sRowA + sIdx, sb = sa + 1, sc = sRowB + sIdx, sd = sc + 1;
+        shoulderIndices.push(sa, sb, sc, sb, sd, sc);
+      }
     }
   }
 
@@ -409,8 +512,8 @@ export function buildRallyTrack(stageId = 'canyon', options = {}) {
     transparent: true,
     depthWrite: false,
     polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
   });
   const shoulderMat = new THREE.MeshToonMaterial({
     map: grassTex,
@@ -420,20 +523,21 @@ export function buildRallyTrack(stageId = 'canyon', options = {}) {
 
   const roadMesh = new THREE.Mesh(roadGeo, roadMat);
   roadMesh.receiveShadow = true;
-  roadMesh.renderOrder = 1;
+  roadMesh.renderOrder = 2;
   root.add(roadMesh);
 
   const shoulderMesh = new THREE.Mesh(shoulderGeo, shoulderMat);
   shoulderMesh.receiveShadow = true;
+  shoulderMesh.renderOrder = 0;
   root.add(shoulderMesh);
 
   // Lush Emerald Rolling Countryside Valley Floor
   const meadowFloor = new THREE.Mesh(
-    new THREE.PlaneGeometry(2600, 2600),
+    new THREE.PlaneGeometry(4600, 4600),
     new THREE.MeshToonMaterial({ map: grassTex, gradientMap: toonGrad })
   );
   meadowFloor.rotation.x = -Math.PI / 2;
-  meadowFloor.position.set(160, 0.5, 40);
+  meadowFloor.position.set(0, 0.5, 0);
   meadowFloor.receiveShadow = true;
   root.add(meadowFloor);
 
@@ -445,18 +549,18 @@ export function buildRallyTrack(stageId = 'canyon', options = {}) {
     { dist: edge + 10.5, y: 1.85,  colorHex: 0x6ac44a, jitterD: 0.85, jitterY: 0.55 },
     { dist: edge + 20.0, y: 4.40,  colorHex: 0x4fa339, jitterD: 1.40, jitterY: 1.05 },
     { dist: edge + 34.0, y: -12.0, colorHex: 0x459132, jitterD: 1.80, jitterY: 0.90 },
-  ], 17));
+  ], 17, 8.2, closed));
 
   root.add(buildGreenHillRibbon(samples, 1, [
     { dist: edge - 0.15, y: -0.10, colorHex: 0x5bb342, jitterD: 0.10, jitterY: 0.02 },
     { dist: edge + 3.6,  y: -0.05, colorHex: 0x62ba44, jitterD: 0.35, jitterY: 0.06 },
     { dist: edge + 11.5, y: -1.65, colorHex: 0x56ad3c, jitterD: 0.95, jitterY: 0.55 },
     { dist: edge + 25.0, y: -13.5, colorHex: 0x489634, jitterD: 1.50, jitterY: 0.95 },
-  ], 31));
+  ], 31, 8.2, closed));
 
   function isClearOfRoad(x, z, minClearance) {
     const minSq = minClearance * minClearance;
-    for (let j = 0; j < SAMPLE_COUNT; j += 4) {
+    for (let j = 0; j < SAMPLE_COUNT; j += 2) {
       const sp = samples[j].point;
       const dx = x - sp.x;
       const dz = z - sp.z;
@@ -465,24 +569,105 @@ export function buildRallyTrack(stageId = 'canyon', options = {}) {
     return true;
   }
 
+  // O(1) 2D Spatial Hash Clearance Registry — guarantees ZERO clipping between
+  // barns, windmills, tractors, fences, signs, hay bales, trees, bushes, sunflowers & wheat!
+  const CLEAR_CELL = 10.0;
+  const occupiedGrid = new Map();
+  const registerZone = (x, z, r, tag) => {
+    const cx = Math.floor(x / CLEAR_CELL);
+    const cz = Math.floor(z / CLEAR_CELL);
+    const key = cx + ',' + cz;
+    let bucket = occupiedGrid.get(key);
+    if (!bucket) {
+      bucket = [];
+      occupiedGrid.set(key, bucket);
+    }
+    bucket.push({ x, z, r, tag });
+  };
+  const isClearOfZones = (x, z, r, ignoreTag = null) => {
+    const span = Math.ceil((r + 10.0) / CLEAR_CELL);
+    const cx = Math.floor(x / CLEAR_CELL);
+    const cz = Math.floor(z / CLEAR_CELL);
+    for (let gx = cx - span; gx <= cx + span; gx++) {
+      for (let gz = cz - span; gz <= cz + span; gz++) {
+        const bucket = occupiedGrid.get(gx + ',' + gz);
+        if (!bucket) continue;
+        for (let bi = 0; bi < bucket.length; bi++) {
+          const zObj = bucket[bi];
+          if (ignoreTag && zObj.tag === ignoreTag) continue;
+          const minR = r + zObj.r;
+          const dx = x - zObj.x;
+          const dz = z - zObj.z;
+          if (dx * dx + dz * dz < minR * minR) return false;
+        }
+      }
+    }
+    return true;
+  };
+
   const sceneryGroup = new THREE.Group();
 
   // 3. Start/Finish Rally Arch + Golden Harvest Red Barns & Spinning Windmills!
-  const s0 = samples[0];
+  const s0 = samples[startIdx];
   const startArch = buildStartFinishArch(stage.trackWidth + 2.8);
   startArch.position.copy(s0.point);
   startArch.rotation.y = Math.atan2(s0.tangent.x, s0.tangent.z);
   sceneryGroup.add(startArch);
+  for (const side of [-1, 1]) {
+    registerZone(
+      s0.point.x + s0.right.x * side * (roadHalfW + 1.4),
+      s0.point.z + s0.right.z * side * (roadHalfW + 1.4),
+      2.6, 'arch'
+    );
+  }
   const flagColors = [0xef4444, 0xfacc15, 0x3b82f6, 0x22c55e];
   for (let f = 0; f < 4; f++) {
-    const sf = samples[(f * 4 + 2) % SAMPLE_COUNT];
+    const sf = samples[closed ? ((startIdx + f * 4 + 2) % SAMPLE_COUNT) : Math.min(SAMPLE_COUNT - 1, startIdx + f * 4 + 2)];
     for (const side of [-1, 1]) {
       const fPos = sf.point.clone().addScaledVector(sf.right, side * (roadHalfW + 2.3));
       const fp = buildFestivalFlagPole(flagColors[(f + (side > 0 ? 1 : 0)) % flagColors.length], fPos);
       fp.position.copy(fPos);
       fp.rotation.y = Math.atan2(sf.tangent.x, sf.tangent.z) + (side > 0 ? Math.PI : 0);
       sceneryGroup.add(fp);
+      registerZone(fPos.x, fPos.z, 1.35, 'flag');
     }
+  }
+
+  // Open A->B Special Stage: Flying Finish Gantry + FIA Stop-Control Barrier!
+  if (!closed) {
+    const sFin = samples[finishIdx];
+    const finArch = buildStartFinishArch(stage.trackWidth + 2.8);
+    finArch.position.copy(sFin.point);
+    finArch.rotation.y = Math.atan2(sFin.tangent.x, sFin.tangent.z);
+    sceneryGroup.add(finArch);
+    for (const side of [-1, 1]) {
+      registerZone(
+        sFin.point.x + sFin.right.x * side * (roadHalfW + 1.4),
+        sFin.point.z + sFin.right.z * side * (roadHalfW + 1.4),
+        2.6, 'arch'
+      );
+      for (let f = -1; f <= 1; f += 2) {
+        const fIdx = THREE.MathUtils.clamp(finishIdx + f * 3, 0, SAMPLE_COUNT - 1);
+        const sff = samples[fIdx];
+        const fPos = sff.point.clone().addScaledVector(sff.right, side * (roadHalfW + 2.3));
+        const fp = buildFestivalFlagPole(side > 0 ? 0xfacc15 : 0xef4444, fPos);
+        fp.position.copy(fPos);
+        fp.rotation.y = Math.atan2(sff.tangent.x, sff.tangent.z);
+        sceneryGroup.add(fp);
+        registerZone(fPos.x, fPos.z, 1.35, 'flag');
+      }
+    }
+    const sStop = samples[SAMPLE_COUNT - 3];
+    for (let b = -2; b <= 2; b++) {
+      const bPos = sStop.point.clone().addScaledVector(sStop.right, b * 2.2);
+      const bol = buildRallyBollard();
+      bol.position.copy(bPos);
+      sceneryGroup.add(bol);
+    }
+    const stopWall = buildTireWall(5);
+    stopWall.position.copy(sStop.point).addScaledVector(sStop.tangent, 3.0);
+    stopWall.rotation.y = Math.atan2(sStop.tangent.x, sStop.tangent.z) + Math.PI * 0.5;
+    sceneryGroup.add(stopWall);
   }
 
   // Reactive Rally Flags along key corners & crests + 14 Fence-Perched Bird Flocks!
@@ -492,14 +677,20 @@ export function buildRallyTrack(stageId = 'canyon', options = {}) {
     const side = (k % 2 === 0) ? 1 : -1;
     // Perched countryside bird flock on honey-oak fence rail
     const bOrigin = s.point.clone().addScaledVector(s.right, side * (roadHalfW + 1.85));
-    sceneryGroup.add(buildPerchedBirdFlock(bOrigin, side, 3 + (k % 2)));
+    if (isClearOfRoad(bOrigin.x, bOrigin.z, roadHalfW + 1.4)) {
+      sceneryGroup.add(buildPerchedBirdFlock(bOrigin, side, 3 + (k % 2)));
+      registerZone(bOrigin.x, bOrigin.z, 1.1, 'bird');
+    }
     // Fluttering rally pennant flag at every second corner/crest
     if (k % 2 === 0) {
       const fpPos = s.point.clone().addScaledVector(s.right, -side * (roadHalfW + 2.2));
-      const fp2 = buildFestivalFlagPole(flagColors[k % flagColors.length], fpPos);
-      fp2.position.copy(fpPos);
-      fp2.rotation.y = Math.atan2(s.tangent.x, s.tangent.z);
-      sceneryGroup.add(fp2);
+      if (isClearOfRoad(fpPos.x, fpPos.z, roadHalfW + 1.6) && isClearOfZones(fpPos.x, fpPos.z, 1.2)) {
+        const fp2 = buildFestivalFlagPole(flagColors[k % flagColors.length], fpPos);
+        fp2.position.copy(fpPos);
+        fp2.rotation.y = Math.atan2(s.tangent.x, s.tangent.z);
+        sceneryGroup.add(fp2);
+        registerZone(fpPos.x, fpPos.z, 1.35, 'flag');
+      }
     }
   }
 
@@ -509,11 +700,12 @@ export function buildRallyTrack(stageId = 'canyon', options = {}) {
     const side = k % 2 === 0 ? -1 : 1;
     const wx = s.point.x + s.right.x * side * (edge + 14.5);
     const wz = s.point.z + s.right.z * side * (edge + 14.5);
-    if (isClearOfRoad(wx, wz, roadHalfW + 10)) {
+    if (isClearOfRoad(wx, wz, roadHalfW + 10.5) && isClearOfZones(wx, wz, 7.2)) {
       const mill = buildFarmWindmill(1.15 + (k % 2) * 0.2);
       mill.position.set(wx, s.point.y + (side < 0 ? 1.8 : -0.6), wz);
       mill.rotation.y = Math.atan2(-s.right.x * side, -s.right.z * side);
       sceneryGroup.add(mill);
+      registerZone(wx, wz, 7.8, 'windmill');
     }
   });
 
@@ -522,77 +714,26 @@ export function buildRallyTrack(stageId = 'canyon', options = {}) {
     const side = k % 2 === 0 ? 1 : -1;
     const bx = s.point.x + s.right.x * side * (edge + 12.5);
     const bz = s.point.z + s.right.z * side * (edge + 12.5);
-    if (isClearOfRoad(bx, bz, roadHalfW + 9)) {
+    if (isClearOfRoad(bx, bz, roadHalfW + 9.5) && isClearOfZones(bx, bz, 8.8)) {
       const barn = buildFarmBarn(1.0 + (k % 2) * 0.15);
       barn.position.set(bx, s.point.y + (side < 0 ? 1.4 : -0.4), bz);
       barn.rotation.y = Math.atan2(s.tangent.x, s.tangent.z);
       sceneryGroup.add(barn);
+      registerZone(bx, bz, 9.2, 'barn');
       // Park a charming Golden Harvest green tractor right next to the farmyard!
-      const tx = bx - s.tangent.x * 7.2;
-      const tz = bz - s.tangent.z * 7.2;
-      if (isClearOfRoad(tx, tz, roadHalfW + 4.5)) {
+      const tx = bx - s.tangent.x * 7.8;
+      const tz = bz - s.tangent.z * 7.8;
+      if (isClearOfRoad(tx, tz, roadHalfW + 5.0) && isClearOfZones(tx, tz, 3.6, 'barn')) {
         const tr = buildCartoonTractor(0.95);
         tr.position.set(tx, s.point.y + (side < 0 ? 1.0 : -0.2), tz);
         tr.rotation.y = Math.atan2(s.tangent.x, s.tangent.z) + 0.65 * side;
         sceneryGroup.add(tr);
+        registerZone(tx, tz, 3.8, 'tractor');
       }
     }
   });
 
-  // 4. Corner Rally Chevrons, 100m Boards, Rustic Wooden Farm Fences & Golden Hay Bales!
-  for (let i = 10; i < SAMPLE_COUNT - 6; i += 6) {
-    const s = samples[i];
-    const absCurv = Math.abs(s.curvature);
-    if (absCurv > 0.15) {
-      const outSide = s.curvature > 0 ? -1 : 1;
-      const faceYaw = Math.atan2(-s.tangent.x, -s.tangent.z);
-
-      const chevron = buildTurnChevron(s.curvature > 0 ? 'right' : 'left');
-      chevron.position.copy(s.point).addScaledVector(s.right, outSide * (roadHalfW + 1.4));
-      chevron.rotation.y = faceYaw;
-      sceneryGroup.add(chevron);
-
-      if (absCurv > 0.24) {
-        if (i % 12 === 0) {
-          const tireWall = buildTireWall();
-          tireWall.position.copy(s.point).addScaledVector(s.right, outSide * (roadHalfW + 1.65));
-          tireWall.rotation.y = Math.atan2(s.tangent.x, s.tangent.z) + (outSide > 0 ? -Math.PI / 2 : Math.PI / 2);
-          sceneryGroup.add(tireWall);
-        }
-
-        if (i % 18 === 0) {
-          const sPre = samples[(i - 10 + SAMPLE_COUNT) % SAMPLE_COUNT];
-          const d100 = buildDist100Sign();
-          d100.position.copy(sPre.point).addScaledVector(sPre.right, outSide * (roadHalfW + 1.45));
-          d100.rotation.y = Math.atan2(-sPre.tangent.x, -sPre.tangent.z);
-          sceneryGroup.add(d100);
-        }
-      }
-    }
-
-    // Crisp Red-White Cartoon Rally Corner Bollards on bends!
-    if (absCurv > 0.075 && absCurv <= 0.16) {
-      const outSide = s.curvature > 0 ? -1 : 1;
-      const bol = buildRallyBollard();
-      bol.position.copy(s.point).addScaledVector(s.right, outSide * (roadHalfW + 1.05));
-      sceneryGroup.add(bol);
-    }
-
-    // Golden Rolled Hay Bales & Conical Haystacks scattered along both meadows!
-    if (i % 12 === 0) {
-      const side = (i % 24 === 0) ? -1 : 1;
-      const hx = s.point.x + s.right.x * side * (edge + 2.4 + rng() * 5.2);
-      const hz = s.point.z + s.right.z * side * (edge + 2.4 + rng() * 5.2);
-      if (isClearOfRoad(hx, hz, roadHalfW + 3.0)) {
-        const prop = (i % 24 === 0) ? buildHaystack(0.92 + rng() * 0.28) : buildHayBale(0.95 + rng() * 0.25);
-        prop.position.set(hx, s.point.y + (side < 0 ? 0.42 : 0.05), hz);
-        prop.rotation.y = rng() * Math.PI * 2;
-        sceneryGroup.add(prop);
-      }
-    }
-  }
-
-  // 4b. Long Continuous Curved Honey-Oak Ranch Fences following the road spline (~3.1m post spacing!)
+  // 4a. Long Continuous Curved Honey-Oak Ranch Fences placed & registered BEFORE foliage so NOTHING clips through rails!
   const fenceRuns = [
     { start: 8,   end: 34,  side: -1 },
     { start: 12,  end: 42,  side:  1 },
@@ -617,13 +758,23 @@ export function buildRallyTrack(stageId = 'canyon', options = {}) {
     const flushSeg = () => {
       if (segPts.length >= 2) {
         sceneryGroup.add(buildContinuousRanchFence(segPts));
+        for (let fi = 0; fi < segPts.length; fi++) {
+          registerZone(segPts[fi].x, segPts[fi].z, 1.45, 'fence');
+          if (fi + 1 < segPts.length) {
+            registerZone(
+              (segPts[fi].x + segPts[fi + 1].x) * 0.5,
+              (segPts[fi].z + segPts[fi + 1].z) * 0.5,
+              1.35, 'fence'
+            );
+          }
+        }
       }
       segPts = [];
     };
     for (let idx = run.start; idx < Math.min(run.end, SAMPLE_COUNT - 2); idx++) {
       const sA = samples[idx];
-      const sB = samples[(idx + 1) % SAMPLE_COUNT];
-      // Subdivide each ~6m sample interval into 2 steps (~3.1m post spacing)
+      if (!closed && idx >= SAMPLE_COUNT - 1) { flushSeg(); continue; }
+      const sB = samples[closed ? ((idx + 1) % SAMPLE_COUNT) : (idx + 1)];
       for (let sub = 0; sub < 2; sub++) {
         const f = sub * 0.5;
         const px = sA.point.x + (sB.point.x - sA.point.x) * f;
@@ -634,7 +785,7 @@ export function buildRallyTrack(stageId = 'canyon', options = {}) {
         const rLen = Math.hypot(rx, rz) || 1;
         const fx = px + (rx / rLen) * run.side * fenceOffset;
         const fz = pz + (rz / rLen) * run.side * fenceOffset;
-        if (isClearOfRoad(fx, fz, roadHalfW + 1.45)) {
+        if (isClearOfRoad(fx, fz, roadHalfW + 1.45) && isClearOfZones(fx, fz, 1.1, 'fence')) {
           segPts.push({ x: fx, y: py - 0.04, z: fz });
         } else {
           flushSeg();
@@ -644,7 +795,111 @@ export function buildRallyTrack(stageId = 'canyon', options = {}) {
     flushSeg();
   }
 
-  // 5. Instanced Outlined Cartoon Trees, Bushes, Tall Sunflowers & Golden Wheat Fields!
+  // 4a-jump. Twin Red-White Rally Jump Crest Gate Bollards & Caution Boards at all 6 Jump Crests!
+  for (let j = 0; j < JUMP_CRESTS.length; j++) {
+    const peakIdx = closed
+      ? (Math.round(JUMP_CRESTS[j].prog * SAMPLE_COUNT) % SAMPLE_COUNT)
+      : THREE.MathUtils.clamp(Math.round(JUMP_CRESTS[j].prog * SAMPLE_COUNT), 6, SAMPLE_COUNT - 6);
+    const preIdx = closed
+      ? ((peakIdx - 4 + SAMPLE_COUNT) % SAMPLE_COUNT)
+      : Math.max(0, peakIdx - 4);
+    const sPeak = samples[peakIdx];
+    const sPre = samples[preIdx];
+    for (const side of [-1, 1]) {
+      const bxJ = sPeak.point.x + sPeak.right.x * side * (roadHalfW + 1.05);
+      const bzJ = sPeak.point.z + sPeak.right.z * side * (roadHalfW + 1.05);
+      if (isClearOfRoad(bxJ, bzJ, roadHalfW + 0.80)) {
+        const bolJ = buildRallyBollard();
+        bolJ.position.set(bxJ, sPeak.point.y, bzJ);
+        sceneryGroup.add(bolJ);
+        registerZone(bxJ, bzJ, 1.0, 'bollard');
+      }
+      const bxP = sPre.point.x + sPre.right.x * side * (roadHalfW + 1.15);
+      const bzP = sPre.point.z + sPre.right.z * side * (roadHalfW + 1.15);
+      if (isClearOfRoad(bxP, bzP, roadHalfW + 0.85)) {
+        const bolP = buildRallyBollard();
+        bolP.position.set(bxP, sPre.point.y, bzP);
+        sceneryGroup.add(bolP);
+        registerZone(bxP, bzP, 1.0, 'bollard');
+      }
+    }
+  }
+
+  // 4b. Corner Rally Chevrons, 100m Boards, Bollards & Golden Hay Bales (clearance-checked!)
+  for (let i = 10; i < SAMPLE_COUNT - 6; i += 6) {
+    const s = samples[i];
+    const absCurv = Math.abs(s.curvature);
+    if (absCurv > 0.15) {
+      const outSide = s.curvature > 0 ? -1 : 1;
+      const faceYaw = Math.atan2(-s.tangent.x, -s.tangent.z);
+
+      const cx = s.point.x + s.right.x * outSide * (roadHalfW + 1.4);
+      const cz = s.point.z + s.right.z * outSide * (roadHalfW + 1.4);
+      if (isClearOfRoad(cx, cz, roadHalfW + 1.0) && isClearOfZones(cx, cz, 1.25)) {
+        const chevron = buildTurnChevron(s.curvature > 0 ? 'right' : 'left');
+        chevron.position.set(cx, s.point.y, cz);
+        chevron.rotation.y = faceYaw;
+        sceneryGroup.add(chevron);
+        registerZone(cx, cz, 1.55, 'sign');
+      }
+
+      if (absCurv > 0.24) {
+        if (i % 12 === 0) {
+          const twX = s.point.x + s.right.x * outSide * (roadHalfW + 1.65);
+          const twZ = s.point.z + s.right.z * outSide * (roadHalfW + 1.65);
+          if (isClearOfRoad(twX, twZ, roadHalfW + 1.15) && isClearOfZones(twX, twZ, 1.8, 'sign')) {
+            const tireWall = buildTireWall();
+            tireWall.position.set(twX, s.point.y, twZ);
+            tireWall.rotation.y = Math.atan2(s.tangent.x, s.tangent.z) + (outSide > 0 ? -Math.PI / 2 : Math.PI / 2);
+            sceneryGroup.add(tireWall);
+            registerZone(twX, twZ, 2.3, 'tirewall');
+          }
+        }
+
+        if (i % 18 === 0) {
+          const sPre = samples[closed ? ((i - 10 + SAMPLE_COUNT) % SAMPLE_COUNT) : Math.max(0, i - 10)];
+          const dx100 = sPre.point.x + sPre.right.x * outSide * (roadHalfW + 1.45);
+          const dz100 = sPre.point.z + sPre.right.z * outSide * (roadHalfW + 1.45);
+          if (isClearOfRoad(dx100, dz100, roadHalfW + 1.05) && isClearOfZones(dx100, dz100, 1.3)) {
+            const d100 = buildDist100Sign();
+            d100.position.set(dx100, sPre.point.y, dz100);
+            d100.rotation.y = Math.atan2(-sPre.tangent.x, -sPre.tangent.z);
+            sceneryGroup.add(d100);
+            registerZone(dx100, dz100, 1.45, 'sign');
+          }
+        }
+      }
+    }
+
+    // Crisp Red-White Cartoon Rally Corner Bollards on bends!
+    if (absCurv > 0.075 && absCurv <= 0.16) {
+      const outSide = s.curvature > 0 ? -1 : 1;
+      const bxB = s.point.x + s.right.x * outSide * (roadHalfW + 1.05);
+      const bzB = s.point.z + s.right.z * outSide * (roadHalfW + 1.05);
+      if (isClearOfRoad(bxB, bzB, roadHalfW + 0.85) && isClearOfZones(bxB, bzB, 0.95)) {
+        const bol = buildRallyBollard();
+        bol.position.set(bxB, s.point.y, bzB);
+        sceneryGroup.add(bol);
+        registerZone(bxB, bzB, 1.05, 'bollard');
+      }
+    }
+
+    // Golden Rolled Hay Bales & Conical Haystacks scattered cleanly in open meadows!
+    if (i % 12 === 0) {
+      const side = (i % 24 === 0) ? -1 : 1;
+      const hx = s.point.x + s.right.x * side * (edge + 3.2 + rng() * 5.2);
+      const hz = s.point.z + s.right.z * side * (edge + 3.2 + rng() * 5.2);
+      if (isClearOfRoad(hx, hz, roadHalfW + 3.6) && isClearOfZones(hx, hz, 2.3)) {
+        const prop = (i % 24 === 0) ? buildHaystack(0.92 + rng() * 0.28) : buildHayBale(0.95 + rng() * 0.25);
+        prop.position.set(hx, s.point.y + (side < 0 ? 0.42 : 0.05), hz);
+        prop.rotation.y = rng() * Math.PI * 2;
+        sceneryGroup.add(prop);
+        registerZone(hx, hz, 2.4, 'hay');
+      }
+    }
+  }
+
+  // 5. Instanced Outlined Cartoon Trees, Bushes, Tall Sunflowers & Golden Wheat Fields (spatial-hash cleared!)
   const treeSpots = [];
   const bushSpots = [];
   const sunflowerSpots = [];
@@ -652,48 +907,54 @@ export function buildRallyTrack(stageId = 'canyon', options = {}) {
 
   for (let i = 4; i < SAMPLE_COUNT; i += 2) {
     const s = samples[i];
-    // Outlined puffy cartoon trees along hill crests & roadside groves
+    // Outlined puffy cartoon trees along hill crests & roadside groves (min 7.6m trunk-to-trunk!)
     if (i % 4 === 0) {
       for (const side of [-1, 1]) {
-        const dist = edge + 6.5 + rng() * 18.0;
+        const dist = edge + 6.8 + rng() * 18.0;
         const tx = s.point.x + s.right.x * side * dist;
         const tz = s.point.z + s.right.z * side * dist;
-        if (isClearOfRoad(tx, tz, roadHalfW + 5.5)) {
+        if (isClearOfRoad(tx, tz, roadHalfW + 6.2) && isClearOfZones(tx, tz, 3.8)) {
           const ty = s.point.y + (side < 0 ? Math.min(3.5, (dist - edge) * 0.22) : -Math.min(2.2, (dist - edge) * 0.12));
           treeSpots.push({ x: tx, y: ty, z: tz, s: 0.95 + rng() * 0.55, rot: rng() * Math.PI * 2 });
+          registerZone(tx, tz, 3.8, 'tree');
         }
       }
     }
-    // Outlined bushes hugging both shoulders
+    // Outlined bushes hugging open shoulders (never piercing fences, signs, hay or trees!)
     if (i % 3 === 0) {
       const side = (i % 6 === 0) ? 1 : -1;
-      const bDist = edge + 1.4 + rng() * 3.8;
+      const bDist = edge + 2.4 + rng() * 4.2;
       const bx = s.point.x + s.right.x * side * bDist;
       const bz = s.point.z + s.right.z * side * bDist;
-      if (isClearOfRoad(bx, bz, roadHalfW + 2.2)) {
+      if (isClearOfRoad(bx, bz, roadHalfW + 2.6) && isClearOfZones(bx, bz, 1.65)) {
         bushSpots.push({ x: bx, y: s.point.y + (side < 0 ? 0.25 : 0.0), z: bz, s: 0.8 + rng() * 0.45 });
+        registerZone(bx, bz, 1.65, 'bush');
       }
     }
-    // Cheerful tall golden sunflowers clustering along both farm lanes!
+    // Cheerful tall golden sunflowers clustering along farm lanes (stepping outside fence corridors!)
     if (i % 2 === 0) {
       const side = (i % 4 === 0) ? -1 : 1;
-      const sfDist = edge + 0.5 + rng() * 2.4;
-      const sx = s.point.x + s.right.x * side * sfDist;
-      const sz = s.point.z + s.right.z * side * sfDist;
-      if (isClearOfRoad(sx, sz, roadHalfW + 1.6)) {
-        sunflowerSpots.push({ x: sx, y: s.point.y + 0.05, z: sz, s: 0.85 + rng() * 0.38, rot: rng() * Math.PI * 2 });
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const sfDist = edge + (attempt === 0 ? 1.2 + rng() * 2.4 : 3.6 + rng() * 2.2);
+        const sx = s.point.x + s.right.x * side * sfDist;
+        const sz = s.point.z + s.right.z * side * sfDist;
+        if (isClearOfRoad(sx, sz, roadHalfW + 2.0) && isClearOfZones(sx, sz, 1.05)) {
+          sunflowerSpots.push({ x: sx, y: s.point.y + 0.05, z: sz, s: 0.85 + rng() * 0.38, rot: rng() * Math.PI * 2 });
+          registerZone(sx, sz, 1.05, 'sunflower');
+          break;
+        }
       }
     }
-    // Lush Dense Golden Wheat Field Bays hugging BOTH sides of the country rally road (zero bare hills!)
+    // Lush Dense Golden Wheat Field Bays hugging BOTH sides (strictly clear of fences, barns, hay & trees!)
     if (i % 2 === 0 && wheatSpots.length < 3200) {
       const sides = (Math.floor(i / 18) % 3 === 0) ? [-1, 1] : [(Math.floor(i / 18) % 2 === 0) ? 1 : -1];
       for (const side of sides) {
         const count = sides.length === 2 ? 7 : 12;
         for (let w = 0; w < count; w++) {
-          const wd = edge + 0.65 + rng() * 11.0;
+          const wd = edge + 1.8 + rng() * 11.2;
           const wx = s.point.x + s.right.x * side * wd + (rng() - 0.5) * 4.2;
           const wz = s.point.z + s.right.z * side * wd + (rng() - 0.5) * 4.2;
-          if (isClearOfRoad(wx, wz, roadHalfW + 2.1)) {
+          if (isClearOfRoad(wx, wz, roadHalfW + 2.4) && isClearOfZones(wx, wz, 0.85, 'wheat')) {
             const wy = s.point.y + (side < 0 ? Math.min(2.2, (wd - edge) * 0.17) : -Math.min(1.1, (wd - edge) * 0.08));
             wheatSpots.push({ x: wx, y: wy, z: wz, s: 0.92 + rng() * 0.42, rot: rng() * Math.PI * 2 });
           }
@@ -735,19 +996,23 @@ export function buildRallyTrack(stageId = 'canyon', options = {}) {
     sceneryGroup.add(hillMill);
   }
 
-  // 3D Cartoon Grass Tufts breaking up the straight road-to-meadow border!
+  // 3D Cartoon Grass Tufts breaking up the straight road-to-meadow border (hairpin-safe!)
   const grassTuftSpots = [];
   for (let i = 0; i < SAMPLE_COUNT; i++) {
     const s = samples[i];
     for (const side of [-1, 1]) {
-      const dist = roadHalfW + 0.65 + rng() * 1.45;
-      grassTuftSpots.push({
-        x: s.point.x + s.right.x * side * dist,
-        y: s.point.y - 0.02,
-        z: s.point.z + s.right.z * side * dist,
-        s: 1.15 + rng() * 0.65,
-        rot: rng() * Math.PI * 2,
-      });
+      const dist = roadHalfW + 0.72 + rng() * 1.45;
+      const gx = s.point.x + s.right.x * side * dist;
+      const gz = s.point.z + s.right.z * side * dist;
+      if (isClearOfRoad(gx, gz, roadHalfW + 0.58)) {
+        grassTuftSpots.push({
+          x: gx,
+          y: s.point.y - 0.02,
+          z: gz,
+          s: 1.15 + rng() * 0.65,
+          rot: rng() * Math.PI * 2,
+        });
+      }
     }
   }
   root.add(buildRoadsideGrassTufts(grassTuftSpots));
@@ -774,11 +1039,13 @@ export function buildRallyTrack(stageId = 'canyon', options = {}) {
   };
 
   function sampleNearest(worldPos, hintIdx = -1) {
-    let bestIdx = 0;
+    let bestIdx = startIdx;
     let bestDistSq = Infinity;
     if (hintIdx >= 0 && hintIdx < SAMPLE_COUNT) {
       for (let off = -20; off <= 20; off++) {
-        const idx = (hintIdx + off + SAMPLE_COUNT) % SAMPLE_COUNT;
+        const rawIdx = hintIdx + off;
+        if (!closed && (rawIdx < 0 || rawIdx >= SAMPLE_COUNT)) continue;
+        const idx = closed ? ((rawIdx + SAMPLE_COUNT) % SAMPLE_COUNT) : rawIdx;
         const sp = samples[idx].point;
         const dx = worldPos.x - sp.x;
         const dz = worldPos.z - sp.z;
@@ -796,8 +1063,8 @@ export function buildRallyTrack(stageId = 'canyon', options = {}) {
       }
     }
     const s = samples[bestIdx];
-    const sNext = samples[(bestIdx + 1) % SAMPLE_COUNT];
-    const sPrev = samples[(bestIdx - 1 + SAMPLE_COUNT) % SAMPLE_COUNT];
+    const sNext = samples[closed ? ((bestIdx + 1) % SAMPLE_COUNT) : Math.min(SAMPLE_COUNT - 1, bestIdx + 1)];
+    const sPrev = samples[closed ? ((bestIdx - 1 + SAMPLE_COUNT) % SAMPLE_COUNT) : Math.max(0, bestIdx - 1)];
     _tmpVec.subVectors(worldPos, s.point);
     const lat = _tmpVec.dot(s.right);
     const along = _tmpVec.dot(s.tangent);
@@ -832,11 +1099,13 @@ export function buildRallyTrack(stageId = 'canyon', options = {}) {
   }
 
   function sampleWheelGround(wx, wz, hintIdx = -1, bumpScale = 1.0, out = {}) {
-    let bestIdx = 0;
+    let bestIdx = startIdx;
     let bestDistSq = Infinity;
     if (hintIdx >= 0 && hintIdx < SAMPLE_COUNT) {
       for (let off = -16; off <= 16; off++) {
-        const idx = (hintIdx + off + SAMPLE_COUNT) % SAMPLE_COUNT;
+        const rawIdx = hintIdx + off;
+        if (!closed && (rawIdx < 0 || rawIdx >= SAMPLE_COUNT)) continue;
+        const idx = closed ? ((rawIdx + SAMPLE_COUNT) % SAMPLE_COUNT) : rawIdx;
         const sp = samples[idx].point;
         const dx = wx - sp.x;
         const dz = wz - sp.z;
@@ -854,8 +1123,8 @@ export function buildRallyTrack(stageId = 'canyon', options = {}) {
       }
     }
     const s = samples[bestIdx];
-    const sNext = samples[(bestIdx + 1) % SAMPLE_COUNT];
-    const sPrev = samples[(bestIdx - 1 + SAMPLE_COUNT) % SAMPLE_COUNT];
+    const sNext = samples[closed ? ((bestIdx + 1) % SAMPLE_COUNT) : Math.min(SAMPLE_COUNT - 1, bestIdx + 1)];
+    const sPrev = samples[closed ? ((bestIdx - 1 + SAMPLE_COUNT) % SAMPLE_COUNT) : Math.max(0, bestIdx - 1)];
     const rx = wx - s.point.x;
     const rz = wz - s.point.z;
     const lat = rx * s.right.x + rz * s.right.z;
@@ -898,19 +1167,35 @@ export function buildRallyTrack(stageId = 'canyon', options = {}) {
     return sampleWheelGround(wx, wz, hintIdx, bumpScale, {}).height;
   }
 
-  function getUpcomingPacenote(sampleIdx) {
+  function getUpcomingPacenote(sampleIdx, speedMs = 26) {
     const stepM = totalLength / SAMPLE_COUNT;
-    const minSteps = Math.max(4, Math.round(24 / stepM));
-    const maxSteps = Math.max(12, Math.round(115 / stepM));
+    const speedExtraM = THREE.MathUtils.clamp((speedMs - 20) * 3.0, 0, 62);
+    const lookAheadM = 115 + speedExtraM; // 115m at low speed -> up to 177m at 145+ km/h!
+    const minSteps = Math.max(4, Math.round(22 / stepM));
+    const maxSteps = Math.max(14, Math.round(lookAheadM / stepM));
 
     let peakAngle = 0;
     let peakOffset = minSteps;
     let peakSign = 0;
     let crestFound = false;
 
+    if (!closed) {
+      const distToFin = (finishIdx - sampleIdx) * stepM;
+      if (distToFin >= -10 && distToFin <= 175) {
+        return {
+          grade: 6,
+          isHairpin: false,
+          isCrest: false,
+          isFinish: true,
+          dir: 0,
+          distM: Math.max(10, Math.round(Math.max(0, distToFin) / 10) * 10),
+        };
+      }
+    }
     for (let off = minSteps; off <= maxSteps; off += 2) {
-      const i0 = (sampleIdx + off) % SAMPLE_COUNT;
-      const i2 = (sampleIdx + off + 8) % SAMPLE_COUNT;
+      if (!closed && sampleIdx + off + 8 >= finishIdx) break;
+      const i0 = closed ? ((sampleIdx + off) % SAMPLE_COUNT) : Math.min(SAMPLE_COUNT - 1, sampleIdx + off);
+      const i2 = closed ? ((sampleIdx + off + 8) % SAMPLE_COUNT) : Math.min(SAMPLE_COUNT - 1, sampleIdx + off + 8);
       const t0 = samples[i0].tangent;
       const t2 = samples[i2].tangent;
 
@@ -922,8 +1207,11 @@ export function buildRallyTrack(stageId = 'canyon', options = {}) {
         peakOffset = off;
         peakSign = crossY >= 0 ? -1 : 1;
       }
-      if (!crestFound && off < maxSteps * 0.7) {
-        if (t0.y > 0.035 && t2.y < -0.015) crestFound = true;
+      if (!crestFound && off < maxSteps * 0.88) {
+        if (samples[i0].isJumpCrest || (t0.y > 0.042 && t2.y < -0.018)) {
+          crestFound = true;
+          if (peakAngle < 0.18) peakOffset = off;
+        }
       }
     }
 
@@ -952,6 +1240,16 @@ export function buildRallyTrack(stageId = 'canyon', options = {}) {
     root,
     skyDome,
     stage,
+    seed,
+    mode,
+    closed,
+    startIdx,
+    finishIdx,
+    startDist: layout.startDist,
+    finishDist: layout.finishDist,
+    competitiveLength: layout.competitiveLength,
+    telemetry: layout.telemetry,
+    bounds: layout.bounds,
     samples,
     totalLength,
     roadHalfW,
@@ -960,8 +1258,11 @@ export function buildRallyTrack(stageId = 'canyon', options = {}) {
     sampleGroundHeight,
     sampleWheelGround,
     getUpcomingPacenote,
+    dispose() {
+      disposeTrackRoot(root);
+    },
     getSpawnTransform() {
-      const sp = samples[0];
+      const sp = samples[startIdx];
       return {
         position: sp.point.clone().add(new THREE.Vector3(0, 0.04, 0)),
         yaw: Math.atan2(sp.tangent.x, sp.tangent.z) + Math.PI,

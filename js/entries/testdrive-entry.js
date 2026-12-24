@@ -12,6 +12,7 @@ import { RallyRaceScene } from '../scenes/RallyRaceScene.js';
 import { RallyInputController } from '../input/RallyInputController.js';
 import { VEHICLE_CATALOG } from '../game/VehicleCatalog.js';
 import { RallyAudio } from '../audio/RallyAudio.js';
+import { generateTrackLayout, normalizeSeed, randomSeedCode } from '../world/SeededTrackGen.js';
 
 function formatTime(sec) {
   const m = Math.floor(sec / 60);
@@ -180,6 +181,7 @@ export function bootTestDrive() {
   const elNitroArc = document.getElementById('nitro-arc');
   const elTire = document.getElementById('hud-tire');
   const elPaceHud = document.getElementById('pacenote-hud');
+  const elOfftrackBanner = document.getElementById('offtrack-banner');
   const elPaceArrow = document.getElementById('pacenote-arrow');
   const elPaceLabel = document.getElementById('pacenote-label');
   const elPaceDist = document.getElementById('pacenote-dist');
@@ -205,6 +207,10 @@ export function bootTestDrive() {
     }
     if (bloomPass) bloomPass.strength = sunsetMode ? 0.44 : 0.28;
     elStageBtn.textContent = sunsetMode ? '🌅' : '☀️';
+    const dBtn = document.getElementById('menu-time-day');
+    const sBtn = document.getElementById('menu-time-sunset');
+    if (dBtn) dBtn.classList.toggle('active', !sunsetMode);
+    if (sBtn) sBtn.classList.toggle('active', sunsetMode);
   });
 
   let liveryIdx = 0;
@@ -216,6 +222,10 @@ export function bootTestDrive() {
     liveryIdx = (liveryIdx + 1) % liveries.length;
     raceScene.loadCar(VEHICLE_CATALOG[0].id, liveries[liveryIdx].key);
     elCarBtn.textContent = liveries[liveryIdx].label;
+    const rBtn = document.getElementById('menu-car-red');
+    const bBtn = document.getElementById('menu-car-blue');
+    if (rBtn) rBtn.classList.toggle('active', liveryIdx === 0);
+    if (bBtn) bBtn.classList.toggle('active', liveryIdx === 1);
   });
 
   const cycleCam = () => {
@@ -263,24 +273,596 @@ export function bootTestDrive() {
   window.addEventListener('resize', syncViewport);
   window.addEventListener('orientationchange', () => setTimeout(syncViewport, 120));
 
+  // =========================================================================
+  // START MENU, GRAPHICS/AUDIO SETTINGS (localStorage) & WARM BOOT FADE-IN
+  // =========================================================================
+  const SETTINGS_KEY = 'gh_rally_settings_v1';
+  const isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+  const PRESETS = {
+    low:    { renderScale: 0.6,  shadows: 'off',    drawDist: 'near',   vfxDensity: 0.4,  bloom: false, carDirt: false },
+    medium: { renderScale: 0.75, shadows: 'low',    drawDist: 'medium', vfxDensity: 0.75, bloom: false, carDirt: true  },
+    high:   { renderScale: 1.0,  shadows: 'medium', drawDist: 'medium', vfxDensity: 1.0,  bloom: true,  carDirt: true  },
+    ultra:  { renderScale: 1.5,  shadows: 'high',   drawDist: 'far',    vfxDensity: 1.0,  bloom: true,  carDirt: true  },
+  };
+  const DEFAULT_SETTINGS = {
+    preset: isTouchDevice ? 'high' : 'high',
+    ...(isTouchDevice ? PRESETS.high : PRESETS.high),
+    exposure: 102,
+    volume: 85,
+    autoGas: false,
+    showFps: false,
+  };
+
+  let settings = { ...DEFAULT_SETTINGS };
+  try {
+    const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null');
+    if (saved && typeof saved === 'object') settings = { ...DEFAULT_SETTINGS, ...saved };
+  } catch (_) {}
+
+  const elStartMenu = document.getElementById('start-menu');
+  const elSettingsModal = document.getElementById('settings-modal');
+  const elFpsBadge = document.getElementById('fps-badge');
+  const elMenuDay = document.getElementById('menu-time-day');
+  const elMenuSunset = document.getElementById('menu-time-sunset');
+  const elMenuCarRed = document.getElementById('menu-car-red');
+  const elMenuCarBlue = document.getElementById('menu-car-blue');
+  const elBtnStartRace = document.getElementById('btn-start-race');
+  const elBtnOpenSettings = document.getElementById('btn-open-settings');
+  const elBtnSettingsTop = document.getElementById('btn-settings');
+  const elBtnSettingsX = document.getElementById('btn-settings-x');
+  const elBtnSetDone = document.getElementById('btn-set-done');
+  const elBtnSetMenu = document.getElementById('btn-set-menu');
+  const elBtnSetReset = document.getElementById('btn-set-reset');
+
+  const elTogBloom = document.getElementById('tog-bloom');
+  const elTogDirt = document.getElementById('tog-dirt');
+  const elTogAutoGas = document.getElementById('tog-autogas');
+  const elTogFps = document.getElementById('tog-fps');
+  const elRngExposure = document.getElementById('rng-exposure');
+  const elRngVolume = document.getElementById('rng-volume');
+
+  let gameState = 'menu'; // 'menu' | 'playing'
+  let settingsOpen = false;
+  let useBloom = true;
+
+  const PRESET_NAMES = { low: 'Низкая', medium: 'Средняя', high: 'Высокая', ultra: 'Ультра', custom: 'Своя' };
+  const SHADOW_NAMES = { off: 'Выкл', low: 'Низкие', medium: 'Средние', high: 'Высокие' };
+  const DIST_NAMES = { near: 'Ближняя (320м)', medium: 'Средняя (580м)', far: 'Дальняя (950м)' };
+
+  function syncSettingsUI() {
+    document.querySelectorAll('.seg-group').forEach((grp) => {
+      const key = grp.dataset.setting;
+      const cur = String(settings[key]);
+      grp.querySelectorAll('.seg-btn').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.val === cur);
+      });
+    });
+    const setTxt = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
+    setTxt('val-preset', PRESET_NAMES[settings.preset] || 'Своя');
+    setTxt('val-scale', `${Number(settings.renderScale).toFixed(2).replace(/\.00$/, '.0')}x`);
+    setTxt('val-shadows', SHADOW_NAMES[settings.shadows] || 'Средние');
+    setTxt('val-drawDist', DIST_NAMES[settings.drawDist] || 'Средняя');
+    setTxt('val-vfx', `${Math.round(Number(settings.vfxDensity) * 100)}%`);
+    setTxt('val-exposure', `${settings.exposure}%`);
+    setTxt('val-volume', `${settings.volume}%`);
+
+    const syncTog = (el, on) => {
+      if (!el) return;
+      el.classList.toggle('on', !!on);
+      el.textContent = on ? 'ВКЛ' : 'ВЫКЛ';
+    };
+    syncTog(elTogBloom, settings.bloom);
+    syncTog(elTogDirt, settings.carDirt);
+    syncTog(elTogAutoGas, settings.autoGas);
+    syncTog(elTogFps, settings.showFps);
+    if (elRngExposure) elRngExposure.value = String(settings.exposure);
+    if (elRngVolume) elRngVolume.value = String(settings.volume);
+    if (elAutoGasBtn) elAutoGasBtn.classList.toggle('active', !!settings.autoGas);
+    if (elPadGas) elPadGas.classList.toggle('auto-on', !!settings.autoGas);
+    if (elBtnSetMenu) elBtnSetMenu.style.display = gameState === 'playing' ? '' : 'none';
+    if (elBtnSetDone) elBtnSetDone.textContent = gameState === 'playing' ? '▶ Продолжить' : '✓ Готово';
+  }
+
+  function applySettings(save = true) {
+    const scale = Math.max(0.5, Math.min(2.0, Number(settings.renderScale) || 1.0));
+    const dpr = Math.min((window.devicePixelRatio || 1) * scale, 2.25);
+    renderer.setPixelRatio(dpr);
+    if (composer) composer.setPixelRatio(dpr);
+    const { w, h } = getSafeSize();
+    renderer.setSize(w, h, false);
+    if (composer) composer.setSize(w, h);
+    if (bloomPass) bloomPass.resolution.set(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
+
+    if (raceScene.setShadowQuality) raceScene.setShadowQuality(settings.shadows, renderer);
+
+    const farMap = { near: 320, medium: 580, far: 950 };
+    const fogMult = { near: 1.55, medium: 1.0, far: 0.72 };
+    camera.far = farMap[settings.drawDist] || 580;
+    camera.updateProjectionMatrix();
+    if (raceScene.scene?.fog) {
+      const baseFog = sunsetMode ? 0.00115 : 0.00105;
+      raceScene.scene.fog.density = baseFog * (fogMult[settings.drawDist] || 1.0);
+    }
+
+    if (raceScene.vfx) raceScene.vfx.densityScale = Number(settings.vfxDensity) || 1.0;
+    raceScene.dirtEnabled = !!settings.carDirt;
+    useBloom = !!settings.bloom && !!composer;
+    renderer.toneMappingExposure = Math.max(0.65, Math.min(1.5, (Number(settings.exposure) || 102) / 100));
+
+    audio.setVolume((Number(settings.volume) || 0) / 100);
+    input.autoGas = !!settings.autoGas;
+    if (elFpsBadge) elFpsBadge.classList.toggle('show', !!settings.showFps);
+
+    syncSettingsUI();
+    if (save) {
+      try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (_) {}
+    }
+  }
+
+  // Wire segmented controls
+  document.querySelectorAll('.seg-group').forEach((grp) => {
+    const key = grp.dataset.setting;
+    grp.querySelectorAll('.seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const val = btn.dataset.val;
+        if (key === 'preset' && PRESETS[val]) {
+          settings = { ...settings, preset: val, ...PRESETS[val] };
+        } else {
+          settings[key] = (key === 'renderScale' || key === 'vfxDensity') ? parseFloat(val) : val;
+          settings.preset = 'custom';
+        }
+        applySettings(true);
+      });
+    });
+  });
+
+  if (elTogBloom) elTogBloom.addEventListener('click', () => { settings.bloom = !settings.bloom; settings.preset = 'custom'; applySettings(true); });
+  if (elTogDirt) elTogDirt.addEventListener('click', () => { settings.carDirt = !settings.carDirt; settings.preset = 'custom'; applySettings(true); });
+  if (elTogAutoGas) elTogAutoGas.addEventListener('click', () => { settings.autoGas = !settings.autoGas; applySettings(true); });
+  if (elTogFps) elTogFps.addEventListener('click', () => { settings.showFps = !settings.showFps; applySettings(true); });
+  if (elRngExposure) elRngExposure.addEventListener('input', () => { settings.exposure = parseInt(elRngExposure.value, 10) || 102; applySettings(true); });
+  if (elRngVolume) elRngVolume.addEventListener('input', () => { audio.unlock(); settings.volume = parseInt(elRngVolume.value, 10) || 0; applySettings(true); });
+
+  const openSettings = () => {
+    settingsOpen = true;
+    audio.setPaused(true);
+    syncSettingsUI();
+    if (elSettingsModal) elSettingsModal.classList.add('open');
+  };
+  const closeSettings = () => {
+    settingsOpen = false;
+    if (elSettingsModal) elSettingsModal.classList.remove('open');
+    if (gameState === 'playing' && !isGeneratingTrack) audio.setPaused(false);
+  };
+  const enterStartMenu = () => {
+    closeSettings();
+    gameState = 'menu';
+    audio.setPaused(true);
+    document.body.classList.add('in-menu');
+    if (elStartMenu) elStartMenu.classList.remove('hidden');
+  };
+  // === SEEDED TRACK SELECTION & ANIMATED LOADING SCREEN ===
+  const TRACK_STORAGE_KEY = 'gh_rally_track_v1';
+  const loadSavedTrackCfg = () => {
+    let seed = 'HARVEST-84';
+    let mode = 'circuit';
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      if (sp.get('seed')) seed = normalizeSeed(sp.get('seed'));
+      if (sp.get('mode') === 'stage' || sp.get('mode') === 'circuit') mode = sp.get('mode');
+      else {
+        const raw = localStorage.getItem(TRACK_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (!sp.get('seed') && parsed.seed) seed = normalizeSeed(parsed.seed);
+          if (parsed.mode === 'stage' || parsed.mode === 'circuit') mode = parsed.mode;
+        }
+      }
+    } catch (_) {}
+    return { seed, mode };
+  };
+  const saveTrackCfg = (seed, mode) => {
+    try { localStorage.setItem(TRACK_STORAGE_KEY, JSON.stringify({ seed, mode })); } catch (_) {}
+  };
+
+  const initCfg = loadSavedTrackCfg();
+  let selectedSeed = initCfg.seed;
+  let selectedMode = initCfg.mode;
+  let loadedSeed = raceScene.trackSeed || 'HARVEST-84';
+  let loadedMode = raceScene.trackMode || 'circuit';
+  let isGeneratingTrack = false;
+  let genSeq = 0;
+  let stageFinishShown = false;
+
+  const elLoader = document.getElementById('rally-loader');
+  const elLoaderModeSub = document.getElementById('loader-mode-sub');
+  const elLoaderSeedPill = document.getElementById('loader-seed-pill');
+  const elLoaderTrackBg = document.getElementById('loader-track-bg');
+  const elLoaderTrackActive = document.getElementById('loader-track-active');
+  const elLoaderJumpPins = document.getElementById('loader-jump-pins');
+  const elLoaderStartPin = document.getElementById('loader-start-pin');
+  const elLoaderFinishPin = document.getElementById('loader-finish-pin');
+  const elLoaderElevArea = document.getElementById('loader-elev-area');
+  const elLoaderElevLine = document.getElementById('loader-elev-line');
+  const elLoaderStLen = document.getElementById('loader-st-len');
+  const elLoaderStTurns = document.getElementById('loader-st-turns');
+  const elLoaderStJumps = document.getElementById('loader-st-jumps');
+  const elLoaderStDiff = document.getElementById('loader-st-diff');
+  const elLoaderBarFill = document.getElementById('loader-bar-fill');
+  const elLoaderStatus = document.getElementById('loader-status-text');
+  const elLoaderPct = document.getElementById('loader-pct');
+
+  const elModeCircuit = document.getElementById('menu-mode-circuit');
+  const elModeStage = document.getElementById('menu-mode-stage');
+  const elSeedInput = document.getElementById('seed-input');
+  const elBtnSeedRand = document.getElementById('btn-seed-rand');
+  const elMenuPrevPath = document.getElementById('menu-prev-path');
+  const elMenuPrevStart = document.getElementById('menu-prev-start');
+  const elMenuPrevFinish = document.getElementById('menu-prev-finish');
+  const elMenuStLen = document.getElementById('menu-st-len');
+  const elMenuStTurns = document.getElementById('menu-st-turns');
+  const elMenuStJumps = document.getElementById('menu-st-jumps');
+  const elMenuStDiff = document.getElementById('menu-st-diff');
+
+  const elStageFinishModal = document.getElementById('stage-finish-modal');
+  const elFinTime = document.getElementById('fin-time');
+  const elFinMeta = document.getElementById('fin-meta');
+  const elBtnFinRetry = document.getElementById('btn-fin-retry');
+  const elBtnFinNewSeed = document.getElementById('btn-fin-newseed');
+  const elBtnFinMenu = document.getElementById('btn-fin-menu');
+
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const populateLoaderTelemetry = (layout) => {
+    if (!layout || !layout.telemetry) return;
+    const t = layout.telemetry;
+    if (elLoaderSeedPill) elLoaderSeedPill.textContent = t.seed;
+    if (elLoaderModeSub) elLoaderModeSub.textContent = t.modeLabel;
+    if (elLoaderTrackBg) elLoaderTrackBg.setAttribute('d', t.svgPath);
+    if (elLoaderTrackActive) elLoaderTrackActive.setAttribute('d', t.svgPath);
+    if (elLoaderStartPin) {
+      elLoaderStartPin.setAttribute('cx', String(t.startPin.x));
+      elLoaderStartPin.setAttribute('cy', String(t.startPin.y));
+    }
+    if (elLoaderFinishPin) {
+      if (t.mode === 'stage') {
+        elLoaderFinishPin.style.display = '';
+        elLoaderFinishPin.setAttribute('cx', String(t.finishPin.x));
+        elLoaderFinishPin.setAttribute('cy', String(t.finishPin.y));
+      } else {
+        elLoaderFinishPin.style.display = 'none';
+      }
+    }
+    if (elLoaderJumpPins) {
+      elLoaderJumpPins.innerHTML = '';
+      for (const jp of (t.jumpPins || [])) {
+        const c = document.createElementNS(SVG_NS, 'circle');
+        c.setAttribute('cx', String(jp.x));
+        c.setAttribute('cy', String(jp.y));
+        c.setAttribute('r', '2.8');
+        c.setAttribute('fill', '#38bdf8');
+        c.setAttribute('stroke', '#18120c');
+        c.setAttribute('stroke-width', '1');
+        elLoaderJumpPins.appendChild(c);
+      }
+    }
+    if (elLoaderElevArea) elLoaderElevArea.setAttribute('d', t.elevAreaPath);
+    if (elLoaderElevLine) elLoaderElevLine.setAttribute('d', t.elevPath);
+    if (elLoaderStLen) elLoaderStLen.textContent = `${t.lengthKm.toFixed(1)} км`;
+    if (elLoaderStTurns) elLoaderStTurns.textContent = String(t.cornerCount);
+    if (elLoaderStJumps) elLoaderStJumps.textContent = String(t.jumpCount);
+    if (elLoaderStDiff) elLoaderStDiff.textContent = t.difficulty;
+  };
+
+  const setLoaderProgress = (pct, statusText) => {
+    const p = Math.max(0.05, Math.min(1, pct / 100));
+    if (elLoaderBarFill) elLoaderBarFill.style.transform = `scaleX(${p.toFixed(3)})`;
+    if (elLoaderPct) elLoaderPct.textContent = `${Math.round(pct)}%`;
+    if (elLoaderStatus && statusText) elLoaderStatus.textContent = statusText;
+    if (elLoaderTrackActive) elLoaderTrackActive.style.strokeDashoffset = String((1 - p).toFixed(3));
+    if (elLoaderElevLine) elLoaderElevLine.style.strokeDashoffset = String((1 - p).toFixed(3));
+  };
+
+  const showLoaderOverlay = (layout) => {
+    if (!elLoader) return;
+    elLoader.style.display = 'flex';
+    elLoader.classList.remove('hidden');
+    populateLoaderTelemetry(layout);
+    setLoaderProgress(8, 'Инициализация генератора трассы...');
+  };
+
+  const hideLoaderOverlay = () => {
+    if (!elLoader) return;
+    setLoaderProgress(100, 'Готово! Запуск 3D-двигателя...');
+    setTimeout(() => {
+      elLoader.classList.add('hidden');
+      setTimeout(() => {
+        if (elLoader.classList.contains('hidden')) elLoader.style.display = 'none';
+      }, 450);
+    }, 260);
+  };
+
+  let cachedPreviewLayout = null;
+  const refreshMenuPreview = () => {
+    selectedSeed = normalizeSeed(elSeedInput ? elSeedInput.value : selectedSeed);
+    cachedPreviewLayout = generateTrackLayout(selectedSeed, selectedMode);
+    const t = cachedPreviewLayout.telemetry;
+    if (elModeCircuit) elModeCircuit.classList.toggle('active', selectedMode === 'circuit');
+    if (elModeStage) elModeStage.classList.toggle('active', selectedMode === 'stage');
+    if (elMenuPrevPath) elMenuPrevPath.setAttribute('d', t.svgPath);
+    if (elMenuPrevStart) {
+      elMenuPrevStart.setAttribute('cx', String(t.startPin.x));
+      elMenuPrevStart.setAttribute('cy', String(t.startPin.y));
+    }
+    if (elMenuPrevFinish) {
+      if (selectedMode === 'stage') {
+        elMenuPrevFinish.style.display = '';
+        elMenuPrevFinish.setAttribute('cx', String(t.finishPin.x));
+        elMenuPrevFinish.setAttribute('cy', String(t.finishPin.y));
+      } else {
+        elMenuPrevFinish.style.display = 'none';
+      }
+    }
+    if (elMenuStLen) elMenuStLen.textContent = `${t.lengthKm.toFixed(1)} км`;
+    if (elMenuStTurns) elMenuStTurns.textContent = String(t.cornerCount);
+    if (elMenuStJumps) elMenuStJumps.textContent = String(t.jumpCount);
+    if (elMenuStDiff) {
+      elMenuStDiff.textContent = t.difficulty;
+      elMenuStDiff.style.color = t.difficulty === 'ЭКСТРИМ' ? '#f87171' : (t.difficulty === 'СЛОЖНЫЙ' ? '#fb923c' : '#86efac');
+    }
+    document.querySelectorAll('.seed-chip').forEach((ch) => {
+      ch.classList.toggle('active', ch.dataset.seed === selectedSeed);
+    });
+    saveTrackCfg(selectedSeed, selectedMode);
+  };
+
+  if (elSeedInput) {
+    elSeedInput.value = selectedSeed;
+    elSeedInput.addEventListener('input', refreshMenuPreview);
+    elSeedInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); elSeedInput.blur(); }
+    });
+  }
+  if (elModeCircuit) elModeCircuit.addEventListener('click', () => { selectedMode = 'circuit'; refreshMenuPreview(); });
+  if (elModeStage) elModeStage.addEventListener('click', () => { selectedMode = 'stage'; refreshMenuPreview(); });
+  if (elBtnSeedRand) elBtnSeedRand.addEventListener('click', () => {
+    selectedSeed = randomSeedCode();
+    if (elSeedInput) elSeedInput.value = selectedSeed;
+    refreshMenuPreview();
+  });
+  document.querySelectorAll('.seed-chip').forEach((ch) => {
+    ch.addEventListener('click', () => {
+      selectedSeed = ch.dataset.seed;
+      if (elSeedInput) elSeedInput.value = selectedSeed;
+      refreshMenuPreview();
+    });
+  });
+
+  const nextPaintFrame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+  const rebuildTrackWithLoader = async (seed, mode, enterPlayingAfter = false) => {
+    const mySeq = ++genSeq;
+    isGeneratingTrack = true;
+    audio.setPaused(true);
+    stageFinishShown = false;
+    if (elStageFinishModal) elStageFinishModal.classList.remove('open');
+
+    const normSeed = normalizeSeed(seed);
+    const normMode = mode === 'stage' ? 'stage' : 'circuit';
+    const layout = (cachedPreviewLayout && cachedPreviewLayout.seed === normSeed && cachedPreviewLayout.mode === normMode)
+      ? cachedPreviewLayout
+      : generateTrackLayout(normSeed, normMode);
+
+    showLoaderOverlay(layout);
+    await nextPaintFrame();
+    if (mySeq !== genSeq) return;
+
+    await raceScene.loadStageAsync('canyon', { seed: normSeed, mode: normMode, layout }, ({ pct, label, layout: lo }) => {
+      if (mySeq !== genSeq) return;
+      if (lo) populateLoaderTelemetry(lo);
+      setLoaderProgress(pct, label);
+    });
+    if (mySeq !== genSeq) return;
+
+    loadedSeed = normSeed;
+    loadedMode = normMode;
+    applySettings(false);
+    setLoaderProgress(96, 'Компиляция шейдеров и прогрев кадра...');
+    await nextPaintFrame();
+    if (mySeq !== genSeq) return;
+
+    try { renderer.compile(raceScene.scene, camera); } catch (_) {}
+    if (useBloom && composer) composer.render(); else renderer.render(raceScene.scene, camera);
+
+    isGeneratingTrack = false;
+    if (enterPlayingAfter) {
+      gameState = 'playing';
+      audio.setPaused(false);
+      document.body.classList.remove('in-menu');
+      if (elStartMenu) elStartMenu.classList.add('hidden');
+    }
+    hideLoaderOverlay();
+  };
+
+  // Initial menu preview + animated boot load of saved/default seed!
+  refreshMenuPreview();
+  if (selectedSeed !== loadedSeed || selectedMode !== loadedMode) {
+    rebuildTrackWithLoader(selectedSeed, selectedMode, false);
+  } else {
+    showLoaderOverlay(cachedPreviewLayout);
+    setTimeout(() => setLoaderProgress(68, 'Сборка гравийного полотна и окружения...'), 120);
+    setTimeout(() => hideLoaderOverlay(), 480);
+  }
+
+  const startRace = async () => {
+    audio.unlock();
+    closeSettings();
+    if (elStageFinishModal) elStageFinishModal.classList.remove('open');
+    stageFinishShown = false;
+    if (selectedSeed !== loadedSeed || selectedMode !== loadedMode) {
+      await rebuildTrackWithLoader(selectedSeed, selectedMode, true);
+      return;
+    }
+    raceScene.resetRace();
+    gameState = 'playing';
+    audio.setPaused(false);
+    document.body.classList.remove('in-menu');
+    if (elStartMenu) elStartMenu.classList.add('hidden');
+  };
+
+  if (elBtnFinRetry) elBtnFinRetry.addEventListener('click', () => {
+    if (elStageFinishModal) elStageFinishModal.classList.remove('open');
+    stageFinishShown = false;
+    raceScene.resetRace();
+  });
+  if (elBtnFinNewSeed) elBtnFinNewSeed.addEventListener('click', async () => {
+    selectedSeed = randomSeedCode();
+    if (elSeedInput) elSeedInput.value = selectedSeed;
+    refreshMenuPreview();
+    await rebuildTrackWithLoader(selectedSeed, selectedMode, true);
+  });
+  if (elBtnFinMenu) elBtnFinMenu.addEventListener('click', () => {
+    if (elStageFinishModal) elStageFinishModal.classList.remove('open');
+    stageFinishShown = false;
+    enterStartMenu();
+  });
+
+  if (elBtnStartRace) elBtnStartRace.addEventListener('click', startRace);
+  if (elBtnOpenSettings) elBtnOpenSettings.addEventListener('click', openSettings);
+  if (elBtnSettingsTop) elBtnSettingsTop.addEventListener('click', openSettings);
+  if (elBtnSettingsX) elBtnSettingsX.addEventListener('click', closeSettings);
+  if (elBtnSetDone) elBtnSetDone.addEventListener('click', closeSettings);
+  if (elBtnSetMenu) elBtnSetMenu.addEventListener('click', enterStartMenu);
+  if (elBtnSetReset) elBtnSetReset.addEventListener('click', () => { settings = { ...DEFAULT_SETTINGS }; applySettings(true); });
+
+  const setMenuTime = (isSunset) => {
+    sunsetMode = isSunset;
+    raceScene.setSunsetMode(sunsetMode);
+    if (raceScene.dayEnvTex && raceScene.sunsetEnvTex) {
+      raceScene.scene.environment = sunsetMode ? raceScene.sunsetEnvTex : raceScene.dayEnvTex;
+      raceScene.scene.environmentIntensity = sunsetMode ? 0.92 : 0.50;
+    }
+    if (bloomPass) bloomPass.strength = sunsetMode ? 0.44 : 0.28;
+    if (elStageBtn) elStageBtn.textContent = sunsetMode ? '🌅' : '☀️';
+    if (elMenuDay) elMenuDay.classList.toggle('active', !sunsetMode);
+    if (elMenuSunset) elMenuSunset.classList.toggle('active', sunsetMode);
+    applySettings(false);
+  };
+  if (elMenuDay) elMenuDay.addEventListener('click', () => setMenuTime(false));
+  if (elMenuSunset) elMenuSunset.addEventListener('click', () => setMenuTime(true));
+
+  const setMenuCar = (idx) => {
+    liveryIdx = idx;
+    raceScene.loadCar(VEHICLE_CATALOG[0].id, liveries[liveryIdx].key);
+    if (elCarBtn) elCarBtn.textContent = liveries[liveryIdx].label;
+    if (elMenuCarRed) elMenuCarRed.classList.toggle('active', liveryIdx === 0);
+    if (elMenuCarBlue) elMenuCarBlue.classList.toggle('active', liveryIdx === 1);
+  };
+  if (elMenuCarRed) elMenuCarRed.addEventListener('click', () => setMenuCar(0));
+  if (elMenuCarBlue) elMenuCarBlue.addEventListener('click', () => setMenuCar(1));
+
+  // Sync Escape key to toggle Settings / Pause (blocked during finish modal or loading)
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Escape') {
+      if (settingsOpen) closeSettings();
+      else if (gameState === 'playing' && !stageFinishShown && !isGeneratingTrack) openSettings();
+    }
+  });
+
+  // Mute audio & release keys when browser tab / mobile app goes to background
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      audio.setPaused(true);
+      if (input && input.keys) input.keys.clear();
+    } else if (gameState === 'playing' && !settingsOpen && !isGeneratingTrack) {
+      audio.setPaused(false);
+    }
+  });
+
+  // Apply loaded settings immediately before frame 1
+  applySettings(false);
+
   const clock = new THREE.Clock();
   let hudAccum = 0;
   let smoothRpmDeg = -135;
+  let menuOrbitAngle = 0.55;
+  let firstFrameDone = false;
+  let fpsFrames = 0;
+  let fpsTime = 0;
 
   function animate() {
     requestAnimationFrame(animate);
     syncViewport();
     const dt = Math.min(0.05, clock.getDelta());
-    const ctrl = input.poll();
+
+    // Live FPS meter
+    fpsFrames++;
+    fpsTime += dt;
+    if (fpsTime >= 0.45) {
+      const fps = Math.round(fpsFrames / fpsTime);
+      if (elFpsBadge && settings.showFps) {
+        elFpsBadge.textContent = `${fps} FPS`;
+        elFpsBadge.style.color = fps >= 50 ? '#86efac' : (fps >= 30 ? '#fde047' : '#fca5a5');
+      }
+      fpsFrames = 0;
+      fpsTime = 0;
+    }
+
+    if (isGeneratingTrack) return;
+
+    if (gameState === 'menu') {
+      // Live orbiting 3D showcase around the car on the Golden Harvest track!
+      menuOrbitAngle += dt * 0.28;
+      const p = raceScene.physics.position;
+      const r = 6.2;
+      camera.fov = 48;
+      camera.near = 0.2;
+      camera.updateProjectionMatrix();
+      camera.position.set(
+        p.x + Math.sin(menuOrbitAngle) * r,
+        p.y + 1.95 + Math.sin(menuOrbitAngle * 0.7) * 0.25,
+        p.z + Math.cos(menuOrbitAngle) * r
+      );
+      camera.lookAt(p.x, p.y + 0.85, p.z);
+      if (raceScene.track?.update) {
+        raceScene.track.update(raceScene.elapsedTime + dt, p, raceScene.physics.velocity, false);
+        raceScene.elapsedTime += dt;
+      }
+      if (useBloom && composer) composer.render(); else renderer.render(raceScene.scene, camera);
+      if (!firstFrameDone) firstFrameDone = true;
+      return;
+    }
+
+    if (settingsOpen) {
+      // Paused mid-race: keep rendering live 3D frame so graphics settings preview immediately!
+      if (useBloom && composer) composer.render(); else renderer.render(raceScene.scene, camera);
+      return;
+    }
+
+    const ctrl = stageFinishShown
+      ? { steer: 0, throttle: 0, brake: 0.72, handbrake: false, nitro: false }
+      : input.poll();
 
     raceScene.update(dt, ctrl, camera);
     audio.update(dt, raceScene.physics, raceScene.stageId, ctrl.throttle);
-    if (composer) composer.render(); else renderer.render(raceScene.scene, camera);
+    if (useBloom && composer) composer.render(); else renderer.render(raceScene.scene, camera);
+
+    if (!firstFrameDone) firstFrameDone = true;
 
     hudAccum += dt;
     if (hudAccum >= 0.04) {
       hudAccum = 0;
       const p = raceScene.physics;
+      if (elOfftrackBanner) {
+        if (p.offTrackWarning) {
+          elOfftrackBanner.textContent = `⚠️ ВЫЛЕТ С ТРАССЫ • ВОЗВРАТ ${(p.offTrackCountdown || 0).toFixed(1)}с`;
+          elOfftrackBanner.style.opacity = '1';
+        } else if ((p.resetBannerTimer || 0) > 0.05) {
+          elOfftrackBanner.textContent = '↺ ВОЗВРАТ НА ЧЕКПОИНТ';
+          elOfftrackBanner.style.opacity = '1';
+        } else {
+          elOfftrackBanner.style.opacity = '0';
+        }
+      }
       const rpmFrac = THREE.MathUtils.clamp((p.rpm || 0) / 8000, 0, 1.03);
       const targetDeg = -135 + rpmFrac * 240;
       smoothRpmDeg += (targetDeg - smoothRpmDeg) * 0.42;
@@ -294,14 +876,12 @@ export function bootTestDrive() {
         elNeedle.setAttribute('transform', `translate(124, 106) rotate(${smoothRpmDeg.toFixed(1)})`);
       }
 
-      // Curved left Nitro arc (path length ≈ 106)
       if (elNitroArc) {
         const nitroFrac = THREE.MathUtils.clamp((p.nitro || 0) / 100, 0, 1);
         elNitroArc.setAttribute('stroke-dashoffset', String((106 * (1 - nitroFrac)).toFixed(1)));
         elNitroArc.setAttribute('stroke', p.isBoosting ? '#38bdf8' : '#ffffff');
       }
 
-      // Tire grip indicator color feedback
       if (elTire) {
         const tireRect = elTire.firstElementChild;
         if (tireRect) {
@@ -312,12 +892,26 @@ export function bootTestDrive() {
         }
       }
 
-      // Top-Left stack: POS, GAP to Blue Rival, Sector/Lap (matches reference!)
       const posRank = raceScene.playerPositionRank || 2;
       elLap.textContent = `POS: ${posRank} / 2`;
       const progress = raceScene.track?.samples?.[p.lastSampleIdx]?.progress || 0;
       const sectorNum = Math.min(5, Math.floor(progress * 5) + 1);
-      if (elSector) elSector.textContent = `КРУГ ${p.lap} · СЕКТ ${sectorNum}/5`;
+      if (elSector) {
+        if (raceScene.track && raceScene.track.closed === false) {
+          const totalKm = ((raceScene.track.competitiveLength || 3000) / 1000);
+          const doneKm = Math.min(totalKm, totalKm * progress);
+          elSector.textContent = `СУ A→B · ${doneKm.toFixed(1)} / ${totalKm.toFixed(1)} км`;
+        } else {
+          elSector.textContent = `КРУГ ${p.lap} · СЕКТ ${sectorNum}/5`;
+        }
+      }
+      if (raceScene.stageFinished && !stageFinishShown && elStageFinishModal) {
+        stageFinishShown = true;
+        if (elFinTime) elFinTime.textContent = formatTime(raceScene.stageFinishTime || raceScene.raceTime);
+        const km = ((raceScene.track?.competitiveLength || 3000) / 1000).toFixed(1);
+        if (elFinMeta) elFinMeta.textContent = `Место: ${posRank} / 2 · Сид: ${loadedSeed} · ${km} км`;
+        elStageFinishModal.classList.add('open');
+      }
 
       if (elBest) {
         const gap = raceScene.rivalGapSec || 0;
@@ -326,7 +920,6 @@ export function bootTestDrive() {
         elBest.classList.toggle('ahead', gap < 0);
       }
 
-      // Top-Center giant timer + live Drift / Launch / Delta sub-line
       elTime.textContent = formatTime(raceScene.raceTime);
       if (elSubDelta) {
         if (p.isLaunchControl) {
@@ -348,14 +941,19 @@ export function bootTestDrive() {
         }
       }
 
-      // WRC Pacenote Pill
+      // WRC Pacenote Pill (speed-scaled early lookahead up to 175m for hairpins & grade 1-2!)
       const pn = raceScene.getPacenote();
-      if (pn && (pn.dir !== 0 || pn.isCrest)) {
+      if (pn && (pn.dir !== 0 || pn.isCrest || pn.isFinish)) {
         elPaceHud.style.opacity = '1';
         const col = pn.isHairpin ? '#ef4444' : (pn.grade <= 2 ? '#f97316' : (pn.grade <= 4 ? '#facc15' : '#4ade80'));
         elPaceHud.style.borderColor = col;
         elPaceArrow.style.color = col;
-        if (pn.isHairpin) {
+        if (pn.isFinish) {
+          elPaceHud.style.borderColor = '#fde047';
+          elPaceArrow.style.color = '#fde047';
+          elPaceArrow.textContent = '🏁';
+          elPaceLabel.textContent = 'ФИНИШ СУ';
+        } else if (pn.isHairpin) {
           elPaceArrow.textContent = pn.dir < 0 ? '↶' : '↷';
           elPaceLabel.textContent = pn.dir < 0 ? 'ШПИЛЬКА ЛЕВО' : 'ШПИЛЬКА ПРАВО';
         } else if (pn.dir !== 0) {
@@ -370,7 +968,6 @@ export function bootTestDrive() {
         elPaceHud.style.opacity = '0';
       }
 
-      // Cinematic speed-lines on Nitro / high-speed straights + subtle braking vignette
       if (elSpeedLines) {
         const kmh = p.speedKmh || 0;
         const speedAlpha = p.isBoosting ? 0.62 : Math.max(0, Math.min(0.36, (kmh - 130) / 145));

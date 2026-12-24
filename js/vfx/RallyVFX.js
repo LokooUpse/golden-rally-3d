@@ -12,12 +12,13 @@
 import * as THREE from 'three';
 import { createSoftParticleTexture } from '../assets/textures/tex_garage_and_vfx.js';
 
-const POOL_SIZE = 128;
+const POOL_SIZE = 220;
 const ROCK_POOL = 96;
 const SPARK_POOL = 48;
 const SKID_POOL = 480;
 const MOTE_COUNT = 140;
 const CONFETTI_POOL = 72;
+const WAKE_LEAF_POOL = 96;
 
 const WHEEL_LOCAL = [
   { x: -0.78, z: -1.24 }, // FL
@@ -62,41 +63,42 @@ export class RallyVFX {
       ];
       const puffs = lobeSets[variant % lobeSets.length];
 
-      // Layer 1: Soft outer wispy warm-dust halo (feathered alpha — blends seamlessly between overlapping puffs!)
+      // Layer 1: Bold warm-umber shadow belly (creates crisp 3D cartoon contrast against bright sunlit gravel!)
       for (const p of puffs) {
-        const g = dg.createRadialGradient(p.x, p.y + 4, p.r * 0.25, p.x, p.y + 4, p.r * 1.32);
-        g.addColorStop(0.00, 'rgba(186, 128, 68, 0.42)');
-        g.addColorStop(0.62, 'rgba(176, 118, 60, 0.22)');
-        g.addColorStop(1.00, 'rgba(166, 108, 52, 0.00)');
+        const g = dg.createRadialGradient(p.x + 2, p.y + 10, p.r * 0.18, p.x + 2, p.y + 10, p.r * 1.24);
+        g.addColorStop(0.00, 'rgba(112, 64, 30, 0.84)');
+        g.addColorStop(0.58, 'rgba(142, 86, 42, 0.56)');
+        g.addColorStop(0.86, 'rgba(158, 98, 50, 0.22)');
+        g.addColorStop(1.00, 'rgba(158, 98, 50, 0.00)');
         dg.fillStyle = g;
         dg.beginPath();
-        dg.arc(p.x, p.y + 4, p.r * 1.32, 0, Math.PI * 2);
+        dg.arc(p.x + 2, p.y + 10, p.r * 1.24, 0, Math.PI * 2);
         dg.fill();
       }
 
-      // Layer 2: Warm ochre-tan shaded cloud body (gives rich lower-belly volume!)
+      // Layer 2: Dense stylized terracotta-ochre volumetric cloud core (thick chunky silhouette!)
       for (const p of puffs) {
-        const g = dg.createRadialGradient(p.x - 4, p.y - 6, p.r * 0.12, p.x, p.y + 6, p.r * 1.06);
-        g.addColorStop(0.00, 'rgba(232, 186, 124, 0.88)');
-        g.addColorStop(0.58, 'rgba(204, 146, 84, 0.78)');
-        g.addColorStop(0.88, 'rgba(168, 110, 56, 0.46)');
-        g.addColorStop(1.00, 'rgba(156, 98, 48, 0.00)');
+        const g = dg.createRadialGradient(p.x - 4, p.y - 4, p.r * 0.10, p.x, p.y + 4, p.r * 1.04);
+        g.addColorStop(0.00, 'rgba(226, 162, 92, 0.96)');
+        g.addColorStop(0.58, 'rgba(192, 126, 62, 0.92)');
+        g.addColorStop(0.86, 'rgba(142, 84, 40, 0.68)');
+        g.addColorStop(1.00, 'rgba(128, 74, 34, 0.00)');
         dg.fillStyle = g;
         dg.beginPath();
-        dg.arc(p.x, p.y + 4, p.r * 1.06, 0, Math.PI * 2);
+        dg.arc(p.x, p.y + 4, p.r * 1.04, 0, Math.PI * 2);
         dg.fill();
       }
 
-      // Layer 3: Sunlit creamy-gold upper billows (top-left sunlight catches every puff!)
+      // Layer 3: Sunlit creamy-butter upper cartoon billow crown (cel-lit top-left highlight!)
       for (const p of puffs) {
-        const hx = p.x - p.r * 0.16;
-        const hy = p.y - p.r * 0.24;
-        const hr = p.r * 0.86;
+        const hx = p.x - p.r * 0.18;
+        const hy = p.y - p.r * 0.26;
+        const hr = p.r * 0.84;
         const g = dg.createRadialGradient(hx, hy, hr * 0.08, hx, hy, hr);
-        g.addColorStop(0.00, 'rgba(255, 248, 226, 0.94)');
-        g.addColorStop(0.52, 'rgba(250, 228, 178, 0.72)');
-        g.addColorStop(0.86, 'rgba(238, 198, 134, 0.22)');
-        g.addColorStop(1.00, 'rgba(238, 198, 134, 0.00)');
+        g.addColorStop(0.00, 'rgba(255, 246, 214, 0.96)');
+        g.addColorStop(0.54, 'rgba(246, 210, 144, 0.78)');
+        g.addColorStop(0.86, 'rgba(224, 168, 98, 0.24)');
+        g.addColorStop(1.00, 'rgba(224, 168, 98, 0.00)');
         dg.fillStyle = g;
         dg.beginPath();
         dg.arc(hx, hy, hr, 0, Math.PI * 2);
@@ -126,33 +128,196 @@ export class RallyVFX {
     this.particles = [];
     this.cursor = 0;
     this.emitAccum = 0;
+    this.densityScale = 1.0;
     this.sparkAccum = 0;
     this.moteTime = 0;
 
-    const dustColor = this._dustColorFor(stageId);
+    // 1-Draw-Call GPU Instanced Stylized Curl-Noise Alpha-Erosion Dust Plumes (220 billboards!)
+    const baseQuad = new THREE.PlaneGeometry(1, 1);
+    const dustGeo = new THREE.InstancedBufferGeometry();
+    dustGeo.index = baseQuad.index;
+    dustGeo.attributes.position = baseQuad.attributes.position;
+    dustGeo.attributes.uv = baseQuad.attributes.uv;
+    dustGeo.instanceCount = POOL_SIZE;
 
+    this._dustPosScale = new Float32Array(POOL_SIZE * 4);
+    this._dustLifeRotOp = new Float32Array(POOL_SIZE * 4);
+    this._dustColor = new Float32Array(POOL_SIZE * 3);
+
+    this._dustPosScaleAttr = new THREE.InstancedBufferAttribute(this._dustPosScale, 4);
+    this._dustLifeRotOpAttr = new THREE.InstancedBufferAttribute(this._dustLifeRotOp, 4);
+    this._dustColorAttr = new THREE.InstancedBufferAttribute(this._dustColor, 3);
+    this._dustPosScaleAttr.setUsage(THREE.DynamicDrawUsage);
+    this._dustLifeRotOpAttr.setUsage(THREE.DynamicDrawUsage);
+    this._dustColorAttr.setUsage(THREE.DynamicDrawUsage);
+
+    dustGeo.setAttribute('aPosScale', this._dustPosScaleAttr);
+    dustGeo.setAttribute('aLifeRotOp', this._dustLifeRotOpAttr);
+    dustGeo.setAttribute('aColor', this._dustColorAttr);
+
+    this.dustShaderMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      uniforms: {
+        uSunDir: { value: new THREE.Vector3(-0.55, 0.78, 0.35).normalize() },
+      },
+      vertexShader: `
+        attribute vec4 aPosScale;
+        attribute vec4 aLifeRotOp;
+        attribute vec3 aColor;
+        varying vec2 vUv;
+        varying float vLife;
+        varying float vOpacity;
+        varying float vSeed;
+        varying vec3 vColor;
+        varying float vCamDist;
+        void main() {
+          vUv = uv;
+          vLife = aLifeRotOp.x;
+          float rot = aLifeRotOp.y;
+          vOpacity = aLifeRotOp.z;
+          vSeed = aLifeRotOp.w;
+          vColor = aColor;
+
+          if (vOpacity <= 0.002 || aPosScale.w <= 0.001) {
+            gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+            vCamDist = 999.0;
+            return;
+          }
+
+          vec3 camRight = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
+          vec3 camUp = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
+          float c = cos(rot);
+          float s = sin(rot);
+          vec2 p = position.xy;
+          vec2 rp = vec2(p.x * c - p.y * s, p.x * s + p.y * c);
+          // Slightly wider ground-hugging billow silhouette
+          rp.x *= aPosScale.w * 1.18;
+          rp.y *= aPosScale.w * 0.92;
+          vec3 worldPos = aPosScale.xyz + camRight * rp.x + camUp * rp.y;
+          vec4 mvPos = viewMatrix * vec4(worldPos, 1.0);
+          vCamDist = -mvPos.z;
+          gl_Position = projectionMatrix * mvPos;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uSunDir;
+        varying vec2 vUv;
+        varying float vLife;
+        varying float vOpacity;
+        varying float vSeed;
+        varying vec3 vColor;
+        varying float vCamDist;
+
+        float dHash(vec2 p) {
+          p = fract(p * vec2(123.34, 456.21));
+          p += dot(p, p + 45.32);
+          return fract(p.x * p.y);
+        }
+        float dNoise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          float a = dHash(i);
+          float b = dHash(i + vec2(1.0, 0.0));
+          float c = dHash(i + vec2(0.0, 1.0));
+          float d = dHash(i + vec2(1.0, 1.0));
+          return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+        }
+        float dFbm(vec2 p) {
+          float v = 0.0;
+          float a = 0.54;
+          mat2 m = mat2(0.80, -0.60, 0.60, 0.80);
+          for (int i = 0; i < 4; i++) {
+            v += a * dNoise(p);
+            p = m * p * 2.08 + vec2(1.7, 9.2);
+            a *= 0.48;
+          }
+          return v;
+        }
+        void main() {
+          vec2 p = vUv * 2.0 - 1.0;
+          float r = length(p);
+          if (r > 1.0) discard;
+
+          // 2-octave curl-like swirl distortion so silhouettes break into organic smoke tendrils (zero round bubbles!)
+          vec2 seedOff = vec2(vSeed * 13.7, vSeed * 29.3);
+          vec2 q = p * 2.15 + seedOff;
+          float nA = dFbm(q + vec2(0.0, -vLife * 0.65));
+          float nB = dFbm(q + vec2(5.2, 1.3) + vec2(vLife * 0.45, -vLife * 0.35));
+          vec2 curlWarp = vec2(nA - 0.5, nB - 0.5) * (0.48 + 0.38 * vLife);
+
+          vec2 wp = p + curlWarp;
+          float wr = length(wp);
+          float radial = 1.0 - smoothstep(0.16, 0.96, wr);
+
+          // Multi-lobe billowing cloud density field
+          float billow = dFbm(wp * 2.85 + seedOff * 1.4 - vec2(0.0, vLife * 0.85));
+          float detail = dNoise(wp * 7.5 + seedOff * 2.1);
+          float density = radial * (0.58 + 0.68 * billow + 0.16 * detail);
+
+          // Animated Alpha-Erosion dissolve over particle lifetime (SimonSchreibt RIME / stylized VFX technique!)
+          float erode = smoothstep(0.24, 1.0, vLife) * 0.72;
+          float alpha = smoothstep(erode, erode + 0.24, density);
+          // Soft camera-proximity fade so dense plumes never blind the chase cam
+          float camFade = smoothstep(1.15, 2.75, vCamDist);
+          alpha *= vOpacity * camFade;
+          if (alpha < 0.015) discard;
+
+          // Fake 3D hemisphere + FBM relief lighting (sunlit cream top + warm terracotta core + umber belly shadow!)
+          float gradX = dNoise((wp + vec2(0.06, 0.0)) * 3.4 + seedOff) - dNoise((wp - vec2(0.06, 0.0)) * 3.4 + seedOff);
+          float gradY = dNoise((wp + vec2(0.0, 0.06)) * 3.4 + seedOff) - dNoise((wp - vec2(0.0, 0.06)) * 3.4 + seedOff);
+          vec3 fakeN = normalize(vec3(p.x * 0.85 + gradX * 1.45, p.y * 0.95 + gradY * 1.45, 0.72));
+          float ndl = clamp(dot(fakeN, normalize(vec3(-0.48, 0.82, 0.42))) * 0.5 + 0.5, 0.0, 1.0);
+
+          vec3 shadowCol = vColor * vec3(0.46, 0.36, 0.28);
+          vec3 midCol = vColor;
+          vec3 topCol = mix(vColor, vec3(1.0, 0.96, 0.84), 0.72);
+          vec3 col = mix(shadowCol, midCol, smoothstep(0.16, 0.56, ndl));
+          col = mix(col, topCol, smoothstep(0.54, 0.92, ndl));
+
+          // Golden-hour rim backscatter on wispy outer cloud edges
+          float rim = (1.0 - smoothstep(0.22, 0.78, alpha)) * smoothstep(0.28, 0.85, p.y + 0.35);
+          col += vec3(0.22, 0.16, 0.08) * rim;
+
+          gl_FragColor = vec4(col, alpha);
+        }
+      `,
+    });
+
+    this.dustMesh = new THREE.Mesh(dustGeo, this.dustShaderMat);
+    this.dustMesh.frustumCulled = false;
+    this.dustMesh.renderOrder = 4;
+    this.group.add(this.dustMesh);
+
+    const dustColor = this._dustColorFor(stageId);
+    const tmpC = new THREE.Color();
     for (let i = 0; i < POOL_SIZE; i++) {
-      const tint = (i % 3 === 0) ? 0xfff4dc : (i % 3 === 1 ? dustColor : 0xeec488);
-      const mat = new THREE.SpriteMaterial({
-        map: this.dustTexVariants[i % 3],
-        color: tint,
-        transparent: true,
-        opacity: 0,
-        depthWrite: false,
-        rotation: (Math.random() - 0.5) * 0.65,
-      });
-      const sprite = new THREE.Sprite(mat);
-      sprite.visible = false;
-      this.group.add(sprite);
+      const tint = (i % 3 === 0) ? 0xf6d39c : (i % 3 === 1 ? dustColor : 0xdba468);
+      tmpC.setHex(tint);
+      this._dustColor[i * 3] = tmpC.r;
+      this._dustColor[i * 3 + 1] = tmpC.g;
+      this._dustColor[i * 3 + 2] = tmpC.b;
+      this._dustPosScale[i * 4 + 1] = -999;
+      this._dustPosScale[i * 4 + 3] = 0;
+      this._dustLifeRotOp[i * 4 + 2] = 0;
       this.particles.push({
-        sprite,
+        active: false,
+        x: 0, y: -999, z: 0,
         vx: 0, vy: 0, vz: 0,
         age: 1, maxAge: 0.6,
         startScale: 0.5, endScale: 2.5,
         baseOpacity: 0.5,
-        rotSpeed: (i % 2 === 0 ? 1 : -1) * (0.22 + (i % 4) * 0.08),
+        rot: (Math.random() - 0.5) * 3.14,
+        rotSpeed: (i % 2 === 0 ? 1 : -1) * (0.32 + (i % 5) * 0.10),
+        seed: (i * 0.371 + Math.random()) % 10.0,
       });
     }
+    this._dustPosScaleAttr.needsUpdate = true;
+    this._dustLifeRotOpAttr.needsUpdate = true;
+    this._dustColorAttr.needsUpdate = true;
+    this._tmpDustColor = new THREE.Color();
 
     // High-Detail 256x512 Hand-Painted Group-B Rally Tire-Tread & Churned-Dirt Rut Texture!
     // Features pushed-up sunlit outer dirt berms, organic ragged gravel edges, deep pressed-in chevron lugs & scrub streaks.
@@ -641,6 +806,67 @@ export class RallyVFX {
     if (this.confettiMesh.instanceColor) this.confettiMesh.instanceColor.needsUpdate = true;
     this.group.add(this.confettiMesh);
 
+    // 96 Pooled Tiny Organic Roadside Petals, Grass Blades & Golden Chaff (Dedicated InstancedMesh, NEVER blocks camera!)
+    const leafCan = document.createElement('canvas');
+    leafCan.width = 64; leafCan.height = 64;
+    const lg = leafCan.getContext('2d');
+    lg.clearRect(0, 0, 64, 64);
+    lg.save();
+    lg.translate(32, 32);
+    // Tapered organic petal / leaf teardrop silhouette (zero boxy edges!)
+    lg.beginPath();
+    lg.moveTo(0, -28);
+    lg.bezierCurveTo(18, -14, 17, 14, 0, 28);
+    lg.bezierCurveTo(-17, 14, -18, -14, 0, -28);
+    lg.closePath();
+    const lGrad = lg.createLinearGradient(0, -28, 0, 28);
+    lGrad.addColorStop(0.0, 'rgba(255, 255, 255, 1.0)');
+    lGrad.addColorStop(0.55, 'rgba(242, 242, 242, 0.98)');
+    lGrad.addColorStop(1.0, 'rgba(195, 195, 195, 0.95)');
+    lg.fillStyle = lGrad;
+    lg.fill();
+    // Subtle center vein highlight for natural leaf/petal feel
+    lg.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+    lg.lineWidth = 2.0;
+    lg.beginPath();
+    lg.moveTo(0, -22);
+    lg.lineTo(0, 22);
+    lg.stroke();
+    lg.restore();
+    const wakeLeafTex = new THREE.CanvasTexture(leafCan);
+    wakeLeafTex.colorSpace = THREE.SRGBColorSpace;
+
+    const wakeLeafGeo = new THREE.PlaneGeometry(0.068, 0.115);
+    const wakeLeafMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      map: wakeLeafTex,
+      alphaTest: 0.35,
+      side: THREE.DoubleSide,
+    });
+    this.wakeLeafMesh = new THREE.InstancedMesh(wakeLeafGeo, wakeLeafMat, WAKE_LEAF_POOL);
+    this.wakeLeafMesh.frustumCulled = false;
+    this.wakeLeaves = [];
+    this.wakeLeafIdx = 0;
+    this.wakeLeafColor = new THREE.Color();
+    for (let i = 0; i < WAKE_LEAF_POOL; i++) {
+      this._dummy.position.set(0, -500, 0);
+      this._dummy.scale.set(0.001, 0.001, 0.001);
+      this._dummy.updateMatrix();
+      this.wakeLeafMesh.setMatrixAt(i, this._dummy.matrix);
+      this.wakeLeafMesh.setColorAt(i, this.wakeLeafColor.setHex(0xf5b82e));
+      this.wakeLeaves.push({
+        active: false, x: 0, y: -500, z: 0,
+        vx: 0, vy: 0, vz: 0,
+        rx: 0, ry: 0, rz: 0,
+        vrx: 0, vry: 0, vrz: 0,
+        swayPhase: Math.random() * Math.PI * 2,
+        age: 1, maxAge: 1.2, floorY: 0, maxY: 1.1, sx: 0.8, sy: 0.8,
+      });
+    }
+    this.wakeLeafMesh.instanceMatrix.needsUpdate = true;
+    if (this.wakeLeafMesh.instanceColor) this.wakeLeafMesh.instanceColor.needsUpdate = true;
+    this.group.add(this.wakeLeafMesh);
+
     // Wide Horizontal Tail-Light / Brake-Light Bloom Texture + 4-Wheel Glowing Slotted Brake Disc Rotors!
     const tlc = document.createElement('canvas');
     tlc.width = 128; tlc.height = 64;
@@ -745,9 +971,20 @@ export class RallyVFX {
   setBiome(stageId) {
     this.stageId = stageId;
     const col = this._dustColorFor(stageId);
+    this._tmpDustColor.setHex(col);
     for (let i = 0; i < POOL_SIZE; i++) {
-      this.particles[i].sprite.material.color.setHex(col);
+      this._dustColor[i * 3] = this._tmpDustColor.r;
+      this._dustColor[i * 3 + 1] = this._tmpDustColor.g;
+      this._dustColor[i * 3 + 2] = this._tmpDustColor.b;
+      this._dustPosScale[i * 4 + 1] = -999;
+      this._dustPosScale[i * 4 + 3] = 0;
+      this._dustLifeRotOp[i * 4 + 2] = 0;
+      if (this.particles[i]) this.particles[i].active = false;
     }
+    this._dustColorAttr.needsUpdate = true;
+    this._dustPosScaleAttr.needsUpdate = true;
+    this._dustLifeRotOpAttr.needsUpdate = true;
+
     this.skidMat.color.setHex(this._skidColorFor(stageId));
     this.skidDummy.position.set(0, -500, 0);
     this.skidDummy.scale.set(0.001, 0.001, 0.001);
@@ -756,26 +993,53 @@ export class RallyVFX {
       this.skidMesh.setMatrixAt(i, this.skidDummy.matrix);
     }
     this.skidMesh.instanceMatrix.needsUpdate = true;
+
+    for (let i = 0; i < ROCK_POOL; i++) {
+      if (this.rocks[i]) this.rocks[i].active = false;
+      this.rockMesh.setMatrixAt(i, this.skidDummy.matrix);
+    }
+    this.rockMesh.instanceMatrix.needsUpdate = true;
+
+    for (let i = 0; i < SPARK_POOL; i++) {
+      if (this.sparks[i]) this.sparks[i].active = false;
+      this.sparkMesh.setMatrixAt(i, this.skidDummy.matrix);
+    }
+    this.sparkMesh.instanceMatrix.needsUpdate = true;
+
+    for (let i = 0; i < CONFETTI_POOL; i++) {
+      if (this.confetti[i]) this.confetti[i].active = false;
+      this.confettiMesh.setMatrixAt(i, this.skidDummy.matrix);
+    }
+    this.confettiMesh.instanceMatrix.needsUpdate = true;
+
+    for (let i = 0; i < WAKE_LEAF_POOL; i++) {
+      if (this.wakeLeaves[i]) this.wakeLeaves[i].active = false;
+      this.wakeLeafMesh.setMatrixAt(i, this.skidDummy.matrix);
+    }
+    this.wakeLeafMesh.instanceMatrix.needsUpdate = true;
   }
 
   _spawn(x, y, z, vx, vy, vz, maxAge, startScale, endScale, baseOpacity, tintHex = null) {
-    const p = this.particles[this.cursor];
+    const idx = this.cursor;
+    const p = this.particles[idx];
     this.cursor = (this.cursor + 1) % POOL_SIZE;
-    p.sprite.position.set(x, y, z);
-    p.sprite.scale.setScalar(startScale);
-    p.sprite.material.rotation = (Math.random() - 0.5) * 0.55;
-    if (tintHex !== null) {
-      p.sprite.material.color.setHex(tintHex);
-    }
-    p.sprite.visible = true;
-    p.vx = vx;
-    p.vy = vy;
-    p.vz = vz;
+    p.active = true;
+    p.x = x; p.y = y; p.z = z;
+    p.vx = vx; p.vy = vy; p.vz = vz;
     p.age = 0;
     p.maxAge = maxAge;
     p.startScale = startScale;
     p.endScale = endScale;
     p.baseOpacity = baseOpacity;
+    p.rot = (Math.random() - 0.5) * 2.4;
+    p.seed = Math.random() * 17.0;
+    if (tintHex !== null) {
+      this._tmpDustColor.setHex(tintHex);
+      this._dustColor[idx * 3] = this._tmpDustColor.r;
+      this._dustColor[idx * 3 + 1] = this._tmpDustColor.g;
+      this._dustColor[idx * 3 + 2] = this._tmpDustColor.b;
+      this._dustColorAttr.needsUpdate = true;
+    }
   }
 
   _spawnRock(x, y, z, vx, vy, vz, floorY, scaleMult = 1.0, offRoad = false) {
@@ -844,21 +1108,60 @@ export class RallyVFX {
     if (this.confettiMesh.instanceColor) this.confettiMesh.instanceColor.needsUpdate = true;
   }
 
-  spawnWakePetals(originPos, carVel, count = 4, isStraw = false) {
-    if (!this._spawnConfetti) return;
-    const pal = isStraw ? [0xf2c249, 0xd99b26, 0xe8b43c] : [0xfacc15, 0xfde047, 0x84cc16, 0xeab308];
+  spawnWakePetals(originPos, carVel, count = 4, isStraw = false, carYaw = 0) {
+    if (!this.wakeLeaves) return;
+    const pal = isStraw
+      ? [0xd9a441, 0xc78f2c, 0xe3bc62, 0x5c9418, 0x76ad24]
+      : [0xf5b82e, 0xfacc15, 0x65a30d, 0x84cc16, 0xd9a84e];
+    // Car forward is (-sin(yaw), -cos(yaw)); rear-wheel wake kicks outward & back, staying low!
+    const sinY = Math.sin(carYaw);
+    const cosY = Math.cos(carYaw);
+    const backX = sinY;
+    const backZ = cosY;
+    const rightX = cosY;
+    const rightZ = -sinY;
+
     for (let i = 0; i < count; i++) {
-      const vx = (carVel?.x || 0) * 0.25 + (Math.random() - 0.5) * (isStraw ? 7.5 : 4.8);
-      const vy = (isStraw ? 3.6 : 2.5) + Math.random() * 2.8;
-      const vz = (carVel?.z || 0) * 0.25 + (Math.random() - 0.5) * (isStraw ? 7.5 : 4.8);
-      this._spawnConfetti(
-        originPos.x + (Math.random() - 0.5) * 2.2,
-        originPos.y + (isStraw ? 0.5 : 0.9) + Math.random() * 0.5,
-        originPos.z + (Math.random() - 0.5) * 2.2,
-        vx, vy, vz,
-        pal[i % pal.length],
-        originPos.y + 0.04
-      );
+      const idx = this.wakeLeafIdx;
+      this.wakeLeafIdx = (this.wakeLeafIdx + 1) % WAKE_LEAF_POOL;
+      const lf = this.wakeLeaves[idx];
+      const side = (i % 2 === 0 ? 1 : -1) * (0.78 + Math.random() * 0.52);
+      const backOff = 0.85 + Math.random() * 0.95;
+
+      lf.active = true;
+      lf.x = originPos.x + backX * backOff + rightX * side;
+      lf.y = originPos.y + 0.12 + Math.random() * 0.32;
+      lf.z = originPos.z + backZ * backOff + rightZ * side;
+
+      const outSpd = (isStraw ? 2.4 : 1.9) + Math.random() * 2.1;
+      const backKick = 1.6 + Math.random() * 2.2;
+      lf.vx = (carVel?.x || 0) * 0.14 + rightX * Math.sign(side) * outSpd + backX * backKick;
+      lf.vy = (isStraw ? 0.85 : 0.72) + Math.random() * 0.95;
+      lf.vz = (carVel?.z || 0) * 0.14 + rightZ * Math.sign(side) * outSpd + backZ * backKick;
+
+      lf.rx = Math.random() * Math.PI;
+      lf.ry = Math.random() * Math.PI;
+      lf.rz = Math.random() * Math.PI;
+      lf.vrx = (Math.random() - 0.5) * 14.0;
+      lf.vry = (Math.random() - 0.5) * 13.0;
+      lf.vrz = (Math.random() - 0.5) * 11.0;
+      lf.swayPhase = Math.random() * Math.PI * 2;
+      lf.age = 0;
+      lf.maxAge = 0.85 + Math.random() * 0.55;
+      lf.floorY = originPos.y + 0.03;
+      lf.maxY = originPos.y + 1.12;
+      // Thin straw wisps vs soft oval petals/leaves (realistic 4-10cm size!)
+      if (isStraw && i % 3 !== 0) {
+        lf.sx = 0.38 + Math.random() * 0.25;
+        lf.sy = 0.95 + Math.random() * 0.55;
+      } else {
+        const s = 0.58 + Math.random() * 0.44;
+        lf.sx = s;
+        lf.sy = s * (0.9 + Math.random() * 0.35);
+      }
+      this.wakeLeafColor.setHex(pal[i % pal.length]);
+      this.wakeLeafMesh.setColorAt(idx, this.wakeLeafColor);
+      if (this.wakeLeafMesh.instanceColor) this.wakeLeafMesh.instanceColor.needsUpdate = true;
     }
   }
 
@@ -977,7 +1280,7 @@ export class RallyVFX {
     if (this.skidMesh.instanceColor) this.skidMesh.instanceColor.needsUpdate = true;
   }
 
-  update(dt, physics) {
+  update(dt, physics, cameraPos = null) {
     const clampedDt = Math.min(0.05, dt);
     this.moteTime += clampedDt;
     const sinY = Math.sin(physics.yaw);
@@ -987,49 +1290,53 @@ export class RallyVFX {
       ? Math.max(Math.abs(physics.wheelSlipRatio[0]), Math.abs(physics.wheelSlipRatio[2]))
       : 0;
 
-    // 1. Volumetric Per-Wheel Gravel Roost & Tire Smoke (only when grounded!)
+    // 1. Thick Stylized Cartoon Per-Wheel Gravel Roost & Drift Billows (grounded!)
     const shouldEmit = !physics.isAirborne && (
       physics.isDrifting ||
       physics.isHandbraking ||
       physics.isBrakingHard ||
       physics.offRoad ||
-      maxSpin > 0.25 ||
-      (this.stageId === 'canyon' && physics.speedMs > 6.5)
+      maxSpin > 0.22 ||
+      physics.speedMs > 5.0
     );
 
     if (shouldEmit) {
-      const intense = physics.isDrifting || physics.isHandbraking || maxSpin > 0.42;
-      const rate = intense ? 32 : (physics.isBrakingHard ? 24 : 16);
+      const intense = physics.isDrifting || physics.isHandbraking || physics.offRoad || maxSpin > 0.38;
+      const spdFactor = Math.min(1.35, Math.max(0.45, physics.speedMs / 24.0));
+      const rate = (intense ? 46 : (physics.isBrakingHard ? 34 : 26)) * spdFactor * (this.densityScale ?? 1.0);
       this.emitAccum += clampedDt * rate;
 
-      const backVx = -physics.velocity.x * 0.14;
-      const backVz = -physics.velocity.z * 0.14;
+      const backVx = -physics.velocity.x * 0.16;
+      const backVz = -physics.velocity.z * 0.16;
 
       while (this.emitAccum >= 1) {
         this.emitAccum -= 1;
-        // Spawn behind & slightly outside rear tires so dust NEVER swallows the car's trunk or taillights!
+        // Spawn behind & slightly outside rear tires so thick clouds billow dramatically without blocking taillights!
         for (let i = 2; i < 4; i++) {
           if (physics.wheelContact && !physics.wheelContact[i]) continue;
           const wl = WHEEL_LOCAL[i];
-          const outX = wl.x * 1.14;
-          const backZ = wl.z + 0.42;
+          const outX = wl.x * 1.18;
+          const backZ = wl.z + 0.46;
           const rx = cosY * outX + sinY * backZ;
           const rz = -sinY * outX + cosY * backZ;
+          const rTint = Math.random();
           const puffTint = physics.offRoad
-            ? (Math.random() > 0.5 ? 0xd2d492 : 0xb8be78)
-            : (intense ? (Math.random() > 0.45 ? 0xfff3d4 : 0xf4cf94) : 0xf6ddb0);
-          const latKick = (i === 2 ? -1 : 1) * (intense ? 0.95 : 0.45);
+            ? (rTint > 0.5 ? 0xbca65e : 0x8e7c44)
+            : (intense
+                ? (rTint > 0.55 ? 0xf6d39c : (rTint > 0.22 ? 0xe0a96a : 0xc88a4c))
+                : (rTint > 0.5 ? 0xefd09c : 0xdba468));
+          const latKick = (i === 2 ? -1 : 1) * (intense ? 1.35 : 0.62);
           this._spawn(
-            physics.position.x + rx + (Math.random() - 0.5) * 0.20,
-            physics.position.y + 0.18,
-            physics.position.z + rz + (Math.random() - 0.5) * 0.20,
-            backVx + cosY * latKick + (Math.random() - 0.5) * 1.2,
-            (intense ? 0.68 : 0.44) + Math.random() * 0.55,
-            backVz - sinY * latKick + (Math.random() - 0.5) * 1.2,
-            intense ? 0.78 : 0.52,
-            0.38,
-            intense ? 2.15 : 1.48,
-            intense ? 0.66 : 0.46,
+            physics.position.x + rx + (Math.random() - 0.5) * 0.26,
+            physics.position.y + 0.22,
+            physics.position.z + rz + (Math.random() - 0.5) * 0.26,
+            backVx + cosY * latKick + (Math.random() - 0.5) * 1.4,
+            (intense ? 0.96 : 0.58) + Math.random() * 0.68,
+            backVz - sinY * latKick + (Math.random() - 0.5) * 1.4,
+            intense ? 1.18 : 0.84,
+            intense ? 0.60 : 0.46,
+            intense ? 3.35 : 2.25,
+            intense ? 0.92 : 0.76,
             puffTint
           );
         }
@@ -1094,38 +1401,51 @@ export class RallyVFX {
       }
     }
 
-    // 3. Update volumetric billowing dust particle pool (ease-out expansion + soft fade-in/out + drag!)
-    const drag = Math.max(0.0, 1.0 - 2.1 * clampedDt);
+    // 3. Update 1-draw-call GPU Instanced Curl-Erosion Dust Plumes (ease-out billow + upward thermal curl!)
+    const drag = Math.max(0.0, 1.0 - 2.0 * clampedDt);
+    let dustDirty = false;
     for (let i = 0; i < POOL_SIZE; i++) {
       const p = this.particles[i];
-      if (!p.sprite.visible) continue;
+      if (!p.active) continue;
+      dustDirty = true;
       p.age += clampedDt;
       if (p.age >= p.maxAge) {
-        p.sprite.visible = false;
+        p.active = false;
+        this._dustPosScale[i * 4 + 3] = 0;
+        this._dustLifeRotOp[i * 4 + 2] = 0;
         continue;
       }
       const t = p.age / p.maxAge;
       p.vx *= drag;
       p.vz *= drag;
-      p.vy *= Math.max(0.0, 1.0 - 1.1 * clampedDt);
-      p.sprite.position.x += p.vx * clampedDt;
-      p.sprite.position.y += p.vy * clampedDt;
-      p.sprite.position.z += p.vz * clampedDt;
-      // Smooth billowing ease-out expansion
-      const easeOut = 1.0 - Math.pow(1.0 - t, 2.4);
+      p.vy = p.vy * Math.max(0.0, 1.0 - 1.05 * clampedDt) + 0.24 * clampedDt;
+      p.x += p.vx * clampedDt;
+      p.y += p.vy * clampedDt;
+      p.z += p.vz * clampedDt;
+      p.rot += p.rotSpeed * clampedDt;
+      const easeOut = 1.0 - Math.pow(1.0 - t, 2.3);
       const sc = p.startScale + (p.endScale - p.startScale) * easeOut;
-      p.sprite.scale.set(sc * 1.12, sc * 0.94, 1);
-      // Keep sunlit top oriented upward with gentle billow roll
-      p.sprite.material.rotation += p.rotSpeed * clampedDt;
-      // Rapid soft fade-in (0..14%) then lingering organic dissipation
-      const fadeIn = Math.min(1.0, t / 0.14);
-      const fadeOut = Math.pow(1.0 - t, 1.65);
-      p.sprite.material.opacity = p.baseOpacity * fadeIn * fadeOut;
+      const fadeIn = Math.min(1.0, t / 0.10);
+      const fadeOut = Math.pow(1.0 - t, 0.85); // erosion shader handles wispy breakup!
+
+      const o4 = i * 4;
+      this._dustPosScale[o4] = p.x;
+      this._dustPosScale[o4 + 1] = p.y;
+      this._dustPosScale[o4 + 2] = p.z;
+      this._dustPosScale[o4 + 3] = sc;
+      this._dustLifeRotOp[o4] = t;
+      this._dustLifeRotOp[o4 + 1] = p.rot;
+      this._dustLifeRotOp[o4 + 2] = p.baseOpacity * fadeIn * fadeOut;
+      this._dustLifeRotOp[o4 + 3] = p.seed;
+    }
+    if (dustDirty) {
+      this._dustPosScaleAttr.needsUpdate = true;
+      this._dustLifeRotOpAttr.needsUpdate = true;
     }
 
     // 3B. Spawn & simulate 3D flying gravel chunks behind rear tires!
     if (!physics.isAirborne && physics.speedMs > 5.5) {
-      const rockRate = (physics.isDrifting || physics.isHandbraking || maxSpin > 0.35) ? 50 : 22;
+      const rockRate = ((physics.isDrifting || physics.isHandbraking || maxSpin > 0.35) ? 50 : 22) * (this.densityScale ?? 1.0);
       this.rockAccum += clampedDt * rockRate;
       while (this.rockAccum >= 1) {
         this.rockAccum -= 1;
@@ -1278,7 +1598,13 @@ export class RallyVFX {
         cf.ry += cf.vry * clampedDt;
         cf.rz += cf.vrz * clampedDt;
       }
-      const fade = cf.age > cf.maxAge * 0.8 ? Math.max(0.001, 1.0 - (cf.age - cf.maxAge * 0.8) / (cf.maxAge * 0.2)) : 1.0;
+      let camFade = 1.0;
+      if (cameraPos) {
+        const cdx = cf.x - cameraPos.x, cdy = cf.y - cameraPos.y, cdz = cf.z - cameraPos.z;
+        const cd2 = cdx * cdx + cdy * cdy + cdz * cdz;
+        if (cd2 < 6.25) camFade = Math.max(0.001, (Math.sqrt(cd2) - 1.35) / 1.15);
+      }
+      const fade = (cf.age > cf.maxAge * 0.8 ? Math.max(0.001, 1.0 - (cf.age - cf.maxAge * 0.8) / (cf.maxAge * 0.2)) : 1.0) * camFade;
       this._dummy.position.set(cf.x, cf.y, cf.z);
       this._dummy.rotation.set(cf.rx, cf.ry, cf.rz);
       this._dummy.scale.set(cf.scale * fade, cf.scale * fade, 1.0);
@@ -1286,6 +1612,56 @@ export class RallyVFX {
       this.confettiMesh.setMatrixAt(i, this._dummy.matrix);
     }
     if (confettiDirty) this.confettiMesh.instanceMatrix.needsUpdate = true;
+
+    // Update low-swirling organic roadside petals, leaves & straw chaff (strictly below camera line!)
+    let leavesDirty = false;
+    for (let i = 0; i < WAKE_LEAF_POOL; i++) {
+      const lf = this.wakeLeaves[i];
+      if (!lf.active) continue;
+      leavesDirty = true;
+      lf.age += clampedDt;
+      if (lf.age >= lf.maxAge) {
+        lf.active = false;
+        this._dummy.position.set(0, -500, 0);
+        this._dummy.scale.set(0.001, 0.001, 0.001);
+        this._dummy.updateMatrix();
+        this.wakeLeafMesh.setMatrixAt(i, this._dummy.matrix);
+        continue;
+      }
+      lf.vy -= 3.8 * clampedDt;
+      lf.vx *= Math.max(0.0, 1.0 - 2.6 * clampedDt);
+      lf.vz *= Math.max(0.0, 1.0 - 2.6 * clampedDt);
+      lf.vy = Math.max(lf.vy, -1.65);
+      const flutter = Math.sin(this.moteTime * 9.5 + lf.swayPhase) * 0.65;
+      lf.x += (lf.vx + flutter) * clampedDt;
+      lf.y = Math.min(lf.maxY, lf.y + lf.vy * clampedDt);
+      lf.z += (lf.vz + Math.cos(this.moteTime * 7.8 + lf.swayPhase) * 0.55) * clampedDt;
+      if (lf.y <= lf.floorY) {
+        lf.y = lf.floorY;
+        lf.vx *= 0.15; lf.vz *= 0.15; lf.vy = 0;
+        lf.vrx *= 0.1; lf.vry *= 0.1; lf.vrz *= 0.1;
+      } else {
+        lf.rx += lf.vrx * clampedDt;
+        lf.ry += lf.vry * clampedDt;
+        lf.rz += lf.vrz * clampedDt;
+      }
+      let camFade = 1.0;
+      if (cameraPos) {
+        const cdx = lf.x - cameraPos.x, cdy = lf.y - cameraPos.y, cdz = lf.z - cameraPos.z;
+        const cd2 = cdx * cdx + cdy * cdy + cdz * cdz;
+        if (cd2 < 5.76) camFade = Math.max(0.001, (Math.sqrt(cd2) - 1.4) / 1.0);
+      }
+      const lifeFade = lf.age > lf.maxAge * 0.72
+        ? Math.max(0.001, 1.0 - (lf.age - lf.maxAge * 0.72) / (lf.maxAge * 0.28))
+        : Math.min(1.0, lf.age * 10.0);
+      const scaleMult = Math.max(0.001, lifeFade * camFade);
+      this._dummy.position.set(lf.x, lf.y, lf.z);
+      this._dummy.rotation.set(lf.rx, lf.ry, lf.rz);
+      this._dummy.scale.set(lf.sx * scaleMult, lf.sy * scaleMult, 1.0);
+      this._dummy.updateMatrix();
+      this.wakeLeafMesh.setMatrixAt(i, this._dummy.matrix);
+    }
+    if (leavesDirty) this.wakeLeafMesh.instanceMatrix.needsUpdate = true;
 
     const mAttr = this.moteGeo.attributes.position;
     const arr = mAttr.array;

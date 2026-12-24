@@ -230,6 +230,11 @@ export class RallyCarPhysics {
     this.driftScoreCurrent = 0;
     this.driftScoreTotal = 0;
     this.offRoad = false;
+    this.offTrackTimer = 0;
+    this.offTrackWarning = false;
+    this.offTrackCountdown = 0;
+    this.resetBannerTimer = 0;
+    this.justAutoRespawned = false;
     this.backfireTimer = 0;
     this._prevThrottle = 0;
     this.isLaunchControl = false;
@@ -283,6 +288,7 @@ export class RallyCarPhysics {
     this.lastSampleIdx = 0;
     this.progress = 0;
     this.lap = 1;
+    this.stageFinished = false;
     this.passedHalfway = false;
   }
 
@@ -363,13 +369,35 @@ export class RallyCarPhysics {
   }
 
   respawnOnTrack(track) {
+    const prevHalfway = this.passedHalfway;
+    const prevStageFin = this.stageFinished;
     const q = track.sampleNearest(this.position, this.lastSampleIdx);
+    let idx = q.sampleIdx;
+    let pt = q.point;
+    let tan = q.tangent;
+    let surfY = q.surfaceHeight;
+    let prog = q.progress;
+    if (track.closed === false && track.samples && track.samples.length) {
+      const minI = track.startIdx || 0;
+      const maxI = Math.max(minI, (track.finishIdx || track.samples.length - 1) - 1);
+      const clamped = Math.max(minI, Math.min(maxI, idx));
+      if (clamped !== idx) {
+        idx = clamped;
+        const s = track.samples[idx];
+        pt = s.point;
+        tan = s.tangent;
+        surfY = s.point.y + 0.03;
+        prog = s.progress;
+      }
+    }
     this.reset(
-      new THREE.Vector3(q.point.x, q.surfaceHeight + 0.04, q.point.z),
-      Math.atan2(q.tangent.x, q.tangent.z) + Math.PI
+      new THREE.Vector3(pt.x, surfY + 0.04, pt.z),
+      Math.atan2(tan.x, tan.z) + Math.PI
     );
-    this.lastSampleIdx = q.sampleIdx;
-    this.progress = q.progress;
+    this.passedHalfway = prevHalfway;
+    this.stageFinished = prevStageFin;
+    this.lastSampleIdx = idx;
+    this.progress = prog;
     this.roadSlopePitch = q.slopePitch || 0;
     this.chassisPitch = this.roadSlopePitch;
   }
@@ -1088,36 +1116,15 @@ export class RallyCarPhysics {
       this.position.x += this.velocity.x * subDt;
       this.position.z += this.velocity.z * subDt;
 
-      // Sub-stepped smooth wall-slide boundary check (prevents tunneling & sudden 30FPS wall kicks!)
+      // NO invisible walls! Free off-track excursion into meadow/wheat with natural soft-soil & tall-grass drag
       if (hasTrack) {
         const latOffSub = (this.position.x - trackPtX) * trackRightX + (this.position.z - trackPtZ) * trackRightZ;
         const absLatSub = Math.abs(latOffSub);
-        if (absLatSub > trackWallLimit) {
-          const signW = latOffSub >= 0 ? 1 : -1;
-          const excessW = absLatSub - trackWallLimit;
-          this.position.x -= trackRightX * signW * excessW;
-          this.position.z -= trackRightZ * signW * excessW;
-
-          const outVel = (this.velocity.x * trackRightX + this.velocity.z * trackRightZ) * signW;
-          if (outVel > 0.15) {
-            const restitution = 0.14;
-            this.velocity.x -= trackRightX * signW * outVel * (1 + restitution);
-            this.velocity.z -= trackRightZ * signW * outVel * (1 + restitution);
-            const scrapeMul = Math.max(0.86, 1.0 - outVel * 0.018);
-            this.velocity.x *= scrapeMul;
-            this.velocity.z *= scrapeMul;
-
-            const hitStrength = Math.min(1.0, outVel / 13.0);
-            this.impactEvent = Math.max(this.impactEvent, hitStrength);
-            this.chassisRollVel += -signW * hitStrength * 1.15;
-            this.chassisPitchVel += -hitStrength * 0.45;
-            this.angularVel *= 0.72;
-            // Gentle tangential wall-slide alignment: prevents nose-wedging into canyon walls!
-            const noseIntoWall = (_fwd.x * trackRightX + _fwd.z * trackRightZ) * signW;
-            if (noseIntoWall > 0.12 && vFwd > 3.0) {
-              this.angularVel += signW * noseIntoWall * 1.35 * subDt * 60;
-            }
-          }
+        if (absLatSub > 7.8) {
+          const deepExcess = Math.min(8.0, absLatSub - 7.8);
+          const grassDrag = Math.max(0.94, 1.0 - (0.35 + deepExcess * 0.12) * subDt);
+          this.velocity.x *= grassDrag;
+          this.velocity.z *= grassDrag;
           vFwd = this.velocity.x * (-sinY2) + this.velocity.z * (-cosY2);
           vLat = this.velocity.x * cosY2 + this.velocity.z * (-sinY2);
         } else {
@@ -1134,47 +1141,54 @@ export class RallyCarPhysics {
     // PHYSICAL WALL / CLIFF GLANCE COLLISION (BUMPER DEFLECTION + CHASSIS JOLT!)
     // -------------------------------------------------------------------------
     let lapCompleted = false;
+    let stageCompleted = false;
     if (track) {
       const q = track.sampleNearest(this.position, this.lastSampleIdx);
       this.lastSampleIdx = q.sampleIdx;
       this.offRoad = q.offRoad;
 
-      if (q.absLateral > q.wallLimit) {
-        // Position-only safety clamp (velocity rebound & scrape already handled smoothly at 240 Hz inside substep!)
-        const sign = q.lateralOffset >= 0 ? 1 : -1;
-        const excess = q.absLateral - q.wallLimit;
-        this.position.x -= q.right.x * sign * excess;
-        this.position.z -= q.right.z * sign * excess;
-        const outVel = (this.velocity.x * q.right.x + this.velocity.z * q.right.z) * sign;
-        if (outVel > 0.35) {
-          this.velocity.x -= q.right.x * sign * outVel;
-          this.velocity.z -= q.right.z * sign * outVel;
-
-          // Physical chassis impact jolt (roll & pitch shock into springs + audio/cam impulse!)
-          const hitStrength = Math.min(1.0, outVel / 12.0);
-          this.impactEvent = Math.max(this.impactEvent, hitStrength);
-          this.chassisRollVel += -sign * hitStrength * 1.45;
-          this.chassisPitchVel += -hitStrength * 0.65;
-
-          // Bumper-glance yaw deflection (gently guides nose along cliff instead of wedging!)
-          const carSin = Math.sin(this.yaw);
-          const carCos = Math.cos(this.yaw);
-          const fwdIntoWall = (-carSin * q.right.x - carCos * q.right.z) * sign;
-          if (fwdIntoWall > 0.15) {
-            this.angularVel += sign * fwdIntoWall * hitStrength * 1.8;
-          } else {
-            this.angularVel *= 0.55;
-          }
+      // DiRT Rally Off-Track Escape & Automatic Checkpoint Reset (NO invisible walls!)
+      this.resetBannerTimer = Math.max(0, (this.resetBannerTimer || 0) - clampedDt);
+      const WARN_LAT = 10.5;
+      const HARD_OOB_LAT = 18.5;
+      const MAX_OFFTRACK_SEC = 1.4;
+      if (q.absLateral > WARN_LAT) {
+        this.offTrackTimer = (this.offTrackTimer || 0) + clampedDt;
+        this.offTrackWarning = true;
+        this.offTrackCountdown = Math.max(0, MAX_OFFTRACK_SEC - this.offTrackTimer);
+        if (q.absLateral > HARD_OOB_LAT || this.offTrackTimer >= MAX_OFFTRACK_SEC) {
+          this.respawnOnTrack(track);
+          this.offTrackTimer = 0;
+          this.offTrackWarning = false;
+          this.offTrackCountdown = 0;
+          this.resetBannerTimer = 2.2;
+          this.justAutoRespawned = true;
+          vFwd = 0;
+          vLat = 0;
         }
+      } else {
+        this.offTrackTimer = Math.max(0, (this.offTrackTimer || 0) - clampedDt * 2.5);
+        this.offTrackWarning = false;
+        this.offTrackCountdown = 0;
       }
 
-      if (q.progress > 0.42 && q.progress < 0.62) {
-        this.passedHalfway = true;
-      }
-      if (this.passedHalfway && this.progress > 0.85 && q.progress < 0.15) {
-        this.lap += 1;
-        this.passedHalfway = false;
-        lapCompleted = true;
+      if (track.closed === false) {
+        if (q.progress > 0.40 && q.progress < 0.75) {
+          this.passedHalfway = true;
+        }
+        if (this.passedHalfway && !this.stageFinished && q.sampleIdx >= (track.finishIdx || track.samples.length - 10)) {
+          this.stageFinished = true;
+          stageCompleted = true;
+        }
+      } else {
+        if (q.progress > 0.42 && q.progress < 0.62) {
+          this.passedHalfway = true;
+        }
+        if (this.passedHalfway && this.progress > 0.85 && q.progress < 0.15) {
+          this.lap += 1;
+          this.passedHalfway = false;
+          lapCompleted = true;
+        }
       }
       this.progress = q.progress;
     }
@@ -1219,7 +1233,7 @@ export class RallyCarPhysics {
     this.bodyRoll = this.chassisRoll;
     this.suspBounce = 0;
 
-    return { lapCompleted, aLong: lastALong, aLat: lastALat };
+    return { lapCompleted, stageCompleted, aLong: lastALong, aLat: lastALat };
   }
 
   applyToCarMesh(carMesh, dt, alpha = 1) {

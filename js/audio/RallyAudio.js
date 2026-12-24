@@ -11,6 +11,8 @@ export class RallyAudio {
   constructor() {
     this.ctx = null;
     this.muted = false;
+    this.paused = true;
+    this.volume = 0.85;
     this.unlocked = false;
     this._prevBackfire = 0;
     this._prevBoost = 0;
@@ -33,7 +35,7 @@ export class RallyAudio {
 
       // Master gain
       this.master = ctx.createGain();
-      this.master.gain.value = this.muted ? 0 : 0.42;
+      this.master.gain.value = (this.muted || this.paused) ? 0 : (0.48 * this.volume);
       this.master.connect(ctx.destination);
 
       // 1. Engine core: dual detuned oscillators (growly rally boxer/4-cyl) -> lowpass -> gain
@@ -112,16 +114,31 @@ export class RallyAudio {
     }
   }
 
+  setVolume(vol) {
+    this.volume = Math.max(0, Math.min(1, Number(vol) || 0));
+    if (this.master && this.ctx) {
+      this.master.gain.setTargetAtTime((this.muted || this.paused) ? 0 : (0.48 * this.volume), this.ctx.currentTime, 0.04);
+    }
+    return this.volume;
+  }
+
   setMuted(muted) {
     this.muted = !!muted;
     if (this.master && this.ctx) {
-      this.master.gain.setTargetAtTime(this.muted ? 0 : 0.42, this.ctx.currentTime, 0.04);
+      this.master.gain.setTargetAtTime((this.muted || this.paused) ? 0 : (0.48 * this.volume), this.ctx.currentTime, 0.04);
     }
     return this.muted;
   }
 
+  setPaused(paused) {
+    this.paused = !!paused;
+    if (this.master && this.ctx) {
+      this.master.gain.setTargetAtTime((this.muted || this.paused) ? 0 : (0.48 * this.volume), this.ctx.currentTime, 0.05);
+    }
+  }
+
   _triggerBackfirePop() {
-    if (!this.unlocked || this.muted || !this.ctx || !this.noiseBuf) return;
+    if (!this.unlocked || this.muted || this.paused || !this.ctx || !this.noiseBuf) return;
     const now = this.ctx.currentTime;
     const src = this.ctx.createBufferSource();
     src.buffer = this.noiseBuf;

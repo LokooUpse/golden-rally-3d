@@ -22,6 +22,8 @@ export class RallyInputController {
     this._steerZonePointerId = null;
     this.autoGas = false;
     this._onKeyDown = (e) => {
+      const tag = e.target && e.target.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target && e.target.isContentEditable)) return;
       if (PREVENT_KEYS.has(e.code)) e.preventDefault();
       this.keys.add(e.code);
       if (e.code === 'KeyC' && this.onCameraToggle) this.onCameraToggle();
