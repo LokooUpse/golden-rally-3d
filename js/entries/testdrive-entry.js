@@ -1087,6 +1087,7 @@ export function bootTestDrive() {
       await rebuildTrackWithLoader(selectedSeed, selectedMode, true, carriedDamage);
       return;
     }
+    if (input && input.resetInputs) input.resetInputs();
     raceScene.resetRace();
     if (carriedDamage && raceScene.damageState?.applySnapshot) {
       raceScene.damageState.applySnapshot(carriedDamage);
@@ -1119,6 +1120,7 @@ export function bootTestDrive() {
     if (elStageFinishModal) elStageFinishModal.classList.remove('open');
     stageFinishShown = false;
     if (!championship.active) applyRaceConfigToScene({ forceChampionshipAI: false });
+    if (input && input.resetInputs) input.resetInputs();
     raceScene.resetRace();
     if (championship.active && raceScene.damageState?.applySnapshot) {
       raceScene.damageState.applySnapshot(championship.preStageDamage);

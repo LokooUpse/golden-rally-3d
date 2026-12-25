@@ -116,11 +116,16 @@ export class RallyInputController {
   }
 
   // Fluid dual-button steering zone: slide thumb freely between Left and Right without lifting!
+  // Uses native Touch Events on mobile (immune to Android Chrome setPointerCapture/lostpointercapture bugs)
+  // and Pointer Events for mouse/pen, with zero stuck-pointer deadlock.
   bindSteerZone(containerEl, leftEl, rightEl) {
     if (!containerEl || !leftEl || !rightEl) return;
     this._steerZoneEl = containerEl;
     this._steerLeftEl = leftEl;
     this._steerRightEl = rightEl;
+
+    let activeTouchId = null;
+    let activeMousePointerId = null;
 
     const applyFromX = (clientX) => {
       const rect = this._steerZoneRect || (this._steerZoneRect = containerEl.getBoundingClientRect());
@@ -140,7 +145,10 @@ export class RallyInputController {
       leftEl.classList.toggle('pressed', shaped < -0.05);
       rightEl.classList.toggle('pressed', shaped > 0.05);
     };
+
     const clearSteer = () => {
+      activeTouchId = null;
+      activeMousePointerId = null;
       this._steerZonePointerId = null;
       this.touchState.steerAnalog = 0;
       this.touchState.steerActive = false;
@@ -149,50 +157,105 @@ export class RallyInputController {
       leftEl.classList.remove('pressed');
       rightEl.classList.remove('pressed');
     };
-    const onDown = (e) => {
-      e.preventDefault();
-      // Ignore secondary accidental touches while a primary steering thumb is active
-      if (this._steerZonePointerId !== null && this._steerZonePointerId !== e.pointerId) return;
-      this._steerZonePointerId = e.pointerId;
-      if (containerEl.setPointerCapture) {
-        try { containerEl.setPointerCapture(e.pointerId); } catch (_) {}
+
+    if (!this._holdResetFns) this._holdResetFns = [];
+    const resetSteerFn = () => clearSteer();
+    this._holdResetFns.push(resetSteerFn);
+
+    const findTouch = (list, id) => {
+      if (!list) return null;
+      for (let i = 0; i < list.length; i++) {
+        if (list[i].identifier === id) return list[i];
       }
+      return null;
+    };
+
+    // Native Touch Events (Android Chrome / MIUI / iOS Safari reliable)
+    const onTouchStart = (e) => {
+      e.preventDefault();
+      // Self-heal if previous touch id is no longer present in active touches
+      if (activeTouchId !== null && !findTouch(e.touches, activeTouchId)) {
+        activeTouchId = null;
+      }
+      if (activeTouchId === null && e.changedTouches && e.changedTouches.length > 0) {
+        const t = e.changedTouches[0];
+        activeTouchId = t.identifier;
+        this._steerZonePointerId = t.identifier;
+        this._steerZoneRect = containerEl.getBoundingClientRect();
+        if (typeof navigator !== 'undefined' && navigator.vibrate) { try { navigator.vibrate(8); } catch (_) {} }
+        applyFromX(t.clientX);
+      }
+    };
+    const onTouchMove = (e) => {
+      if (activeTouchId === null) return;
+      const t = findTouch(e.touches, activeTouchId) || findTouch(e.changedTouches, activeTouchId);
+      if (!t) return;
+      e.preventDefault();
+      applyFromX(t.clientX);
+    };
+    const onTouchEnd = (e) => {
+      if (activeTouchId === null) return;
+      if (findTouch(e.changedTouches, activeTouchId) || !findTouch(e.touches, activeTouchId)) {
+        e.preventDefault();
+        clearSteer();
+      }
+    };
+
+    // Non-touch Pointer Events (desktop mouse/pen)
+    const onPointerDown = (e) => {
+      if (e.pointerType === 'touch') return;
+      e.preventDefault();
+      activeMousePointerId = e.pointerId;
+      this._steerZonePointerId = e.pointerId;
       this._steerZoneRect = containerEl.getBoundingClientRect();
-      if (typeof navigator !== 'undefined' && navigator.vibrate) { try { navigator.vibrate(8); } catch (_) {} }
       applyFromX(e.clientX);
     };
-    const onMove = (e) => {
-      if (this._steerZonePointerId !== e.pointerId) return;
+    const onPointerMove = (e) => {
+      if (e.pointerType === 'touch' || activeMousePointerId !== e.pointerId) return;
       e.preventDefault();
       applyFromX(e.clientX);
     };
-    const end = (e) => {
-      if (this._steerZonePointerId !== e.pointerId) return;
-      e.preventDefault();
+    const onPointerUp = (e) => {
+      if (e.pointerType === 'touch' || activeMousePointerId !== e.pointerId) return;
       clearSteer();
     };
-    const onLostCapture = (e) => {
-      if (this._steerZonePointerId === null) return;
-      if (e && e.pointerId !== undefined && this._steerZonePointerId !== e.pointerId) return;
-      clearSteer();
-    };
+    const onContextMenu = (e) => { e.preventDefault(); };
+
     if (this._unbindSteerZone) {
       this._unbindSteerZone();
       const prevIdx = this._domUnbindFns.indexOf(this._unbindSteerZone);
       if (prevIdx !== -1) this._domUnbindFns.splice(prevIdx, 1);
       this._unbindSteerZone = null;
     }
-    containerEl.addEventListener('pointerdown', onDown);
-    containerEl.addEventListener('pointermove', onMove);
-    containerEl.addEventListener('pointerup', end);
-    containerEl.addEventListener('pointercancel', end);
-    containerEl.addEventListener('lostpointercapture', onLostCapture);
+
+    containerEl.addEventListener('touchstart', onTouchStart, { passive: false });
+    containerEl.addEventListener('touchmove', onTouchMove, { passive: false });
+    containerEl.addEventListener('touchend', onTouchEnd, { passive: false });
+    containerEl.addEventListener('touchcancel', onTouchEnd, { passive: false });
+    containerEl.addEventListener('pointerdown', onPointerDown);
+    containerEl.addEventListener('contextmenu', onContextMenu);
+    if (typeof window !== 'undefined') {
+      window.addEventListener('pointermove', onPointerMove);
+      window.addEventListener('pointerup', onPointerUp);
+      window.addEventListener('pointercancel', onPointerUp);
+    }
+
     const unbind = () => {
-      containerEl.removeEventListener('pointerdown', onDown);
-      containerEl.removeEventListener('pointermove', onMove);
-      containerEl.removeEventListener('pointerup', end);
-      containerEl.removeEventListener('pointercancel', end);
-      containerEl.removeEventListener('lostpointercapture', onLostCapture);
+      containerEl.removeEventListener('touchstart', onTouchStart);
+      containerEl.removeEventListener('touchmove', onTouchMove);
+      containerEl.removeEventListener('touchend', onTouchEnd);
+      containerEl.removeEventListener('touchcancel', onTouchEnd);
+      containerEl.removeEventListener('pointerdown', onPointerDown);
+      containerEl.removeEventListener('contextmenu', onContextMenu);
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('pointermove', onPointerMove);
+        window.removeEventListener('pointerup', onPointerUp);
+        window.removeEventListener('pointercancel', onPointerUp);
+      }
+      if (this._holdResetFns) {
+        const ri = this._holdResetFns.indexOf(resetSteerFn);
+        if (ri !== -1) this._holdResetFns.splice(ri, 1);
+      }
     };
     this._unbindSteerZone = unbind;
     this._domUnbindFns.push(unbind);
@@ -202,47 +265,82 @@ export class RallyInputController {
     if (!el) return;
     this._holdButtonEls.push(el);
     if (!this._holdResetFns) this._holdResetFns = [];
-    let activePointerId = null;
-    const setActive = (on) => {
+    const activeTouches = new Set();
+    const activePointers = new Set();
+
+    const syncActive = () => {
+      const on = activeTouches.size > 0 || activePointers.size > 0;
       this.touchState[actionKey] = on;
       el.classList.toggle('pressed', on);
     };
-    this._holdResetFns.push(() => {
-      activePointerId = null;
-      setActive(false);
-    });
-    const onBtnDown = (e) => {
+
+    const resetFn = () => {
+      activeTouches.clear();
+      activePointers.clear();
+      syncActive();
+    };
+    this._holdResetFns.push(resetFn);
+
+    // Native Touch Events (immune to Android Chrome setPointerCapture / lostpointercapture bugs)
+    const onTouchStart = (e) => {
       e.preventDefault();
-      if (activePointerId !== null && activePointerId !== e.pointerId) return;
-      activePointerId = e.pointerId;
-      if (el.setPointerCapture) {
-        try { el.setPointerCapture(e.pointerId); } catch (_) {}
+      if (e.changedTouches) {
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          activeTouches.add(e.changedTouches[i].identifier);
+        }
       }
       if (typeof navigator !== 'undefined' && navigator.vibrate) { try { navigator.vibrate(10); } catch (_) {} }
-      setActive(true);
+      syncActive();
     };
-    const release = (e) => {
-      if (activePointerId === null) return;
-      if (e.pointerId !== undefined && activePointerId !== e.pointerId) return;
+    const onTouchEnd = (e) => {
       e.preventDefault();
-      activePointerId = null;
-      setActive(false);
+      if (e.changedTouches) {
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          activeTouches.delete(e.changedTouches[i].identifier);
+        }
+      }
+      // Self-heal: if zero touches remain anywhere on screen, clear all touch IDs
+      if (!e.touches || e.touches.length === 0) {
+        activeTouches.clear();
+      }
+      syncActive();
     };
-    const onLostCapture = (e) => {
-      if (activePointerId === null) return;
-      if (e && e.pointerId !== undefined && activePointerId !== e.pointerId) return;
-      activePointerId = null;
-      setActive(false);
+
+    // Non-touch Pointer Events (desktop mouse/pen)
+    const onPointerDown = (e) => {
+      if (e.pointerType === 'touch') return;
+      e.preventDefault();
+      activePointers.add(e.pointerId);
+      syncActive();
     };
-    el.addEventListener('pointerdown', onBtnDown);
-    el.addEventListener('pointerup', release);
-    el.addEventListener('pointercancel', release);
-    el.addEventListener('lostpointercapture', onLostCapture);
+    const onPointerUp = (e) => {
+      if (e.pointerType === 'touch') return;
+      if (activePointers.delete(e.pointerId)) {
+        syncActive();
+      }
+    };
+    const onContextMenu = (e) => { e.preventDefault(); };
+
+    el.addEventListener('touchstart', onTouchStart, { passive: false });
+    el.addEventListener('touchend', onTouchEnd, { passive: false });
+    el.addEventListener('touchcancel', onTouchEnd, { passive: false });
+    el.addEventListener('pointerdown', onPointerDown);
+    el.addEventListener('contextmenu', onContextMenu);
+    if (typeof window !== 'undefined') {
+      window.addEventListener('pointerup', onPointerUp);
+      window.addEventListener('pointercancel', onPointerUp);
+    }
+
     this._domUnbindFns.push(() => {
-      el.removeEventListener('pointerdown', onBtnDown);
-      el.removeEventListener('pointerup', release);
-      el.removeEventListener('pointercancel', release);
-      el.removeEventListener('lostpointercapture', onLostCapture);
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchend', onTouchEnd);
+      el.removeEventListener('touchcancel', onTouchEnd);
+      el.removeEventListener('pointerdown', onPointerDown);
+      el.removeEventListener('contextmenu', onContextMenu);
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('pointerup', onPointerUp);
+        window.removeEventListener('pointercancel', onPointerUp);
+      }
     });
   }
 
