@@ -6,7 +6,7 @@
   <meta http-equiv="Expires" content="0" />
   <script>
     (function(){
-      var BUILD_VER = '5.2';
+      var BUILD_VER = '6.0';
       window.__GHR_BUILD__ = BUILD_VER;
       try {
         if ('serviceWorker' in navigator) {
@@ -965,7 +965,37 @@
       #fps-badge { top: 48px !important; font-size: 10px !important; }
       #tach-wrap { transform: scale(0.76); transform-origin: right bottom; bottom: 138px !important; }
     }
-  </style>
+  
+  #hud-seed-pb {
+    font-size: 11px;
+    color: #fde047;
+    opacity: 0.92;
+    margin-top: 2px;
+  }
+  #hud-integrity-wrap {
+    width: 96px;
+    height: 7px;
+    margin-top: 4px;
+    background: rgba(18, 14, 12, 0.72);
+    border: 1.5px solid rgba(255, 255, 255, 0.32);
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  #hud-integrity-bar {
+    width: 100%;
+    height: 100%;
+    background: #4ade80;
+    transition: width 0.16s ease, background-color 0.2s ease;
+  }
+  #fin-pb-badge {
+    font-size: 15px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    color: #4ade80;
+    margin-top: 4px;
+    min-height: 20px;
+  }
+</style>
   <script type="importmap">
 /*__IMPORTMAP_JSON__*/
   </script>
@@ -1031,7 +1061,7 @@
   <!-- Start Menu Overlay (over live orbiting 3D rally showcase!) -->
   <div id="start-menu">
     <div class="menu-hero">
-      <div class="menu-badge">ГРУППА B · ГРАВИЙНОЕ РАЛЛИ · v5.2</div>
+      <div class="menu-badge">ГРУППА B · ГРАВИЙНОЕ РАЛЛИ · v6.0</div>
       <div class="comic-txt menu-logo">GOLDEN HARVEST<br><span>RALLY 3D</span></div>
     </div>
     <div class="menu-bottom">
@@ -1095,6 +1125,7 @@
       <div class="finish-title">🏁 СПЕЦУЧАСТОК ПРОЙДЕН!</div>
       <div class="finish-time" id="fin-time">01:42.30</div>
       <div class="finish-meta" id="fin-meta">Место: 1 / 2 · Сид: HARVEST-84 · 3.1 км</div>
+      <div id="fin-pb-badge"></div>
       <div class="finish-btns">
         <button class="menu-cta-primary" id="btn-fin-retry">↻ ПРОЕХАТЬ ЕЩЁ РАЗ</button>
         <button class="menu-cta-secondary" id="btn-fin-newseed">🎲 НОВЫЙ СЛУЧАЙНЫЙ СИД</button>
@@ -1193,6 +1224,21 @@
           <span class="set-label">Счётчик FPS</span>
           <button class="set-toggle" id="tog-fps">ВЫКЛ</button>
         </div>
+
+        <div class="set-row inline">
+          <span class="set-label">Голос штурмана</span>
+          <button class="set-toggle on" id="tog-codriver">ВКЛ</button>
+        </div>
+
+        <div class="set-row inline">
+          <span class="set-label">Повреждения машины</span>
+          <button class="set-toggle on" id="tog-damage">ВКЛ</button>
+        </div>
+
+        <div class="set-row inline">
+          <span class="set-label">Аналоговый руль (слайд)</span>
+          <button class="set-toggle on" id="tog-analog">ВКЛ</button>
+        </div>
       </div>
       <div class="settings-foot">
         <button class="foot-btn" id="btn-set-reset">↺ Сброс</button>
@@ -1208,6 +1254,8 @@
     <div class="comic-txt hud-pos-line" id="hud-lap">POS: 2 / 2</div>
     <div class="comic-txt hud-gap-line" id="hud-best">GAP: +1.2s</div>
     <div class="comic-txt hud-stage-line" id="hud-sector">СЕКТОР 1/5</div>
+    <div class="comic-txt hud-stage-line" id="hud-seed-pb">PB: --:--.--</div>
+    <div id="hud-integrity-wrap" title="Целостность машины"><div id="hud-integrity-bar"></div></div>
   </div>
 
   <!-- TOP-CENTER: Giant outlined Timer + Delta/Drift + Pacenote -->
@@ -1224,13 +1272,9 @@
 
   <!-- TOP-RIGHT: Compact utility controls -->
   <div class="quick-btns">
-    <button class="quick-btn" id="btn-autogas" title="Авто-газ">⚡</button>
-    <button class="quick-btn" id="btn-stage" title="День/Закат">☀️</button>
-    <button class="quick-btn" id="btn-car">#4</button>
     <button class="quick-btn" id="btn-cam" title="Камера">🎥</button>
-    <button class="quick-btn" id="btn-reset">↺</button>
-    <button class="quick-btn" id="btn-audio">🔊</button>
-    <button class="quick-btn" id="btn-settings" title="Настройки">⚙️</button>
+    <button class="quick-btn" id="btn-reset" title="Сброс на трассу">↺</button>
+    <button class="quick-btn" id="btn-settings" title="Настройки и пауза">⚙️</button>
   </div>
 
   <!-- BOTTOM-LEFT: Circular Heading-Up Rally Radar -->

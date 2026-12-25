@@ -7,6 +7,7 @@
  */
 import * as THREE from 'three';
 import { mergeStaticMeshesByMaterial } from '../render/StaticBatcher.js';
+import { ObstacleSpatialGrid } from '../physics/RallyCollisionDamage.js';
 import { getStageById } from '../game/StageCatalog.js';
 import { generateTrackLayout, createSeededRng, normalizeSeed } from './SeededTrackGen.js';
 import { samplePuddleWetness } from './RoadPuddleField.js';
@@ -292,7 +293,8 @@ function mergeStaticScenery(sceneryGroup, targetRoot) {
 
     const batchMesh = new THREE.Mesh(mergedGeo, mat);
     const isInkOutline = mat.side === THREE.BackSide;
-    batchMesh.castShadow = !isInkOutline;
+    const anyCast = meshes.some((item) => item && item.castShadow);
+    batchMesh.castShadow = !isInkOutline && anyCast;
     batchMesh.receiveShadow = !isInkOutline;
     targetRoot.add(batchMesh);
   }
@@ -650,6 +652,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
   // barns, windmills, tractors, fences, signs, hay bales, trees, bushes, sunflowers & wheat!
   const CLEAR_CELL = 10.0;
   const occupiedGrid = new Map();
+  const obstacleGrid = new ObstacleSpatialGrid(14);
   const registerZone = (x, z, r, tag) => {
     const cx = Math.floor(x / CLEAR_CELL);
     const cz = Math.floor(z / CLEAR_CELL);
@@ -696,6 +699,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
       s0.point.z + s0.right.z * side * (roadHalfW + 1.4),
       2.6, 'arch'
     );
+    obstacleGrid.addCircle(s0.point.x + s0.right.x * side * (roadHalfW + 1.4), s0.point.z + s0.right.z * side * (roadHalfW + 1.4), 0.75, 'arch');
   }
   const flagColors = [0xef4444, 0xfacc15, 0x3b82f6, 0x22c55e];
   for (let f = 0; f < 4; f++) {
@@ -783,6 +787,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
       mill.rotation.y = Math.atan2(-s.right.x * side, -s.right.z * side);
       sceneryGroup.add(mill);
       registerZone(wx, wz, 7.8, 'windmill');
+      obstacleGrid.addCircle(wx, wz, 2.8, 'windmill');
     }
   });
 
@@ -797,6 +802,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
       barn.rotation.y = Math.atan2(s.tangent.x, s.tangent.z);
       sceneryGroup.add(barn);
       registerZone(bx, bz, 9.2, 'barn');
+      obstacleGrid.addBox(bx, bz, 4.4, 5.2, barn.rotation.y, 'barn');
       // Park a charming Golden Harvest green tractor right next to the farmyard!
       const tx = bx - s.tangent.x * 7.8;
       const tz = bz - s.tangent.z * 7.8;
@@ -806,6 +812,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
         tr.rotation.y = Math.atan2(s.tangent.x, s.tangent.z) + 0.65 * side;
         sceneryGroup.add(tr);
         registerZone(tx, tz, 3.8, 'tractor');
+        obstacleGrid.addBox(tx, tz, 1.3, 2.1, tr.rotation.y, 'tractor');
       }
     }
   });
@@ -930,6 +937,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
             tireWall.rotation.y = Math.atan2(s.tangent.x, s.tangent.z) + (outSide > 0 ? -Math.PI / 2 : Math.PI / 2);
             sceneryGroup.add(tireWall);
             registerZone(twX, twZ, 2.3, 'tirewall');
+            obstacleGrid.addBox(twX, twZ, 1.8, 0.75, tireWall.rotation.y, 'tirewall');
           }
         }
 
@@ -972,6 +980,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
         prop.rotation.y = rng() * Math.PI * 2;
         sceneryGroup.add(prop);
         registerZone(hx, hz, 2.4, 'hay');
+        obstacleGrid.addCircle(hx, hz, 1.15, 'hay');
       }
     }
   }
@@ -994,6 +1003,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
           const ty = s.point.y + (side < 0 ? Math.min(3.5, (dist - edge) * 0.22) : -Math.min(2.2, (dist - edge) * 0.12));
           treeSpots.push({ x: tx, y: ty, z: tz, s: 0.95 + rng() * 0.55, rot: rng() * Math.PI * 2 });
           registerZone(tx, tz, 3.8, 'tree');
+          obstacleGrid.addCircle(tx, tz, 0.58 * (treeSpots[treeSpots.length - 1]?.s || 1.0), 'tree');
         }
       }
     }
@@ -1340,6 +1350,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
   return {
     root,
     skyDome,
+    obstacleGrid,
     stage,
     seed,
     mode,

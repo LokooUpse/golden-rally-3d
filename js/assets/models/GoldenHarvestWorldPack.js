@@ -264,7 +264,9 @@ export function updateGoldenHarvestAnimations(timeSec, playerPos = null, playerV
   }
 }
 
+let _cachedToonGradientMap = null;
 export function createToonGradientMap() {
+  if (_cachedToonGradientMap) return _cachedToonGradientMap;
   const data = new Uint8Array([
     78, 78, 78, 255,
     152, 152, 152, 255,
@@ -276,6 +278,7 @@ export function createToonGradientMap() {
   tex.magFilter = THREE.NearestFilter;
   tex.generateMipmaps = false;
   tex.needsUpdate = true;
+  _cachedToonGradientMap = tex;
   return tex;
 }
 
@@ -1171,11 +1174,15 @@ function getMats() {
   return _sharedMats;
 }
 
-function addOutlined(parent, geo, mat, scaleOut = 1.055) {
+function addOutlined(parent, geo, mat, scaleOut = 1.055, castShadow = false) {
   const m = new THREE.Mesh(geo, mat);
+  m.castShadow = castShadow;
+  m.receiveShadow = true;
   parent.add(m);
   const out = new THREE.Mesh(geo, getMats().ink);
   out.scale.setScalar(scaleOut);
+  out.castShadow = false;
+  out.receiveShadow = false;
   parent.add(out);
   return m;
 }
@@ -1187,14 +1194,14 @@ export function buildFarmBarn(scale = 1.0) {
   const g = new THREE.Group();
   const M = getMats();
 
-  const body = addOutlined(g, new THREE.BoxGeometry(8.5, 5.2, 11.5), M.barnRed, 1.03);
+  const body = addOutlined(g, new THREE.BoxGeometry(8.5, 5.2, 11.5), M.barnRed, 1.03, true);
   body.position.y = 2.6;
 
   // Sloped pitched roof
-  const roofL = addOutlined(g, new THREE.BoxGeometry(5.6, 0.45, 12.4), M.barnRoof, 1.03);
+  const roofL = addOutlined(g, new THREE.BoxGeometry(5.6, 0.45, 12.4), M.barnRoof, 1.03, true);
   roofL.position.set(-2.25, 6.45, 0);
   roofL.rotation.z = 0.48;
-  const roofR = addOutlined(g, new THREE.BoxGeometry(5.6, 0.45, 12.4), M.barnRoof, 1.03);
+  const roofR = addOutlined(g, new THREE.BoxGeometry(5.6, 0.45, 12.4), M.barnRoof, 1.03, true);
   roofR.position.set(2.25, 6.45, 0);
   roofR.rotation.z = -0.48;
 
@@ -1217,9 +1224,9 @@ export function buildFarmBarn(scale = 1.0) {
   }
 
   // Classic Cylindrical Red Farm Silo with Domed Metal Roof right beside the Barn!
-  const siloBody = addOutlined(g, new THREE.CylinderGeometry(1.75, 1.85, 8.6, 10), M.barnRed, 1.035);
+  const siloBody = addOutlined(g, new THREE.CylinderGeometry(1.75, 1.85, 8.6, 10), M.barnRed, 1.035, true);
   siloBody.position.set(-5.8, 4.3, -1.8);
-  const siloDome = addOutlined(g, new THREE.SphereGeometry(1.82, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), M.barnRoof, 1.04);
+  const siloDome = addOutlined(g, new THREE.SphereGeometry(1.82, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), M.barnRoof, 1.04, true);
   siloDome.position.set(-5.8, 8.5, -1.8);
   for (const ry of [2.2, 4.6, 7.0]) {
     const band = new THREE.Mesh(new THREE.TorusGeometry(1.82, 0.06, 6, 14), M.creamTrim);
@@ -1239,10 +1246,10 @@ export function buildFarmWindmill(scale = 1.0) {
   const g = new THREE.Group();
   const M = getMats();
 
-  const base = addOutlined(g, new THREE.CylinderGeometry(2.3, 3.3, 9.2, 8), M.stoneWall, 1.04);
+  const base = addOutlined(g, new THREE.CylinderGeometry(2.3, 3.3, 9.2, 8), M.stoneWall, 1.04, true);
   base.position.y = 4.6;
 
-  const cap = addOutlined(g, new THREE.ConeGeometry(2.75, 2.8, 8), M.barnRed, 1.04);
+  const cap = addOutlined(g, new THREE.ConeGeometry(2.75, 2.8, 8), M.barnRed, 1.04, true);
   cap.position.y = 10.6;
 
   const door = new THREE.Mesh(new THREE.BoxGeometry(1.3, 2.2, 0.35), M.woodDark);
@@ -1283,13 +1290,14 @@ export function buildHayBale(scale = 1.0) {
   const M = getMats();
   const cylGeo = new THREE.CylinderGeometry(0.88, 0.88, 1.55, 10);
   cylGeo.rotateZ(Math.PI / 2);
-  const bale = addOutlined(g, cylGeo, M.hayGold, 1.06);
+  const bale = addOutlined(g, cylGeo, M.hayGold, 1.06, false);
   bale.position.y = 0.88;
 
   for (const sx of [-0.42, 0.42]) {
     const band = new THREE.Mesh(new THREE.TorusGeometry(0.89, 0.045, 6, 12), M.hayBand);
     band.rotation.y = Math.PI / 2;
     band.position.set(sx, 0.88, 0);
+    band.castShadow = false;
     g.add(band);
   }
   g.scale.setScalar(scale);
@@ -1303,11 +1311,11 @@ export function buildWoodFenceSection(length = 4.5) {
   const g = new THREE.Group();
   const M = getMats();
   for (const sx of [-length * 0.46, 0, length * 0.46]) {
-    const post = addOutlined(g, new THREE.BoxGeometry(0.18, 1.25, 0.18), M.woodDark, 1.08);
+    const post = addOutlined(g, new THREE.BoxGeometry(0.18, 1.25, 0.18), M.woodDark, 1.08, false);
     post.position.set(sx, 0.62, 0);
   }
   for (const ry of [0.45, 0.96]) {
-    const rail = addOutlined(g, new THREE.BoxGeometry(length, 0.14, 0.09), M.woodWarm, 1.05);
+    const rail = addOutlined(g, new THREE.BoxGeometry(length, 0.14, 0.09), M.woodWarm, 1.05, false);
     rail.position.set(0, ry, 0.05);
   }
   return g;
@@ -1850,25 +1858,33 @@ export function buildHaystack(scale = 1.0) {
 /**
  * Iconic Golden Harvest Green & Yellow Outlined Farm Tractor (parked beside barns & fields!)
  */
+let _tractorMats = null;
+function getTractorMats() {
+  if (_tractorMats) return _tractorMats;
+  const gradMap = createToonGradientMap();
+  _tractorMats = {
+    tractorGreen: new THREE.MeshToonMaterial({ color: 0x2e9e36, gradientMap: gradMap }),
+    rimYellow: new THREE.MeshToonMaterial({ color: 0xffd22b, gradientMap: gradMap }),
+    tireDark: new THREE.MeshToonMaterial({ color: 0x262626, gradientMap: gradMap }),
+    glassBlue: new THREE.MeshToonMaterial({ color: 0x8fd4ff, gradientMap: gradMap }),
+  };
+  return _tractorMats;
+}
+
 export function buildCartoonTractor(scale = 1.0) {
   const g = new THREE.Group();
-  const M = getMats();
-  const gradMap = createToonGradientMap();
-  const tractorGreen = new THREE.MeshToonMaterial({ color: 0x2e9e36, gradientMap: gradMap });
-  const rimYellow = new THREE.MeshToonMaterial({ color: 0xffd22b, gradientMap: gradMap });
-  const tireDark = new THREE.MeshToonMaterial({ color: 0x262626, gradientMap: gradMap });
-  const glassBlue = new THREE.MeshToonMaterial({ color: 0x8fd4ff, gradientMap: gradMap });
+  const { tractorGreen, rimYellow, tireDark, glassBlue } = getTractorMats();
 
   // Hood & engine block
-  const hood = addOutlined(g, new THREE.BoxGeometry(1.35, 1.1, 2.2), tractorGreen, 1.045);
+  const hood = addOutlined(g, new THREE.BoxGeometry(1.35, 1.1, 2.2), tractorGreen, 1.045, true);
   hood.position.set(0, 1.25, 0.85);
   // Cab
-  const cab = addOutlined(g, new THREE.BoxGeometry(1.55, 1.45, 1.45), glassBlue, 1.04);
+  const cab = addOutlined(g, new THREE.BoxGeometry(1.55, 1.45, 1.45), glassBlue, 1.04, true);
   cab.position.set(0, 2.15, -0.55);
-  const roof = addOutlined(g, new THREE.BoxGeometry(1.75, 0.22, 1.65), tractorGreen, 1.04);
+  const roof = addOutlined(g, new THREE.BoxGeometry(1.75, 0.22, 1.65), tractorGreen, 1.04, true);
   roof.position.set(0, 2.95, -0.55);
   // Exhaust pipe
-  const pipe = addOutlined(g, new THREE.CylinderGeometry(0.08, 0.09, 1.45, 7), tireDark, 1.08);
+  const pipe = addOutlined(g, new THREE.CylinderGeometry(0.08, 0.09, 1.45, 7), tireDark, 1.08, false);
   pipe.position.set(0.55, 2.35, 1.45);
   // Big rear wheels + smaller front wheels
   const rearGeo = new THREE.CylinderGeometry(0.92, 0.92, 0.52, 12);
@@ -1876,10 +1892,11 @@ export function buildCartoonTractor(scale = 1.0) {
   const rearRimGeo = new THREE.CylinderGeometry(0.48, 0.48, 0.56, 10);
   rearRimGeo.rotateZ(Math.PI / 2);
   for (const sx of [-0.95, 0.95]) {
-    const rw = addOutlined(g, rearGeo, tireDark, 1.05);
+    const rw = addOutlined(g, rearGeo, tireDark, 1.05, false);
     rw.position.set(sx, 0.92, -0.55);
     const rr = new THREE.Mesh(rearRimGeo, rimYellow);
     rr.position.set(sx, 0.92, -0.55);
+    rr.castShadow = false;
     g.add(rr);
   }
   const frontGeo = new THREE.CylinderGeometry(0.56, 0.56, 0.36, 10);
@@ -1887,10 +1904,11 @@ export function buildCartoonTractor(scale = 1.0) {
   const frontRimGeo = new THREE.CylinderGeometry(0.28, 0.28, 0.40, 8);
   frontRimGeo.rotateZ(Math.PI / 2);
   for (const sx of [-0.82, 0.82]) {
-    const fw = addOutlined(g, frontGeo, tireDark, 1.06);
+    const fw = addOutlined(g, frontGeo, tireDark, 1.06, false);
     fw.position.set(sx, 0.56, 1.42);
     const fr = new THREE.Mesh(frontRimGeo, rimYellow);
     fr.position.set(sx, 0.56, 1.42);
+    fr.castShadow = false;
     g.add(fr);
   }
   g.scale.setScalar(scale);
@@ -1903,10 +1921,11 @@ export function buildCartoonTractor(scale = 1.0) {
 export function buildRallyBollard() {
   const g = new THREE.Group();
   const M = getMats();
-  const post = addOutlined(g, new THREE.CylinderGeometry(0.11, 0.13, 1.05, 7), M.creamTrim, 1.12);
+  const post = addOutlined(g, new THREE.CylinderGeometry(0.11, 0.13, 1.05, 7), M.creamTrim, 1.12, false);
   post.position.y = 0.52;
   const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.125, 0.28, 7), M.barnRed);
   stripe.position.y = 0.78;
+  stripe.castShadow = false;
   g.add(stripe);
   return g;
 }
@@ -1918,11 +1937,12 @@ export function buildFestivalFlagPole(colorHex = 0xef4444, worldPos = null) {
   const g = new THREE.Group();
   const M = getMats();
   const gradMap = createToonGradientMap();
-  const pole = addOutlined(g, new THREE.CylinderGeometry(0.06, 0.08, 4.4, 6), M.creamTrim, 1.10);
+  const pole = addOutlined(g, new THREE.CylinderGeometry(0.06, 0.08, 4.4, 6), M.creamTrim, 1.10, false);
   pole.position.y = 2.2;
   // Gold finial cap on top of pole
   const cap = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), M.hayGold);
   cap.position.y = 4.42;
+  cap.castShadow = false;
   g.add(cap);
 
   const flagPivot = new THREE.Group();
@@ -1943,11 +1963,13 @@ export function buildFestivalFlagPole(colorHex = 0xef4444, worldPos = null) {
   }
   flagGeo.computeVertexNormals();
   const flag = new THREE.Mesh(flagGeo, flagMat);
+  flag.castShadow = false;
   flagPivot.add(flag);
 
   // Crisp white racing stripe on the pennant
   const stripe = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.68), M.creamTrim);
   stripe.position.set(0.42, 0, 0.045);
+  stripe.castShadow = false;
   flagPivot.add(stripe);
 
   _animatedFlags.push({
@@ -1962,13 +1984,22 @@ export function buildFestivalFlagPole(colorHex = 0xef4444, worldPos = null) {
 /**
  * Stylized Countryside Bird Flock perched on honey-oak fence rails — bursts skyward when car roars past!
  */
+let _birdMats = null;
+function getBirdMats() {
+  if (_birdMats) return _birdMats;
+  const gradMap = createToonGradientMap();
+  _birdMats = {
+    bodyMat: new THREE.MeshToonMaterial({ color: 0x3b4859, gradientMap: gradMap }),
+    bellyMat: new THREE.MeshToonMaterial({ color: 0xf7efe0, gradientMap: gradMap }),
+    wingMat: new THREE.MeshToonMaterial({ color: 0x263242, gradientMap: gradMap, side: THREE.DoubleSide }),
+    beakMat: new THREE.MeshToonMaterial({ color: 0xf59e0b, gradientMap: gradMap }),
+  };
+  return _birdMats;
+}
+
 export function buildPerchedBirdFlock(originPos, sideSign = 1, count = 4) {
   const grp = new THREE.Group();
-  const gradMap = createToonGradientMap();
-  const bodyMat = new THREE.MeshToonMaterial({ color: 0x3b4859, gradientMap: gradMap });
-  const bellyMat = new THREE.MeshToonMaterial({ color: 0xf7efe0, gradientMap: gradMap });
-  const wingMat = new THREE.MeshToonMaterial({ color: 0x263242, gradientMap: gradMap, side: THREE.DoubleSide });
-  const beakMat = new THREE.MeshToonMaterial({ color: 0xf59e0b, gradientMap: gradMap });
+  const { bodyMat, bellyMat, wingMat, beakMat } = getBirdMats();
 
   const birds = [];
   for (let i = 0; i < count; i++) {

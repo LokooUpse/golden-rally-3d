@@ -3,10 +3,14 @@
  * Zero-dependency procedural Web Audio rally sound engine:
  *   - Boxer/Inline-4 turbo rally engine (RPM + throttle load harmonics)
  *   - Turbocharger whine + WRC blow-off flutter on throttle lift-off
+ *   - Group B straight-cut sequential gearbox whine (speed + gear ratio harmonics)
+ *   - Punchy collision impact synthesizer (55-110 Hz thump + metallic crunch)
  *   - Exhaust Anti-Lag (ALS) backfire pops
  *   - Surface-aware gravel crunch / wet hiss / tarmac tire squeal
  * Safely unlocks on first user gesture (mobile & desktop) with mute toggle.
  */
+const GEAR_RATIOS_AUDIO = [3.12, 2.22, 1.66, 1.28, 1.02, 0.84];
+
 export class RallyAudio {
   constructor() {
     this.ctx = null;
@@ -17,6 +21,7 @@ export class RallyAudio {
     this._prevBackfire = 0;
     this._prevBoost = 0;
     this._bovCooldown = 0;
+    this._impactCooldown = 0;
   }
 
   unlock() {
@@ -82,6 +87,34 @@ export class RallyAudio {
       this.turboOsc.connect(this.turboGain);
       this.turboGain.connect(this.master);
       this.turboOsc.start();
+
+      // 2b. Group B straight-cut sequential gearbox whine (metallic harmonic + resonant bandpass)
+      this.gearboxOsc = ctx.createOscillator();
+      this.gearboxOsc.type = 'sawtooth';
+      this.gearboxOsc.frequency.value = 320;
+
+      this.gearboxHarmOsc = ctx.createOscillator();
+      this.gearboxHarmOsc.type = 'triangle';
+      this.gearboxHarmOsc.frequency.value = 640;
+
+      this.gearboxHarmGain = ctx.createGain();
+      this.gearboxHarmGain.gain.value = 0.42;
+
+      this.gearboxFilter = ctx.createBiquadFilter();
+      this.gearboxFilter.type = 'bandpass';
+      this.gearboxFilter.frequency.value = 1150;
+      this.gearboxFilter.Q.value = 4.8;
+
+      this.gearboxGain = ctx.createGain();
+      this.gearboxGain.gain.value = 0.0001;
+
+      this.gearboxOsc.connect(this.gearboxFilter);
+      this.gearboxHarmOsc.connect(this.gearboxHarmGain);
+      this.gearboxHarmGain.connect(this.gearboxFilter);
+      this.gearboxFilter.connect(this.gearboxGain);
+      this.gearboxGain.connect(this.master);
+      this.gearboxOsc.start();
+      this.gearboxHarmOsc.start();
 
       // 3. Shared white-noise buffer for gravel crunch, tire squeal & exhaust pops
       const bufSize = ctx.sampleRate * 2;
@@ -185,37 +218,45 @@ export class RallyAudio {
     }
   }
 
-  _triggerImpact(strength) {
-    if (!this.unlocked || this.muted || !this.ctx || !this.noiseBuf) return;
+  playImpact(intensity = 0.5) {
+    if (!this.unlocked || this.muted || this.paused || !this.ctx || !this.noiseBuf) return;
     const now = this.ctx.currentTime;
-    const s = Math.min(1, Math.max(0.15, strength));
-    // Low metallic chassis thump
-    const osc = this.ctx.createOscillator();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(125 * (0.8 + s * 0.4), now);
-    osc.frequency.exponentialRampToValueAtTime(34, now + 0.16);
-    const og = this.ctx.createGain();
-    og.gain.setValueAtTime(0.42 * s, now);
-    og.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
-    osc.connect(og);
-    og.connect(this.master);
-    osc.start(now);
-    osc.stop(now + 0.19);
-    // Gravel/guardrail scrape burst
-    const src = this.ctx.createBufferSource();
-    src.buffer = this.noiseBuf;
-    const flt = this.ctx.createBiquadFilter();
-    flt.type = 'bandpass';
-    flt.frequency.value = 460 + s * 420;
-    flt.Q.value = 1.2;
-    const ng = this.ctx.createGain();
-    ng.gain.setValueAtTime(0.32 * s, now);
-    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-    src.connect(flt);
-    flt.connect(ng);
-    ng.connect(this.master);
-    src.start(now);
-    src.stop(now + 0.23);
+    const s = Math.min(1, Math.max(0.15, Number(intensity) || 0.5));
+
+    // Low-frequency chassis thump (55–110 Hz pitch-drop sine)
+    const thumpStartHz = 55 + s * 55;
+    const thumpOsc = this.ctx.createOscillator();
+    thumpOsc.type = 'sine';
+    thumpOsc.frequency.setValueAtTime(thumpStartHz, now);
+    thumpOsc.frequency.exponentialRampToValueAtTime(28, now + 0.16);
+    const thumpGain = this.ctx.createGain();
+    thumpGain.gain.setValueAtTime(0.52 * s, now);
+    thumpGain.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+    thumpOsc.connect(thumpGain);
+    thumpGain.connect(this.master);
+    thumpOsc.start(now);
+    thumpOsc.stop(now + 0.2);
+
+    // Filtered metallic crunch noise burst
+    const crunchSrc = this.ctx.createBufferSource();
+    crunchSrc.buffer = this.noiseBuf;
+    const crunchFlt = this.ctx.createBiquadFilter();
+    crunchFlt.type = 'bandpass';
+    crunchFlt.frequency.setValueAtTime(920 + s * 780, now);
+    crunchFlt.frequency.exponentialRampToValueAtTime(340, now + 0.18);
+    crunchFlt.Q.value = 2.1;
+    const crunchGain = this.ctx.createGain();
+    crunchGain.gain.setValueAtTime(0.38 * s, now);
+    crunchGain.gain.exponentialRampToValueAtTime(0.001, now + 0.21);
+    crunchSrc.connect(crunchFlt);
+    crunchFlt.connect(crunchGain);
+    crunchGain.connect(this.master);
+    crunchSrc.start(now);
+    crunchSrc.stop(now + 0.22);
+  }
+
+  _triggerImpact(strength) {
+    this.playImpact(strength);
   }
 
   _triggerLanding(strength) {
@@ -258,6 +299,7 @@ export class RallyAudio {
   update(dt, physics, stageId = 'canyon', throttle = 0) {
     if (!this.unlocked || !this.ctx) return;
     if (this._bovCooldown > 0) this._bovCooldown -= dt;
+    if (this._impactCooldown > 0) this._impactCooldown -= dt;
 
     const now = this.ctx.currentTime;
     const rpmNorm = Math.max(0, Math.min(1, (physics.rpm - 1200) / 6300));
@@ -278,6 +320,26 @@ export class RallyAudio {
     this.turboOsc.frequency.setTargetAtTime(1200 + boost * 3100 + rpmNorm * 650, now, 0.035);
     this.turboGain.gain.setTargetAtTime(Math.pow(boost, 1.25) * 0.055 * (0.45 + throttle * 0.55), now, 0.035);
 
+    // Group B straight-cut sequential gearbox whine (scales with speed & gear ratio; audible on throttle + lift-off decel)
+    if (this.gearboxOsc && this.gearboxHarmOsc && this.gearboxFilter && this.gearboxGain) {
+      const speedMs = Math.max(0, physics.speedMs || 0);
+      const gearIdx = Number.isInteger(physics.gearIdx)
+        ? Math.max(0, Math.min(GEAR_RATIOS_AUDIO.length - 1, physics.gearIdx))
+        : Math.max(0, Math.min(GEAR_RATIOS_AUDIO.length - 1, (Number(physics.gear) || 1) - 1));
+      const gearRatio = physics.gear === 'R' ? 3.35 : GEAR_RATIOS_AUDIO[gearIdx];
+      const whineHz = Math.max(180, Math.min(2800, 140 + speedMs * gearRatio * 18.5));
+      const filterHz = Math.max(520, Math.min(4600, whineHz * 1.48));
+      const speedGate = Math.max(0, Math.min(1, (speedMs - 2.0) / 10.0));
+      const decelBoost = throttle < 0.15 ? 0.85 : (0.68 + throttle * 0.32);
+      const airScale = physics.isAirborne ? 0.55 : 1.0;
+      const whineGain = speedGate * decelBoost * airScale * cutDuck * (0.042 + Math.min(0.038, speedMs / 1050));
+
+      this.gearboxOsc.frequency.setTargetAtTime(whineHz, now, 0.025);
+      this.gearboxHarmOsc.frequency.setTargetAtTime(whineHz * 1.995, now, 0.025);
+      this.gearboxFilter.frequency.setTargetAtTime(filterHz, now, 0.03);
+      this.gearboxGain.gain.setTargetAtTime(whineGain, now, 0.035);
+    }
+
     // Blow-off flutter ("stu-tu-tu") on sudden boost drop
     if (this._prevBoost > 0.56 && throttle < 0.14 && this._bovCooldown <= 0 && physics.speedMs > 9) {
       this._triggerBovFlutter();
@@ -291,8 +353,11 @@ export class RallyAudio {
     }
     this._prevBackfire = physics.backfireTimer;
 
-    // Physical impact, jump landing & sequential gearbox shift audio
-    if (physics.impactEvent > 0.08) this._triggerImpact(physics.impactEvent);
+    // Physical impact (180ms cooldown prevents scraping crackle), jump landing & sequential gearbox shift audio
+    if (physics.impactEvent > 0.08 && this._impactCooldown <= 0) {
+      this.playImpact(physics.impactEvent);
+      this._impactCooldown = 0.18;
+    }
     if (physics.landingEvent > 0.12) this._triggerLanding(physics.landingEvent);
     if (physics.shiftEvent !== 0 && physics.shiftEvent !== undefined) this._triggerShiftClunk(physics.shiftEvent);
 

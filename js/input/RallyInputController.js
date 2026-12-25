@@ -20,6 +20,7 @@ export class RallyInputController {
       nitro: false,
     };
     this._steerZonePointerId = null;
+    this.analogSteer = true;
     this.autoGas = false;
     this._onKeyDown = (e) => {
       const tag = e.target && e.target.tagName;
@@ -69,9 +70,11 @@ export class RallyInputController {
       // Tapping outer halves still reaches ~0.75-1.0 immediately, sliding smoothly modulates angle!
       // Full crisp +-1.0 anywhere past 35% of each button (so tapping center of Left/Right = 100% turn!),
       // with a smooth analog ramp near the center gap for fine adjustments when sliding thumb!
-      const rawNorm = Math.max(-1, Math.min(1, (clientX - midX) / (halfW * 0.36)));
+      const scale = this.analogSteer ? 0.85 : 0.36;
+      const rawNorm = Math.max(-1, Math.min(1, (clientX - midX) / (halfW * scale)));
       const absN = Math.abs(rawNorm);
-      const shaped = absN <= 0.06 ? 0 : Math.sign(rawNorm) * Math.min(1, (absN - 0.06) / 0.94);
+      const lin = absN <= 0.05 ? 0 : Math.min(1, (absN - 0.05) / 0.95);
+      const shaped = lin === 0 ? 0 : Math.sign(rawNorm) * (this.analogSteer ? Math.pow(lin, 1.25) : lin);
       this.touchState.steerAnalog = shaped;
       this.touchState.steerActive = true;
       this.touchState.left = shaped < -0.05;

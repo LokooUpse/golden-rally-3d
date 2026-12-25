@@ -9,6 +9,7 @@
  *   - Helicopter: High tracking rally TV cam
  */
 import * as THREE from 'three';
+import { RallyDamageState, resolveObstacleCollisions } from '../physics/RallyCollisionDamage.js';
 import { getVehicleById } from '../game/VehicleCatalog.js';
 import { getStageById } from '../game/StageCatalog.js';
 import { buildRallyTrack, buildRallyTrackAsync } from '../world/TrackBuilder.js';
@@ -648,6 +649,7 @@ export class RallyRaceScene {
     this.track = null;
     this.carMesh = null;
     this.rivalMesh = null;
+    this.damageState = new RallyDamageState(true);
     this.rivalSampleF = 6.5;
     this.rivalPos = new THREE.Vector3();
     this.rivalVel = new THREE.Vector3();
@@ -793,6 +795,9 @@ export class RallyRaceScene {
 
     const spawn = this.track.getSpawnTransform();
     this.physics.reset(spawn.position, spawn.yaw);
+    if (this.damageState) this.damageState.reset();
+    this.physics.damageEngineMul = 1.0;
+    this.physics.damageSteerBias = 0.0;
     this.physics.lastSampleIdx = this.track.startIdx || 0;
     this.physics.stageFinished = false;
     this.carDust = 0;
@@ -928,6 +933,9 @@ export class RallyRaceScene {
   respawnCar() {
     if (this.track) {
       this.physics.respawnOnTrack(this.track);
+      if (this.damageState) this.damageState.reset();
+      this.physics.damageEngineMul = 1.0;
+      this.physics.damageSteerBias = 0.0;
       this.camYaw = this.physics.yaw;
       this.camInitialized = false;
       this.physics.applyToCarMesh(this.carMesh, 0.016);
@@ -937,6 +945,25 @@ export class RallyRaceScene {
   cycleCameraMode() {
     this.cameraModeIdx = (this.cameraModeIdx + 1) % RACE_CAMERA_MODES.length;
     return RACE_CAMERA_MODES[this.cameraModeIdx];
+  }
+
+  isCockpitCamera() {
+    return RACE_CAMERA_MODES[this.cameraModeIdx]?.id === 'cockpit';
+  }
+
+  setDamageEnabled(enabled) {
+    if (this.damageState) {
+      this.damageState.enabled = !!enabled;
+      if (!enabled) {
+        this.damageState.reset();
+        this.physics.damageEngineMul = 1.0;
+        this.physics.damageSteerBias = 0.0;
+      }
+    }
+  }
+
+  getIntegrityPercent() {
+    return this.damageState ? this.damageState.getHudPercent() : 100;
   }
 
   update(dt, input, camera) {
@@ -951,7 +978,21 @@ export class RallyRaceScene {
     let lapCompleted = false;
     let stageCompleted = false;
     while (this._physAccum >= FIXED_DT) {
+      if (this.damageState) {
+        this.physics.damageEngineMul = this.damageState.getEngineMultiplier();
+        this.physics.damageSteerBias = this.damageState.getSteerBias();
+      }
       const res = this.physics.step(FIXED_DT, input, this.track);
+      if (this.track?.obstacleGrid) {
+        const obsHit = resolveObstacleCollisions(this.physics, this.track.obstacleGrid, this.damageState, FIXED_DT);
+        if (obsHit && obsHit.hit && obsHit.severity > 0.18 && this.vfx?.spawnSpark) {
+          for (let si = 0; si < 5; si++) {
+            const ang = Math.random() * Math.PI * 2;
+            const spd = 2.5 + Math.random() * 5.0;
+            this.vfx.spawnSpark(obsHit.cx, this.physics.position.y + 0.55, obsHit.cz, Math.cos(ang) * spd, 1.8 + Math.random() * 2.5, Math.sin(ang) * spd, ang, false, this.physics.position.y + 0.04);
+          }
+        }
+      }
       if (res.lapCompleted) lapCompleted = true;
       if (res.stageCompleted) stageCompleted = true;
       this._physAccum -= FIXED_DT;
@@ -982,7 +1023,8 @@ export class RallyRaceScene {
     const interpAlpha = this._physAccum / FIXED_DT;
     this.physics.applyToCarMesh(this.carMesh, clampedDt, interpAlpha);
     if (this.carMesh?.userData?.setLights) {
-      this.carMesh.userData.setLights(true, input.brake > 0.1 || input.handbrake);
+      const hlOn = !(this.damageState?.headlightBroken && Math.sin(this.elapsedTime * 23) > 0.35);
+      this.carMesh.userData.setLights(hlOn, input.brake > 0.1 || input.handbrake);
     }
     if (this.carMesh?.userData?.updateDynamicBody) {
       const prevSpd = this._prevDynSpeedMs || 0;

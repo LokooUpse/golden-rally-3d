@@ -243,6 +243,8 @@ export class RallyCarPhysics {
     this.puddleSplashIntensity = 0;
     this._prevThrottle = 0;
     this.isLaunchControl = false;
+    this.damageEngineMul = 1.0;
+    this.damageSteerBias = 0.0;
     this.impactEvent = 0;
     this.landingEvent = 0;
     this.shiftEvent = 0;
@@ -605,7 +607,7 @@ export class RallyCarPhysics {
       counterAssistRad = THREE.MathUtils.clamp(carSlipRad * slipGain * assistFade, -THREE.MathUtils.degToRad(28), THREE.MathUtils.degToRad(28));
     }
 
-    const targetWheelRad = THREE.MathUtils.clamp(playerSteerRad + counterAssistRad, -maxLockRad, maxLockRad);
+    const targetWheelRad = THREE.MathUtils.clamp(playerSteerRad + counterAssistRad + (this.damageSteerBias || 0), -maxLockRad, maxLockRad);
     const maxWheelStep = THREE.MathUtils.degToRad(440) * clampedDt;
     this.wheelSteerRad += THREE.MathUtils.clamp(targetWheelRad - this.wheelSteerRad, -maxWheelStep, maxWheelStep);
     this.steerAngle = THREE.MathUtils.clamp(this.wheelSteerRad / THREE.MathUtils.degToRad(28), -1, 1);
@@ -848,7 +850,7 @@ export class RallyCarPhysics {
         const revCutMul = this.revLimiterCut > 0 ? 0.35 : 1.0;
         const surgeCurve = smoothstep(3700, 5300, effectiveRpm);
         const turboMul = (0.78 + this.turboBoost * (0.24 + 0.18 * surgeCurve)) * revCutMul;
-        const engineNm = sampleEngineTorqueNm(effectiveRpm, ch.powerScale) * turboMul * (wantBoost ? 1.24 : 1.0);
+        const engineNm = sampleEngineTorqueNm(effectiveRpm, ch.powerScale) * turboMul * (wantBoost ? 1.24 : 1.0) * (this.damageEngineMul ?? 1.0);
         totalDriveTorque = engineNm * curGRatio * FINAL_DRIVE * DRIVETRAIN_EFF * throttle;
       } else if (inReverseMode && brakeInput > 0.05 && vFwd > -7.8) {
         totalDriveTorque = -brakeInput * 1950;

@@ -90,27 +90,91 @@ function mergeGeometriesSimple(geos) {
   return out;
 }
 
+function getTextureKey(tex) {
+  if (!tex) return '0';
+  // Deduplicate tiny DataTextures such as 4x1 toon gradient maps created per-prop
+  if (tex.isDataTexture && tex.image && tex.image.data && tex.image.data.length <= 64) {
+    const d = tex.image.data;
+    let sig = `dt:${tex.image.width}x${tex.image.height}:${tex.minFilter}:${tex.magFilter}:`;
+    for (let i = 0; i < d.length; i++) {
+      sig += d[i].toString(16);
+    }
+    return sig;
+  }
+  return tex.uuid;
+}
+
+function getMaterialMergeKey(mat) {
+  if (!mat) return 'null';
+  const defaultOnBeforeCompile = THREE.Material && THREE.Material.prototype
+    ? THREE.Material.prototype.onBeforeCompile
+    : null;
+  const hasCustomCompile = typeof mat.onBeforeCompile === 'function' && mat.onBeforeCompile !== defaultOnBeforeCompile;
+  const hasCustomCacheKey = typeof mat.customProgramCacheKey === 'function' &&
+    THREE.Material && THREE.Material.prototype &&
+    mat.customProgramCacheKey !== THREE.Material.prototype.customProgramCacheKey;
+  const isCustomShader = !!(mat.isShaderMaterial || mat.isRawShaderMaterial || mat.uniforms);
+  const isEmissive = typeof mat.emissiveIntensity === 'number' && mat.emissiveIntensity > 0;
+
+  if (hasCustomCompile || hasCustomCacheKey || isCustomShader || isEmissive) {
+    return `unique:${mat.uuid}`;
+  }
+
+  const type = mat.type || (mat.constructor && mat.constructor.name) || 'Material';
+  const colorHex = mat.color && typeof mat.color.getHexString === 'function' ? mat.color.getHexString() : 'none';
+  const emissiveHex = mat.emissive && typeof mat.emissive.getHexString === 'function' ? mat.emissive.getHexString() : 'none';
+  const roughness = typeof mat.roughness === 'number' ? mat.roughness.toFixed(4) : '';
+  const metalness = typeof mat.metalness === 'number' ? mat.metalness.toFixed(4) : '';
+  const opacity = typeof mat.opacity === 'number' ? mat.opacity.toFixed(4) : '1';
+  const transparent = mat.transparent ? 1 : 0;
+  const alphaTest = typeof mat.alphaTest === 'number' ? mat.alphaTest.toFixed(4) : '0';
+  const side = mat.side ?? 0;
+  const depthWrite = mat.depthWrite === false ? 0 : 1;
+  const depthTest = mat.depthTest === false ? 0 : 1;
+  const fog = mat.fog === false ? 0 : 1;
+  const flatShading = mat.flatShading ? 1 : 0;
+  const vertexColors = mat.vertexColors ? 1 : 0;
+  const wireframe = mat.wireframe ? 1 : 0;
+
+  const maps = [
+    getTextureKey(mat.map),
+    getTextureKey(mat.emissiveMap),
+    getTextureKey(mat.normalMap),
+    getTextureKey(mat.roughnessMap),
+    getTextureKey(mat.metalnessMap),
+    getTextureKey(mat.gradientMap),
+  ].join(',');
+
+  return `${type}|c:${colorHex}|e:${emissiveHex}|r:${roughness}|m:${metalness}|o:${opacity}|t:${transparent}|a:${alphaTest}|s:${side}|dw:${depthWrite}|dt:${depthTest}|f:${fog}|fs:${flatShading}|vc:${vertexColors}|wf:${wireframe}|tex:${maps}`;
+}
+
 /**
- * Merges static non-instanced child meshes under `rootGroup` grouped by material + shadow flags.
- * Any node for which `isProtected(node)` returns true (and its entire subtree) is left completely untouched.
+ * Merges static non-instanced child meshes under `rootGroup` grouped by structurally identical material + shadow flags.
+ * Any node for which `isProtected(node)` returns true (or has `userData.noMerge`) and its entire subtree is left completely untouched.
  *
  * @param {THREE.Object3D} rootGroup
  * @param {(node: THREE.Object3D) => boolean} [isProtected]
- * @returns {{ before: number, after: number, mergedGroups: number }}
+ * @returns {{ before: number, after: number, mergedGroups: number, dedupedMaterials: number }}
  */
 export function mergeStaticMeshesByMaterial(rootGroup, isProtected = null) {
-  if (!rootGroup) return { before: 0, after: 0, mergedGroups: 0 };
+  if (!rootGroup) return { before: 0, after: 0, mergedGroups: 0, dedupedMaterials: 0 };
 
   rootGroup.updateMatrixWorld(true);
   const invRoot = new THREE.Matrix4().copy(rootGroup.matrixWorld).invert();
   const localMat = new THREE.Matrix4();
 
   const buckets = new Map();
+  const matKeyCache = new Map();
   let candidateCount = 0;
 
   function walk(node) {
-    if (node !== rootGroup && isProtected && isProtected(node)) {
-      return true; // Skip entire protected/animated subtree
+    if (node !== rootGroup) {
+      if (node.userData && (node.userData.noMerge || node.userData.animated || node.userData.isDynamic)) {
+        return true;
+      }
+      if (isProtected && isProtected(node)) {
+        return true; // Skip entire protected/animated subtree
+      }
     }
     // Recurse into children FIRST so child outlines/sub-meshes are collected before parent
     const children = node.children;
@@ -136,19 +200,27 @@ export function mergeStaticMeshesByMaterial(rootGroup, isProtected = null) {
     ) {
       candidateCount++;
       const mat = node.material;
+      let matKey = matKeyCache.get(mat.uuid);
+      if (matKey === undefined) {
+        matKey = getMaterialMergeKey(mat);
+        matKeyCache.set(mat.uuid, matKey);
+      }
       const hasUv = !!node.geometry.attributes.uv;
       const hasCol = !!node.geometry.attributes.color;
-      const key = `${mat.uuid}|${node.castShadow ? 1 : 0}|${node.receiveShadow ? 1 : 0}|${node.renderOrder || 0}|${hasUv ? 1 : 0}|${hasCol ? 1 : 0}`;
+      const key = `${matKey}|${node.castShadow ? 1 : 0}|${node.receiveShadow ? 1 : 0}|${node.renderOrder || 0}|${hasUv ? 1 : 0}|${hasCol ? 1 : 0}`;
       let b = buckets.get(key);
       if (!b) {
         b = {
           material: mat,
+          seenMatUuids: new Set([mat.uuid]),
           castShadow: !!node.castShadow,
           receiveShadow: !!node.receiveShadow,
           renderOrder: node.renderOrder || 0,
           meshes: [],
         };
         buckets.set(key, b);
+      } else {
+        b.seenMatUuids.add(mat.uuid);
       }
       b.meshes.push(node);
     }
@@ -159,9 +231,13 @@ export function mergeStaticMeshesByMaterial(rootGroup, isProtected = null) {
 
   let mergedGroups = 0;
   let removedCount = 0;
+  let dedupedMaterials = 0;
 
   for (const b of buckets.values()) {
     if (b.meshes.length < 2) continue;
+    if (b.seenMatUuids && b.seenMatUuids.size > 1) {
+      dedupedMaterials += b.seenMatUuids.size - 1;
+    }
 
     const prepared = [];
     for (let i = 0; i < b.meshes.length; i++) {
@@ -237,5 +313,6 @@ export function mergeStaticMeshesByMaterial(rootGroup, isProtected = null) {
     before: candidateCount,
     after: candidateCount - removedCount + mergedGroups,
     mergedGroups,
+    dedupedMaterials,
   };
 }

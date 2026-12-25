@@ -6,7 +6,7 @@
   <meta http-equiv="Expires" content="0" />
   <script>
     (function(){
-      var BUILD_VER = '5.2';
+      var BUILD_VER = '6.0';
       window.__GHR_BUILD__ = BUILD_VER;
       try {
         if ('serviceWorker' in navigator) {
@@ -965,7 +965,37 @@
       #fps-badge { top: 48px !important; font-size: 10px !important; }
       #tach-wrap { transform: scale(0.76); transform-origin: right bottom; bottom: 138px !important; }
     }
-  </style>
+  
+  #hud-seed-pb {
+    font-size: 11px;
+    color: #fde047;
+    opacity: 0.92;
+    margin-top: 2px;
+  }
+  #hud-integrity-wrap {
+    width: 96px;
+    height: 7px;
+    margin-top: 4px;
+    background: rgba(18, 14, 12, 0.72);
+    border: 1.5px solid rgba(255, 255, 255, 0.32);
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  #hud-integrity-bar {
+    width: 100%;
+    height: 100%;
+    background: #4ade80;
+    transition: width 0.16s ease, background-color 0.2s ease;
+  }
+  #fin-pb-badge {
+    font-size: 15px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    color: #4ade80;
+    margin-top: 4px;
+    min-height: 20px;
+  }
+</style>
   <script type="importmap">
 {
   "imports": {
@@ -1036,7 +1066,7 @@
   <!-- Start Menu Overlay (over live orbiting 3D rally showcase!) -->
   <div id="start-menu">
     <div class="menu-hero">
-      <div class="menu-badge">ГРУППА B · ГРАВИЙНОЕ РАЛЛИ · v5.2</div>
+      <div class="menu-badge">ГРУППА B · ГРАВИЙНОЕ РАЛЛИ · v6.0</div>
       <div class="comic-txt menu-logo">GOLDEN HARVEST<br><span>RALLY 3D</span></div>
     </div>
     <div class="menu-bottom">
@@ -1100,6 +1130,7 @@
       <div class="finish-title">🏁 СПЕЦУЧАСТОК ПРОЙДЕН!</div>
       <div class="finish-time" id="fin-time">01:42.30</div>
       <div class="finish-meta" id="fin-meta">Место: 1 / 2 · Сид: HARVEST-84 · 3.1 км</div>
+      <div id="fin-pb-badge"></div>
       <div class="finish-btns">
         <button class="menu-cta-primary" id="btn-fin-retry">↻ ПРОЕХАТЬ ЕЩЁ РАЗ</button>
         <button class="menu-cta-secondary" id="btn-fin-newseed">🎲 НОВЫЙ СЛУЧАЙНЫЙ СИД</button>
@@ -1198,6 +1229,21 @@
           <span class="set-label">Счётчик FPS</span>
           <button class="set-toggle" id="tog-fps">ВЫКЛ</button>
         </div>
+
+        <div class="set-row inline">
+          <span class="set-label">Голос штурмана</span>
+          <button class="set-toggle on" id="tog-codriver">ВКЛ</button>
+        </div>
+
+        <div class="set-row inline">
+          <span class="set-label">Повреждения машины</span>
+          <button class="set-toggle on" id="tog-damage">ВКЛ</button>
+        </div>
+
+        <div class="set-row inline">
+          <span class="set-label">Аналоговый руль (слайд)</span>
+          <button class="set-toggle on" id="tog-analog">ВКЛ</button>
+        </div>
       </div>
       <div class="settings-foot">
         <button class="foot-btn" id="btn-set-reset">↺ Сброс</button>
@@ -1213,6 +1259,8 @@
     <div class="comic-txt hud-pos-line" id="hud-lap">POS: 2 / 2</div>
     <div class="comic-txt hud-gap-line" id="hud-best">GAP: +1.2s</div>
     <div class="comic-txt hud-stage-line" id="hud-sector">СЕКТОР 1/5</div>
+    <div class="comic-txt hud-stage-line" id="hud-seed-pb">PB: --:--.--</div>
+    <div id="hud-integrity-wrap" title="Целостность машины"><div id="hud-integrity-bar"></div></div>
   </div>
 
   <!-- TOP-CENTER: Giant outlined Timer + Delta/Drift + Pacenote -->
@@ -1229,13 +1277,9 @@
 
   <!-- TOP-RIGHT: Compact utility controls -->
   <div class="quick-btns">
-    <button class="quick-btn" id="btn-autogas" title="Авто-газ">⚡</button>
-    <button class="quick-btn" id="btn-stage" title="День/Закат">☀️</button>
-    <button class="quick-btn" id="btn-car">#4</button>
     <button class="quick-btn" id="btn-cam" title="Камера">🎥</button>
-    <button class="quick-btn" id="btn-reset">↺</button>
-    <button class="quick-btn" id="btn-audio">🔊</button>
-    <button class="quick-btn" id="btn-settings" title="Настройки">⚙️</button>
+    <button class="quick-btn" id="btn-reset" title="Сброс на трассу">↺</button>
+    <button class="quick-btn" id="btn-settings" title="Настройки и пауза">⚙️</button>
   </div>
 
   <!-- BOTTOM-LEFT: Circular Heading-Up Rally Radar -->
@@ -1308,8 +1352,662 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
+// === js/physics/RallyCollisionDamage.js ===
+const __m2 = (() => {
+/**
+ * GOLDEN HARVEST RALLY 3D — RallyCollisionDamage.js
+ * Zero-dependency ES module for spatial obstacle queries, solid obstacle collisions,
+ * car-to-car rival contact, and persistent rally damage state.
+ *
+ * Coordinate convention (matches RallyCarPhysics.js & RallyRaceScene.js):
+ *   fwd   = (-Math.sin(yaw), 0, -Math.cos(yaw))
+ *   right = ( Math.cos(yaw), 0, -Math.sin(yaw))
+ *   angularVel = d(yaw)/dt (rad/s)
+ */
+
+const TWO_PI = Math.PI * 2;
+
+function clamp(v, min, max) {
+  return v < min ? min : (v > max ? max : v);
+}
+
+/**
+ * Fast 2D cell-based spatial hash for static rally obstacles (circles & OBBs).
+ * Designed for zero per-frame allocations during queryNear().
+ */
+class ObstacleSpatialGrid {
+  /**
+   * @param {number} cellSize Cell size in meters (default 14m).
+   */
+  constructor(cellSize = 14) {
+    this.cellSize = cellSize > 1 ? cellSize : 14;
+    this.invCellSize = 1 / this.cellSize;
+    this.cells = new Map();
+    this.obstacles = [];
+
+    // Pre-allocated query scratch buffers (zero per-frame GC)
+    this._queryResult = [];
+    this._queryStamp = 0;
+  }
+
+  clear() {
+    this.cells.clear();
+    this.obstacles.length = 0;
+    this._queryResult.length = 0;
+    this._queryStamp = 0;
+  }
+
+  /**
+   * Insert a circular obstacle (e.g. tree trunk, silo, boulder, hay bale, pole).
+   * @param {number} x World X
+   * @param {number} z World Z
+   * @param {number} r Radius in meters
+   * @param {string} [type='tree'] Obstacle material/category tag
+   * @returns {number} Obstacle index
+   */
+  addCircle(x, z, r, type = 'tree') {
+    const id = this.obstacles.length;
+    const radius = r > 0.05 ? r : 0.05;
+    const obs = {
+      id,
+      shape: 'circle',
+      type,
+      x,
+      z,
+      r: radius,
+      hx: radius,
+      hz: radius,
+      cosY: 1,
+      sinY: 0,
+      _stamp: 0,
+    };
+    this.obstacles.push(obs);
+    this._insertBounds(obs, x - radius, z - radius, x + radius, z + radius);
+    return id;
+  }
+
+  /**
+   * Insert an oriented rectangular box obstacle (e.g. barn, tractor, tire wall, arch pillar).
+   * @param {number} x World X center
+   * @param {number} z World Z center
+   * @param {number} hx Local half-extent along X (right)
+   * @param {number} hz Local half-extent along Z (forward/back)
+   * @param {number} [yaw=0] Rotation around +Y in radians
+   * @param {string} [type='barn'] Obstacle material/category tag
+   * @returns {number} Obstacle index
+   */
+  addBox(x, z, hx, hz, yaw = 0, type = 'barn') {
+    const id = this.obstacles.length;
+    const ehx = hx > 0.05 ? hx : 0.05;
+    const ehz = hz > 0.05 ? hz : 0.05;
+    const cosY = Math.cos(yaw);
+    const sinY = Math.sin(yaw);
+    // Conservative world AABB half-extents for spatial hash cell insertion
+    const absCos = Math.abs(cosY);
+    const absSin = Math.abs(sinY);
+    const aabbX = ehx * absCos + ehz * absSin;
+    const aabbZ = ehx * absSin + ehz * absCos;
+    const obs = {
+      id,
+      shape: 'box',
+      type,
+      x,
+      z,
+      r: Math.hypot(ehx, ehz),
+      hx: ehx,
+      hz: ehz,
+      cosY,
+      sinY,
+      _stamp: 0,
+    };
+    this.obstacles.push(obs);
+    this._insertBounds(obs, x - aabbX, z - aabbZ, x + aabbX, z + aabbZ);
+    return id;
+  }
+
+  _cellKey(cx, cz) {
+    // Bijection into a safe 53-bit integer key for grid coords in [-32768, 32767]
+    return ((cx + 32768) * 65536) + (cz + 32768);
+  }
+
+  _insertBounds(obs, minX, minZ, maxX, maxZ) {
+    const inv = this.invCellSize;
+    const cMinX = Math.floor(minX * inv);
+    const cMaxX = Math.floor(maxX * inv);
+    const cMinZ = Math.floor(minZ * inv);
+    const cMaxZ = Math.floor(maxZ * inv);
+    for (let cx = cMinX; cx <= cMaxX; cx++) {
+      for (let cz = cMinZ; cz <= cMaxZ; cz++) {
+        const key = this._cellKey(cx, cz);
+        let bucket = this.cells.get(key);
+        if (!bucket) {
+          bucket = [];
+          this.cells.set(key, bucket);
+        }
+        bucket.push(obs);
+      }
+    }
+  }
+
+  /**
+   * Returns a reused internal array of unique obstacles overlapping the query square.
+   * Do NOT retain a reference across calls; copy elements if needed.
+   * @param {number} x World X
+   * @param {number} z World Z
+   * @param {number} radius Search radius in meters
+   * @returns {Array<object>}
+   */
+  queryNear(x, z, radius) {
+    const out = this._queryResult;
+    out.length = 0;
+
+    let stamp = this._queryStamp + 1;
+    if (stamp > 1000000000) {
+      stamp = 1;
+      for (let i = 0; i < this.obstacles.length; i++) {
+        this.obstacles[i]._stamp = 0;
+      }
+    }
+    this._queryStamp = stamp;
+
+    const inv = this.invCellSize;
+    const cMinX = Math.floor((x - radius) * inv);
+    const cMaxX = Math.floor((x + radius) * inv);
+    const cMinZ = Math.floor((z - radius) * inv);
+    const cMaxZ = Math.floor((z + radius) * inv);
+
+    for (let cx = cMinX; cx <= cMaxX; cx++) {
+      for (let cz = cMinZ; cz <= cMaxZ; cz++) {
+        const bucket = this.cells.get(this._cellKey(cx, cz));
+        if (!bucket) continue;
+        for (let i = 0; i < bucket.length; i++) {
+          const obs = bucket[i];
+          if (obs._stamp === stamp) continue;
+          obs._stamp = stamp;
+          out.push(obs);
+        }
+      }
+    }
+    return out;
+  }
+}
+
+/**
+ * Persistent mechanical & cosmetic damage state for the player rally car.
+ * All component wear values are normalized in [0, 1] (0 = pristine, 1 = heavily damaged).
+ */
+class RallyDamageState {
+  constructor(enabled = true) {
+    this.enabled = !!enabled;
+    this.body = 0;
+    this.engine = 0;
+    this.steering = 0;
+    this.steerPullDir = 1; // -1 (pull left) or +1 (pull right)
+    this.headlightBroken = false;
+  }
+
+  reset() {
+    this.body = 0;
+    this.engine = 0;
+    this.steering = 0;
+    this.steerPullDir = 1;
+    this.headlightBroken = false;
+  }
+
+  /**
+   * Apply collision damage from an impact.
+   * @param {number} severity Normalized impact intensity (0..1)
+   * @param {number} [localHitX=0] Contact offset on car's local X axis (<0 left, >0 right)
+   */
+  applyImpact(severity, localHitX = 0) {
+    if (!this.enabled) return;
+    const s = clamp(severity, 0, 1);
+    if (s < 0.08) return;
+
+    // Non-linear scaling so gentle rubs scuff bodywork while heavy crashes hurt mechanics
+    const eff = (s - 0.08) / 0.92;
+    const heavy = eff * eff;
+
+    this.body = clamp(this.body + eff * 0.24, 0, 1);
+    this.engine = clamp(this.engine + heavy * 0.28 + (eff > 0.45 ? 0.04 : 0), 0, 1);
+    this.steering = clamp(this.steering + heavy * 0.30, 0, 1);
+
+    if (Math.abs(localHitX) > 0.12 && (eff > 0.25 || this.steering < 0.15)) {
+      this.steerPullDir = localHitX >= 0 ? 1 : -1;
+    }
+    if (this.body >= 0.42 || eff >= 0.62) {
+      this.headlightBroken = true;
+    }
+  }
+
+  /**
+   * Engine torque multiplier: 1.00 when healthy down to 0.72 at max engine damage.
+   * @returns {number}
+   */
+  getEngineMultiplier() {
+    if (!this.enabled) return 1.0;
+    return 1.0 - clamp(this.engine, 0, 1) * 0.28;
+  }
+
+  /**
+   * Subtle steering alignment bias in radians (up to ±0.09 rad at max steering damage).
+   * @returns {number}
+   */
+  getSteerBias() {
+    if (!this.enabled) return 0;
+    return this.steerPullDir * clamp(this.steering, 0, 1) * 0.09;
+  }
+
+  /**
+   * Overall vehicle integrity percentage (0..100%) for HUD display.
+   * @returns {number}
+   */
+  getHudPercent() {
+    if (!this.enabled) return 100;
+    const wear = this.body * 0.42 + this.engine * 0.34 + this.steering * 0.24;
+    return Math.round(clamp(1 - wear, 0, 1) * 100);
+  }
+}
+
+// Per-obstacle material response tuning
+const OBSTACLE_MATS = {
+  tree:     { restitution: 0.26, damp: 0.78, dmgScale: 1.00 },
+  barn:     { restitution: 0.20, damp: 0.72, dmgScale: 1.08 },
+  silo:     { restitution: 0.30, damp: 0.76, dmgScale: 1.05 },
+  boulder:  { restitution: 0.34, damp: 0.75, dmgScale: 1.12 },
+  windmill: { restitution: 0.24, damp: 0.76, dmgScale: 1.00 },
+  tractor:  { restitution: 0.28, damp: 0.74, dmgScale: 0.95 },
+  hay:      { restitution: 0.14, damp: 0.86, dmgScale: 0.28 },
+  tirewall: { restitution: 0.42, damp: 0.84, dmgScale: 0.40 },
+  arch:     { restitution: 0.28, damp: 0.76, dmgScale: 0.92 },
+  fence:    { restitution: 0.18, damp: 0.90, dmgScale: 0.32 },
+  bollard:  { restitution: 0.20, damp: 0.92, dmgScale: 0.22 },
+  default:  { restitution: 0.25, damp: 0.78, dmgScale: 0.90 },
+};
+
+// Reused scratch object for obstacle collision output
+const _obsHitOut = { hit: false, severity: 0, type: '', nx: 0, nz: 0, cx: 0, cz: 0 };
+// Reused scratch object for rival collision output
+const _rivalHitOut = { hit: false, pushLat: 0 };
+
+/**
+ * Closest-point circle vs oriented box collision in 2D (XZ plane).
+ * Writes penetration & outward normal (from obstacle toward car) into `out`.
+ */
+function testCircleVsBox(cx, cz, cr, obs, out) {
+  const dx = cx - obs.x;
+  const dz = cz - obs.z;
+  const cosY = obs.cosY;
+  const sinY = obs.sinY;
+
+  // Transform car center into box local space (inverse Y rotation)
+  const lx = dx * cosY - dz * sinY;
+  const lz = dx * sinY + dz * cosY;
+
+  const clx = clamp(lx, -obs.hx, obs.hx);
+  const clz = clamp(lz, -obs.hz, obs.hz);
+
+  const dlx = lx - clx;
+  const dlz = lz - clz;
+  const d2 = dlx * dlx + dlz * dlz;
+
+  if (d2 >= cr * cr) {
+    out.pen = 0;
+    return false;
+  }
+
+  let lnx = 0;
+  let lnz = 0;
+  let pen = 0;
+
+  if (d2 > 1e-8) {
+    const d = Math.sqrt(d2);
+    lnx = dlx / d;
+    lnz = dlz / d;
+    pen = cr - d;
+  } else {
+    // Car center is inside the box: push out along nearest face (prevents trapping!)
+    const px = obs.hx - Math.abs(lx);
+    const pz = obs.hz - Math.abs(lz);
+    if (px < pz) {
+      lnx = lx >= 0 ? 1 : -1;
+      lnz = 0;
+      pen = px + cr;
+    } else {
+      lnx = 0;
+      lnz = lz >= 0 ? 1 : -1;
+      pen = pz + cr;
+    }
+  }
+
+  // Rotate local normal back to world XZ
+  out.nx = lnx * cosY + lnz * sinY;
+  out.nz = -lnx * sinY + lnz * cosY;
+  out.pen = pen;
+  return true;
+}
+
+const _contactTmp = { pen: 0, nx: 0, nz: 0 };
+
+/**
+ * Resolve solid collisions between the player car and static obstacles in `grid`.
+ * Uses a dual-sphere capsule proxy (front & rear bumpers) so glancing corner hits
+ * deflect yaw realistically without snagging or trapping the chassis.
+ *
+ * @param {object} physics RallyCarPhysics instance
+ * @param {ObstacleSpatialGrid} grid Populated spatial grid from TrackBuilder
+ * @param {RallyDamageState|null} damageState Optional damage state to update
+ * @param {number} [dt=1/60] Frame timestep in seconds
+ * @returns {{hit: boolean, severity: number, type: string, nx: number, nz: number, cx: number, cz: number}}
+ */
+function resolveObstacleCollisions(physics, grid, damageState, dt = 1 / 60) {
+  _obsHitOut.hit = false;
+  _obsHitOut.severity = 0;
+  _obsHitOut.type = '';
+
+  if (!physics || !grid || !physics.position || !physics.velocity) {
+    return _obsHitOut;
+  }
+
+  const pos = physics.position;
+  const vel = physics.velocity;
+  const yaw = physics.yaw || 0;
+  const sinY = Math.sin(yaw);
+  const cosY = Math.cos(yaw);
+  const fwdX = -sinY;
+  const fwdZ = -cosY;
+  const rightX = cosY;
+  const rightZ = -sinY;
+
+  const AXLE_HALF = 1.12;
+  const CAR_RAD = 0.96;
+  const QUERY_RAD = AXLE_HALF + CAR_RAD + 2.5;
+
+  const near = grid.queryNear(pos.x, pos.z, QUERY_RAD);
+  if (near.length === 0) return _obsHitOut;
+
+  let maxSeverity = 0;
+  let anyHit = false;
+  const stepDt = clamp(dt, 0.001, 0.05);
+
+  // Two relaxation passes guarantee the car is cleanly pushed out even in tight corners
+  for (let pass = 0; pass < 2; pass++) {
+    let passMoved = false;
+    for (let i = 0; i < near.length; i++) {
+      const obs = near[i];
+      let bestPen = 0;
+      let bestNx = 0;
+      let bestNz = 0;
+      let bestSign = 0;
+
+      // Test both front (+1) and rear (-1) bumper spheres against obstacle
+      for (let s = -1; s <= 1; s += 2) {
+        const sx = pos.x + fwdX * (s * AXLE_HALF);
+        const sz = pos.z + fwdZ * (s * AXLE_HALF);
+
+        let hit = false;
+        if (obs.shape === 'circle') {
+          const dx = sx - obs.x;
+          const dz = sz - obs.z;
+          const minR = CAR_RAD + obs.r;
+          const d2 = dx * dx + dz * dz;
+          if (d2 < minR * minR) {
+            if (d2 > 1e-8) {
+              const d = Math.sqrt(d2);
+              _contactTmp.nx = dx / d;
+              _contactTmp.nz = dz / d;
+              _contactTmp.pen = minR - d;
+            } else {
+              // Exact center overlap fallback: eject opposite forward vector
+              _contactTmp.nx = -fwdX;
+              _contactTmp.nz = -fwdZ;
+              _contactTmp.pen = minR;
+            }
+            hit = true;
+          }
+        } else {
+          hit = testCircleVsBox(sx, sz, CAR_RAD, obs, _contactTmp);
+        }
+
+        if (hit && _contactTmp.pen > bestPen) {
+          bestPen = _contactTmp.pen;
+          bestNx = _contactTmp.nx;
+          bestNz = _contactTmp.nz;
+          bestSign = s;
+        }
+      }
+
+      if (bestPen <= 0.0005) continue;
+
+      // 1. Clean positional push-out along minimum separation normal (+tiny slop)
+      const pushDist = bestPen + 0.015;
+      pos.x += bestNx * pushDist;
+      pos.z += bestNz * pushDist;
+      passMoved = true;
+
+      if (pass > 0) continue; // Only apply impulse & damage on primary pass
+
+      const mat = OBSTACLE_MATS[obs.type] || OBSTACLE_MATS.default;
+      const vn = vel.x * bestNx + vel.z * bestNz;
+
+      // Compute contact offset in car-local frame for steering pull & yaw torque
+      const hitWorldX = pos.x + fwdX * (bestSign * AXLE_HALF) - bestNx * CAR_RAD;
+      const hitWorldZ = pos.z + fwdZ * (bestSign * AXLE_HALF) - bestNz * CAR_RAD;
+      const localHitX = (hitWorldX - pos.x) * rightX + (hitWorldZ - pos.z) * rightZ;
+      const leverZ = bestSign * AXLE_HALF;
+
+      if (vn < 0) {
+        const impactSpd = -vn;
+        // 2. Normal bounce impulse
+        const j = -(1 + mat.restitution) * vn;
+        vel.x += bestNx * j;
+        vel.z += bestNz * j;
+
+        // 3. Tangential scrape friction / velocity damping
+        const tx = -bestNz;
+        const tz = bestNx;
+        const vt = vel.x * tx + vel.z * tz;
+        const dampFactor = clamp(mat.damp, 0.55, 0.96);
+        const scrapeLoss = vt * (1 - dampFactor) * Math.min(1, 0.35 + impactSpd * 0.06);
+        vel.x -= tx * scrapeLoss;
+        vel.z -= tz * scrapeLoss;
+
+        // 4. Realistic bumper yaw deflection (off-center front/rear hits rotate the nose)
+        const cross = fwdX * bestNz - fwdZ * bestNx;
+        const yawImpulse = (leverZ * cross * impactSpd * 0.11) + (localHitX * impactSpd * 0.035);
+        if (typeof physics.angularVel === 'number') {
+          physics.angularVel = clamp(physics.angularVel + yawImpulse, -3.6, 3.6);
+        }
+
+        // Subtle chassis jolt
+        if (typeof physics.chassisPitchVel === 'number') {
+          physics.chassisPitchVel += clamp(bestSign * impactSpd * 0.08, -1.2, 1.2);
+        }
+        if (typeof physics.chassisRollVel === 'number') {
+          physics.chassisRollVel += clamp(-localHitX * impactSpd * 0.09, -1.5, 1.5);
+        }
+
+        const severity = clamp((impactSpd / 20.0) * mat.dmgScale, 0, 1);
+        if (severity > maxSeverity) {
+          maxSeverity = severity;
+          _obsHitOut.type = obs.type;
+          _obsHitOut.nx = bestNx;
+          _obsHitOut.nz = bestNz;
+          _obsHitOut.cx = hitWorldX;
+          _obsHitOut.cz = hitWorldZ;
+        }
+        anyHit = true;
+
+        if (damageState && impactSpd > 2.2) {
+          damageState.applyImpact(severity, localHitX);
+        }
+      } else {
+        // Gentle rubbing push against obstacle while already sliding outward
+        const rubDrag = Math.max(0.88, 1 - 1.2 * stepDt);
+        vel.x *= rubDrag;
+        vel.z *= rubDrag;
+      }
+    }
+    if (!passMoved) break;
+  }
+
+  if (anyHit && maxSeverity > 0.02) {
+    physics.impactEvent = Math.max(physics.impactEvent || 0, maxSeverity);
+    physics.speedMs = Math.hypot(vel.x, vel.z);
+    physics.speedKmh = Math.round(physics.speedMs * 3.6);
+    _obsHitOut.hit = true;
+    _obsHitOut.severity = maxSeverity;
+  }
+
+  return _obsHitOut;
+}
+
+/**
+ * Resolve car-to-car contact between player physics car and rival rally car.
+ * Uses a ~1.18m effective circle/dual-sphere proxy for crisp door-to-door rubbing & bumps.
+ *
+ * @param {object} physics RallyCarPhysics instance
+ * @param {{x: number, y?: number, z: number}} rivalPos Rival world position
+ * @param {number} rivalYaw Rival heading yaw in radians
+ * @param {number} rivalSpeedMs Rival forward speed in m/s
+ * @param {RallyDamageState|null} damageState Optional damage state to update
+ * @param {number} [dt=1/60] Frame timestep in seconds
+ * @returns {{hit: boolean, pushLat: number}}
+ */
+function resolveRivalCollision(physics, rivalPos, rivalYaw, rivalSpeedMs, damageState, dt = 1 / 60) {
+  _rivalHitOut.hit = false;
+  _rivalHitOut.pushLat = 0;
+
+  if (!physics || !rivalPos || !physics.position || !physics.velocity) {
+    return _rivalHitOut;
+  }
+
+  const pos = physics.position;
+  const vel = physics.velocity;
+  const pYaw = physics.yaw || 0;
+  const rYaw = rivalYaw || 0;
+
+  const dxC = pos.x - rivalPos.x;
+  const dzC = pos.z - rivalPos.z;
+  // Fast broadphase cull (5.2m center-to-center)
+  if (dxC * dxC + dzC * dzC > 27.04) return _rivalHitOut;
+
+  const pSin = Math.sin(pYaw);
+  const pCos = Math.cos(pYaw);
+  const pFwdX = -pSin;
+  const pFwdZ = -pCos;
+  const pRightX = pCos;
+  const pRightZ = -pSin;
+
+  const rSin = Math.sin(rYaw);
+  const rCos = Math.cos(rYaw);
+  const rFwdX = -rSin;
+  const rFwdZ = -rCos;
+  const rRightX = rCos;
+  const rRightZ = -rSin;
+
+  const AXLE_HALF = 1.05;
+  const CAR_RAD = 1.18; // Requested ~1.18m contact proxy radius
+  const MIN_DIST = CAR_RAD * 2.0;
+  const minDistSq = MIN_DIST * MIN_DIST;
+
+  let deepestPen = 0;
+  let hitNx = 0;
+  let hitNz = 0;
+  let hitSign = 0;
+
+  for (let pSign = -1; pSign <= 1; pSign += 2) {
+    const px = pos.x + pFwdX * (pSign * AXLE_HALF);
+    const pz = pos.z + pFwdZ * (pSign * AXLE_HALF);
+    for (let rSign = -1; rSign <= 1; rSign += 2) {
+      const rx = rivalPos.x + rFwdX * (rSign * AXLE_HALF);
+      const rz = rivalPos.z + rFwdZ * (rSign * AXLE_HALF);
+      const dx = px - rx;
+      const dz = pz - rz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < minDistSq && d2 > 1e-8) {
+        const d = Math.sqrt(d2);
+        const pen = MIN_DIST - d;
+        if (pen > deepestPen) {
+          deepestPen = pen;
+          hitNx = dx / d;
+          hitNz = dz / d;
+          hitSign = pSign;
+        }
+      }
+    }
+  }
+
+  // Fallback if centers overlap almost identically
+  if (deepestPen <= 0.0005) {
+    const d2 = dxC * dxC + dzC * dzC;
+    if (d2 < CAR_RAD * CAR_RAD) {
+      hitNx = rRightX;
+      hitNz = rRightZ;
+      deepestPen = CAR_RAD - Math.sqrt(Math.max(0, d2));
+    } else {
+      return _rivalHitOut;
+    }
+  }
+
+  // 1. Separate cleanly (62% player, 38% rival via pushLat)
+  const pPush = deepestPen * 0.62;
+  pos.x += hitNx * pPush;
+  pos.z += hitNz * pPush;
+
+  const rVx = rFwdX * (rivalSpeedMs || 0);
+  const rVz = rFwdZ * (rivalSpeedMs || 0);
+  const relVx = vel.x - rVx;
+  const relVz = vel.z - rVz;
+  const vRelN = relVx * hitNx + relVz * hitNz;
+
+  let pushLat = -(hitNx * rRightX + hitNz * rRightZ) * (deepestPen * 0.38);
+
+  if (vRelN < 0) {
+    const impactSpd = -vRelN;
+    const restitution = 0.34;
+    const jImp = (1 + restitution) * impactSpd;
+
+    // 2. Momentum exchange on player car
+    vel.x += hitNx * (jImp * 0.58);
+    vel.z += hitNz * (jImp * 0.58);
+
+    // Yaw deflection on front/rear quarter-panel hits
+    const cross = pFwdX * hitNz - pFwdZ * hitNx;
+    const hitLever = hitSign * AXLE_HALF * cross;
+    if (typeof physics.angularVel === 'number') {
+      physics.angularVel = clamp(physics.angularVel + hitLever * impactSpd * 0.13, -3.5, 3.5);
+    }
+
+    // 3. Lateral shove velocity for rival car (applied to rivalLatVel in RallyRaceScene)
+    pushLat += -(hitNx * rRightX + hitNz * rRightZ) * (jImp * 0.52);
+
+    const severity = clamp(impactSpd / 16.0, 0, 1);
+    physics.impactEvent = Math.max(physics.impactEvent || 0, severity);
+
+    if (damageState && impactSpd > 2.4) {
+      const localHitX = -(hitNx * pRightX + hitNz * pRightZ) * CAR_RAD;
+      damageState.applyImpact(severity * 0.72, localHitX);
+    }
+
+    physics.speedMs = Math.hypot(vel.x, vel.z);
+    physics.speedKmh = Math.round(physics.speedMs * 3.6);
+  } else {
+    // Keep slight lateral damping when scraping alongside rival
+    const stepDt = clamp(dt, 0.001, 0.05);
+    pushLat += -(hitNx * rRightX + hitNz * rRightZ) * (deepestPen * 0.15 / Math.max(0.016, stepDt) * 0.05);
+  }
+
+  _rivalHitOut.hit = true;
+  _rivalHitOut.pushLat = clamp(pushLat, -12, 12);
+  return _rivalHitOut;
+}
+
+return { resolveObstacleCollisions, resolveRivalCollision, ObstacleSpatialGrid, RallyDamageState };
+})();
+
 // === js/assets/models/RallyCar80s.js ===
-const __m3 = (() => {
+const __m4 = (() => {
 /**
  * Group B Rally 80s — v6 Mobile-Optimized Game-Ready 3D Model
  * Identical stylized Group B visuals & procedural PBR textures (carbon, Alcantara, diamond-plate,
@@ -4331,13 +5029,13 @@ return { createRallyCar80s, LIVERIES };
 })();
 
 // === js/game/VehicleCatalog.js ===
-const __m2 = (() => {
+const __m3 = (() => {
 /**
  * NEON RALLY 3D — VehicleCatalog.js
  * Single playable car: Group B Rally 80s (user's custom mobile-optimized 3D model, ~26k tris).
  */
 /* external three */
-const {  createRallyCar80s  } = __m3;
+const {  createRallyCar80s  } = __m4;
 const LIVERY_OPTIONS = [
   { key: 'red', label: '#4 TURBO (Красный)', swatch: '#c41d16' },
   { key: 'blue', label: '#7 RALLY (Синий)', swatch: '#2162c4' },
@@ -4438,7 +5136,7 @@ return { getVehicleById, LIVERY_OPTIONS, VEHICLE_CATALOG };
 })();
 
 // === js/game/StageCatalog.js ===
-const __m4 = (() => {
+const __m5 = (() => {
 /**
  * GOLDEN HARVEST RALLY 3D — StageCatalog.js (v30 — Golden Harvest Countryside Stage)
  * One large-scale (~3.2 km, 5 sectors) sunlit countryside rally stage using the
@@ -4479,7 +5177,7 @@ return { getStageById, STAGE_CATALOG };
 })();
 
 // === js/render/StaticBatcher.js ===
-const __m6 = (() => {
+const __m7 = (() => {
 /**
  * GOLDEN HARVEST RALLY 3D — StaticBatcher.js
  * Zero-dependency BufferGeometry static mesh merger grouped by (material, castShadow, receiveShadow).
@@ -4571,27 +5269,91 @@ function mergeGeometriesSimple(geos) {
   return out;
 }
 
+function getTextureKey(tex) {
+  if (!tex) return '0';
+  // Deduplicate tiny DataTextures such as 4x1 toon gradient maps created per-prop
+  if (tex.isDataTexture && tex.image && tex.image.data && tex.image.data.length <= 64) {
+    const d = tex.image.data;
+    let sig = `dt:${tex.image.width}x${tex.image.height}:${tex.minFilter}:${tex.magFilter}:`;
+    for (let i = 0; i < d.length; i++) {
+      sig += d[i].toString(16);
+    }
+    return sig;
+  }
+  return tex.uuid;
+}
+
+function getMaterialMergeKey(mat) {
+  if (!mat) return 'null';
+  const defaultOnBeforeCompile = THREE.Material && THREE.Material.prototype
+    ? THREE.Material.prototype.onBeforeCompile
+    : null;
+  const hasCustomCompile = typeof mat.onBeforeCompile === 'function' && mat.onBeforeCompile !== defaultOnBeforeCompile;
+  const hasCustomCacheKey = typeof mat.customProgramCacheKey === 'function' &&
+    THREE.Material && THREE.Material.prototype &&
+    mat.customProgramCacheKey !== THREE.Material.prototype.customProgramCacheKey;
+  const isCustomShader = !!(mat.isShaderMaterial || mat.isRawShaderMaterial || mat.uniforms);
+  const isEmissive = typeof mat.emissiveIntensity === 'number' && mat.emissiveIntensity > 0;
+
+  if (hasCustomCompile || hasCustomCacheKey || isCustomShader || isEmissive) {
+    return `unique:${mat.uuid}`;
+  }
+
+  const type = mat.type || (mat.constructor && mat.constructor.name) || 'Material';
+  const colorHex = mat.color && typeof mat.color.getHexString === 'function' ? mat.color.getHexString() : 'none';
+  const emissiveHex = mat.emissive && typeof mat.emissive.getHexString === 'function' ? mat.emissive.getHexString() : 'none';
+  const roughness = typeof mat.roughness === 'number' ? mat.roughness.toFixed(4) : '';
+  const metalness = typeof mat.metalness === 'number' ? mat.metalness.toFixed(4) : '';
+  const opacity = typeof mat.opacity === 'number' ? mat.opacity.toFixed(4) : '1';
+  const transparent = mat.transparent ? 1 : 0;
+  const alphaTest = typeof mat.alphaTest === 'number' ? mat.alphaTest.toFixed(4) : '0';
+  const side = mat.side ?? 0;
+  const depthWrite = mat.depthWrite === false ? 0 : 1;
+  const depthTest = mat.depthTest === false ? 0 : 1;
+  const fog = mat.fog === false ? 0 : 1;
+  const flatShading = mat.flatShading ? 1 : 0;
+  const vertexColors = mat.vertexColors ? 1 : 0;
+  const wireframe = mat.wireframe ? 1 : 0;
+
+  const maps = [
+    getTextureKey(mat.map),
+    getTextureKey(mat.emissiveMap),
+    getTextureKey(mat.normalMap),
+    getTextureKey(mat.roughnessMap),
+    getTextureKey(mat.metalnessMap),
+    getTextureKey(mat.gradientMap),
+  ].join(',');
+
+  return `${type}|c:${colorHex}|e:${emissiveHex}|r:${roughness}|m:${metalness}|o:${opacity}|t:${transparent}|a:${alphaTest}|s:${side}|dw:${depthWrite}|dt:${depthTest}|f:${fog}|fs:${flatShading}|vc:${vertexColors}|wf:${wireframe}|tex:${maps}`;
+}
+
 /**
- * Merges static non-instanced child meshes under `rootGroup` grouped by material + shadow flags.
- * Any node for which `isProtected(node)` returns true (and its entire subtree) is left completely untouched.
+ * Merges static non-instanced child meshes under `rootGroup` grouped by structurally identical material + shadow flags.
+ * Any node for which `isProtected(node)` returns true (or has `userData.noMerge`) and its entire subtree is left completely untouched.
  *
  * @param {THREE.Object3D} rootGroup
  * @param {(node: THREE.Object3D) => boolean} [isProtected]
- * @returns {{ before: number, after: number, mergedGroups: number }}
+ * @returns {{ before: number, after: number, mergedGroups: number, dedupedMaterials: number }}
  */
 function mergeStaticMeshesByMaterial(rootGroup, isProtected = null) {
-  if (!rootGroup) return { before: 0, after: 0, mergedGroups: 0 };
+  if (!rootGroup) return { before: 0, after: 0, mergedGroups: 0, dedupedMaterials: 0 };
 
   rootGroup.updateMatrixWorld(true);
   const invRoot = new THREE.Matrix4().copy(rootGroup.matrixWorld).invert();
   const localMat = new THREE.Matrix4();
 
   const buckets = new Map();
+  const matKeyCache = new Map();
   let candidateCount = 0;
 
   function walk(node) {
-    if (node !== rootGroup && isProtected && isProtected(node)) {
-      return true; // Skip entire protected/animated subtree
+    if (node !== rootGroup) {
+      if (node.userData && (node.userData.noMerge || node.userData.animated || node.userData.isDynamic)) {
+        return true;
+      }
+      if (isProtected && isProtected(node)) {
+        return true; // Skip entire protected/animated subtree
+      }
     }
     // Recurse into children FIRST so child outlines/sub-meshes are collected before parent
     const children = node.children;
@@ -4617,19 +5379,27 @@ function mergeStaticMeshesByMaterial(rootGroup, isProtected = null) {
     ) {
       candidateCount++;
       const mat = node.material;
+      let matKey = matKeyCache.get(mat.uuid);
+      if (matKey === undefined) {
+        matKey = getMaterialMergeKey(mat);
+        matKeyCache.set(mat.uuid, matKey);
+      }
       const hasUv = !!node.geometry.attributes.uv;
       const hasCol = !!node.geometry.attributes.color;
-      const key = `${mat.uuid}|${node.castShadow ? 1 : 0}|${node.receiveShadow ? 1 : 0}|${node.renderOrder || 0}|${hasUv ? 1 : 0}|${hasCol ? 1 : 0}`;
+      const key = `${matKey}|${node.castShadow ? 1 : 0}|${node.receiveShadow ? 1 : 0}|${node.renderOrder || 0}|${hasUv ? 1 : 0}|${hasCol ? 1 : 0}`;
       let b = buckets.get(key);
       if (!b) {
         b = {
           material: mat,
+          seenMatUuids: new Set([mat.uuid]),
           castShadow: !!node.castShadow,
           receiveShadow: !!node.receiveShadow,
           renderOrder: node.renderOrder || 0,
           meshes: [],
         };
         buckets.set(key, b);
+      } else {
+        b.seenMatUuids.add(mat.uuid);
       }
       b.meshes.push(node);
     }
@@ -4640,9 +5410,13 @@ function mergeStaticMeshesByMaterial(rootGroup, isProtected = null) {
 
   let mergedGroups = 0;
   let removedCount = 0;
+  let dedupedMaterials = 0;
 
   for (const b of buckets.values()) {
     if (b.meshes.length < 2) continue;
+    if (b.seenMatUuids && b.seenMatUuids.size > 1) {
+      dedupedMaterials += b.seenMatUuids.size - 1;
+    }
 
     const prepared = [];
     for (let i = 0; i < b.meshes.length; i++) {
@@ -4718,6 +5492,7 @@ function mergeStaticMeshesByMaterial(rootGroup, isProtected = null) {
     before: candidateCount,
     after: candidateCount - removedCount + mergedGroups,
     mergedGroups,
+    dedupedMaterials,
   };
 }
 
@@ -4725,7 +5500,7 @@ return { mergeStaticMeshesByMaterial };
 })();
 
 // === js/world/SeededTrackGen.js ===
-const __m7 = (() => {
+const __m8 = (() => {
 /**
  * GOLDEN HARVEST RALLY 3D — SeededTrackGen.js
  * Deterministic seeded procedural rally track generator supporting:
@@ -5492,7 +6267,7 @@ return { normalizeSeed, randomSeedCode, cyrb128, createSeededRng, generateTrackL
 })();
 
 // === js/world/RoadPuddleField.js ===
-const __m8 = (() => {
+const __m9 = (() => {
 /**
  * GOLDEN HARVEST RALLY 3D — RoadPuddleField.js
  * Single source of truth for deterministic wet/muddy puddle patches on the gravel road.
@@ -5564,7 +6339,7 @@ return { samplePuddleWetness, PUDDLE_CONFIG };
 })();
 
 // === js/assets/models/GoldenHarvestWorldPack.js ===
-const __m9 = (() => {
+const __m10 = (() => {
 /**
  * GOLDEN HARVEST RALLY 3D — GoldenHarvestWorldPack.js
  * Ported directly from Golden Harvest 3D's beloved stylized cartoon art engine:
@@ -5830,7 +6605,9 @@ function updateGoldenHarvestAnimations(timeSec, playerPos = null, playerVel = nu
   }
 }
 
+let _cachedToonGradientMap = null;
 function createToonGradientMap() {
+  if (_cachedToonGradientMap) return _cachedToonGradientMap;
   const data = new Uint8Array([
     78, 78, 78, 255,
     152, 152, 152, 255,
@@ -5842,6 +6619,7 @@ function createToonGradientMap() {
   tex.magFilter = THREE.NearestFilter;
   tex.generateMipmaps = false;
   tex.needsUpdate = true;
+  _cachedToonGradientMap = tex;
   return tex;
 }
 
@@ -6737,11 +7515,15 @@ function getMats() {
   return _sharedMats;
 }
 
-function addOutlined(parent, geo, mat, scaleOut = 1.055) {
+function addOutlined(parent, geo, mat, scaleOut = 1.055, castShadow = false) {
   const m = new THREE.Mesh(geo, mat);
+  m.castShadow = castShadow;
+  m.receiveShadow = true;
   parent.add(m);
   const out = new THREE.Mesh(geo, getMats().ink);
   out.scale.setScalar(scaleOut);
+  out.castShadow = false;
+  out.receiveShadow = false;
   parent.add(out);
   return m;
 }
@@ -6753,14 +7535,14 @@ function buildFarmBarn(scale = 1.0) {
   const g = new THREE.Group();
   const M = getMats();
 
-  const body = addOutlined(g, new THREE.BoxGeometry(8.5, 5.2, 11.5), M.barnRed, 1.03);
+  const body = addOutlined(g, new THREE.BoxGeometry(8.5, 5.2, 11.5), M.barnRed, 1.03, true);
   body.position.y = 2.6;
 
   // Sloped pitched roof
-  const roofL = addOutlined(g, new THREE.BoxGeometry(5.6, 0.45, 12.4), M.barnRoof, 1.03);
+  const roofL = addOutlined(g, new THREE.BoxGeometry(5.6, 0.45, 12.4), M.barnRoof, 1.03, true);
   roofL.position.set(-2.25, 6.45, 0);
   roofL.rotation.z = 0.48;
-  const roofR = addOutlined(g, new THREE.BoxGeometry(5.6, 0.45, 12.4), M.barnRoof, 1.03);
+  const roofR = addOutlined(g, new THREE.BoxGeometry(5.6, 0.45, 12.4), M.barnRoof, 1.03, true);
   roofR.position.set(2.25, 6.45, 0);
   roofR.rotation.z = -0.48;
 
@@ -6783,9 +7565,9 @@ function buildFarmBarn(scale = 1.0) {
   }
 
   // Classic Cylindrical Red Farm Silo with Domed Metal Roof right beside the Barn!
-  const siloBody = addOutlined(g, new THREE.CylinderGeometry(1.75, 1.85, 8.6, 10), M.barnRed, 1.035);
+  const siloBody = addOutlined(g, new THREE.CylinderGeometry(1.75, 1.85, 8.6, 10), M.barnRed, 1.035, true);
   siloBody.position.set(-5.8, 4.3, -1.8);
-  const siloDome = addOutlined(g, new THREE.SphereGeometry(1.82, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), M.barnRoof, 1.04);
+  const siloDome = addOutlined(g, new THREE.SphereGeometry(1.82, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), M.barnRoof, 1.04, true);
   siloDome.position.set(-5.8, 8.5, -1.8);
   for (const ry of [2.2, 4.6, 7.0]) {
     const band = new THREE.Mesh(new THREE.TorusGeometry(1.82, 0.06, 6, 14), M.creamTrim);
@@ -6805,10 +7587,10 @@ function buildFarmWindmill(scale = 1.0) {
   const g = new THREE.Group();
   const M = getMats();
 
-  const base = addOutlined(g, new THREE.CylinderGeometry(2.3, 3.3, 9.2, 8), M.stoneWall, 1.04);
+  const base = addOutlined(g, new THREE.CylinderGeometry(2.3, 3.3, 9.2, 8), M.stoneWall, 1.04, true);
   base.position.y = 4.6;
 
-  const cap = addOutlined(g, new THREE.ConeGeometry(2.75, 2.8, 8), M.barnRed, 1.04);
+  const cap = addOutlined(g, new THREE.ConeGeometry(2.75, 2.8, 8), M.barnRed, 1.04, true);
   cap.position.y = 10.6;
 
   const door = new THREE.Mesh(new THREE.BoxGeometry(1.3, 2.2, 0.35), M.woodDark);
@@ -6849,13 +7631,14 @@ function buildHayBale(scale = 1.0) {
   const M = getMats();
   const cylGeo = new THREE.CylinderGeometry(0.88, 0.88, 1.55, 10);
   cylGeo.rotateZ(Math.PI / 2);
-  const bale = addOutlined(g, cylGeo, M.hayGold, 1.06);
+  const bale = addOutlined(g, cylGeo, M.hayGold, 1.06, false);
   bale.position.y = 0.88;
 
   for (const sx of [-0.42, 0.42]) {
     const band = new THREE.Mesh(new THREE.TorusGeometry(0.89, 0.045, 6, 12), M.hayBand);
     band.rotation.y = Math.PI / 2;
     band.position.set(sx, 0.88, 0);
+    band.castShadow = false;
     g.add(band);
   }
   g.scale.setScalar(scale);
@@ -6869,11 +7652,11 @@ function buildWoodFenceSection(length = 4.5) {
   const g = new THREE.Group();
   const M = getMats();
   for (const sx of [-length * 0.46, 0, length * 0.46]) {
-    const post = addOutlined(g, new THREE.BoxGeometry(0.18, 1.25, 0.18), M.woodDark, 1.08);
+    const post = addOutlined(g, new THREE.BoxGeometry(0.18, 1.25, 0.18), M.woodDark, 1.08, false);
     post.position.set(sx, 0.62, 0);
   }
   for (const ry of [0.45, 0.96]) {
-    const rail = addOutlined(g, new THREE.BoxGeometry(length, 0.14, 0.09), M.woodWarm, 1.05);
+    const rail = addOutlined(g, new THREE.BoxGeometry(length, 0.14, 0.09), M.woodWarm, 1.05, false);
     rail.position.set(0, ry, 0.05);
   }
   return g;
@@ -7416,25 +8199,33 @@ function buildHaystack(scale = 1.0) {
 /**
  * Iconic Golden Harvest Green & Yellow Outlined Farm Tractor (parked beside barns & fields!)
  */
+let _tractorMats = null;
+function getTractorMats() {
+  if (_tractorMats) return _tractorMats;
+  const gradMap = createToonGradientMap();
+  _tractorMats = {
+    tractorGreen: new THREE.MeshToonMaterial({ color: 0x2e9e36, gradientMap: gradMap }),
+    rimYellow: new THREE.MeshToonMaterial({ color: 0xffd22b, gradientMap: gradMap }),
+    tireDark: new THREE.MeshToonMaterial({ color: 0x262626, gradientMap: gradMap }),
+    glassBlue: new THREE.MeshToonMaterial({ color: 0x8fd4ff, gradientMap: gradMap }),
+  };
+  return _tractorMats;
+}
+
 function buildCartoonTractor(scale = 1.0) {
   const g = new THREE.Group();
-  const M = getMats();
-  const gradMap = createToonGradientMap();
-  const tractorGreen = new THREE.MeshToonMaterial({ color: 0x2e9e36, gradientMap: gradMap });
-  const rimYellow = new THREE.MeshToonMaterial({ color: 0xffd22b, gradientMap: gradMap });
-  const tireDark = new THREE.MeshToonMaterial({ color: 0x262626, gradientMap: gradMap });
-  const glassBlue = new THREE.MeshToonMaterial({ color: 0x8fd4ff, gradientMap: gradMap });
+  const { tractorGreen, rimYellow, tireDark, glassBlue } = getTractorMats();
 
   // Hood & engine block
-  const hood = addOutlined(g, new THREE.BoxGeometry(1.35, 1.1, 2.2), tractorGreen, 1.045);
+  const hood = addOutlined(g, new THREE.BoxGeometry(1.35, 1.1, 2.2), tractorGreen, 1.045, true);
   hood.position.set(0, 1.25, 0.85);
   // Cab
-  const cab = addOutlined(g, new THREE.BoxGeometry(1.55, 1.45, 1.45), glassBlue, 1.04);
+  const cab = addOutlined(g, new THREE.BoxGeometry(1.55, 1.45, 1.45), glassBlue, 1.04, true);
   cab.position.set(0, 2.15, -0.55);
-  const roof = addOutlined(g, new THREE.BoxGeometry(1.75, 0.22, 1.65), tractorGreen, 1.04);
+  const roof = addOutlined(g, new THREE.BoxGeometry(1.75, 0.22, 1.65), tractorGreen, 1.04, true);
   roof.position.set(0, 2.95, -0.55);
   // Exhaust pipe
-  const pipe = addOutlined(g, new THREE.CylinderGeometry(0.08, 0.09, 1.45, 7), tireDark, 1.08);
+  const pipe = addOutlined(g, new THREE.CylinderGeometry(0.08, 0.09, 1.45, 7), tireDark, 1.08, false);
   pipe.position.set(0.55, 2.35, 1.45);
   // Big rear wheels + smaller front wheels
   const rearGeo = new THREE.CylinderGeometry(0.92, 0.92, 0.52, 12);
@@ -7442,10 +8233,11 @@ function buildCartoonTractor(scale = 1.0) {
   const rearRimGeo = new THREE.CylinderGeometry(0.48, 0.48, 0.56, 10);
   rearRimGeo.rotateZ(Math.PI / 2);
   for (const sx of [-0.95, 0.95]) {
-    const rw = addOutlined(g, rearGeo, tireDark, 1.05);
+    const rw = addOutlined(g, rearGeo, tireDark, 1.05, false);
     rw.position.set(sx, 0.92, -0.55);
     const rr = new THREE.Mesh(rearRimGeo, rimYellow);
     rr.position.set(sx, 0.92, -0.55);
+    rr.castShadow = false;
     g.add(rr);
   }
   const frontGeo = new THREE.CylinderGeometry(0.56, 0.56, 0.36, 10);
@@ -7453,10 +8245,11 @@ function buildCartoonTractor(scale = 1.0) {
   const frontRimGeo = new THREE.CylinderGeometry(0.28, 0.28, 0.40, 8);
   frontRimGeo.rotateZ(Math.PI / 2);
   for (const sx of [-0.82, 0.82]) {
-    const fw = addOutlined(g, frontGeo, tireDark, 1.06);
+    const fw = addOutlined(g, frontGeo, tireDark, 1.06, false);
     fw.position.set(sx, 0.56, 1.42);
     const fr = new THREE.Mesh(frontRimGeo, rimYellow);
     fr.position.set(sx, 0.56, 1.42);
+    fr.castShadow = false;
     g.add(fr);
   }
   g.scale.setScalar(scale);
@@ -7469,10 +8262,11 @@ function buildCartoonTractor(scale = 1.0) {
 function buildRallyBollard() {
   const g = new THREE.Group();
   const M = getMats();
-  const post = addOutlined(g, new THREE.CylinderGeometry(0.11, 0.13, 1.05, 7), M.creamTrim, 1.12);
+  const post = addOutlined(g, new THREE.CylinderGeometry(0.11, 0.13, 1.05, 7), M.creamTrim, 1.12, false);
   post.position.y = 0.52;
   const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.125, 0.28, 7), M.barnRed);
   stripe.position.y = 0.78;
+  stripe.castShadow = false;
   g.add(stripe);
   return g;
 }
@@ -7484,11 +8278,12 @@ function buildFestivalFlagPole(colorHex = 0xef4444, worldPos = null) {
   const g = new THREE.Group();
   const M = getMats();
   const gradMap = createToonGradientMap();
-  const pole = addOutlined(g, new THREE.CylinderGeometry(0.06, 0.08, 4.4, 6), M.creamTrim, 1.10);
+  const pole = addOutlined(g, new THREE.CylinderGeometry(0.06, 0.08, 4.4, 6), M.creamTrim, 1.10, false);
   pole.position.y = 2.2;
   // Gold finial cap on top of pole
   const cap = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), M.hayGold);
   cap.position.y = 4.42;
+  cap.castShadow = false;
   g.add(cap);
 
   const flagPivot = new THREE.Group();
@@ -7509,11 +8304,13 @@ function buildFestivalFlagPole(colorHex = 0xef4444, worldPos = null) {
   }
   flagGeo.computeVertexNormals();
   const flag = new THREE.Mesh(flagGeo, flagMat);
+  flag.castShadow = false;
   flagPivot.add(flag);
 
   // Crisp white racing stripe on the pennant
   const stripe = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.68), M.creamTrim);
   stripe.position.set(0.42, 0, 0.045);
+  stripe.castShadow = false;
   flagPivot.add(stripe);
 
   _animatedFlags.push({
@@ -7528,13 +8325,22 @@ function buildFestivalFlagPole(colorHex = 0xef4444, worldPos = null) {
 /**
  * Stylized Countryside Bird Flock perched on honey-oak fence rails — bursts skyward when car roars past!
  */
+let _birdMats = null;
+function getBirdMats() {
+  if (_birdMats) return _birdMats;
+  const gradMap = createToonGradientMap();
+  _birdMats = {
+    bodyMat: new THREE.MeshToonMaterial({ color: 0x3b4859, gradientMap: gradMap }),
+    bellyMat: new THREE.MeshToonMaterial({ color: 0xf7efe0, gradientMap: gradMap }),
+    wingMat: new THREE.MeshToonMaterial({ color: 0x263242, gradientMap: gradMap, side: THREE.DoubleSide }),
+    beakMat: new THREE.MeshToonMaterial({ color: 0xf59e0b, gradientMap: gradMap }),
+  };
+  return _birdMats;
+}
+
 function buildPerchedBirdFlock(originPos, sideSign = 1, count = 4) {
   const grp = new THREE.Group();
-  const gradMap = createToonGradientMap();
-  const bodyMat = new THREE.MeshToonMaterial({ color: 0x3b4859, gradientMap: gradMap });
-  const bellyMat = new THREE.MeshToonMaterial({ color: 0xf7efe0, gradientMap: gradMap });
-  const wingMat = new THREE.MeshToonMaterial({ color: 0x263242, gradientMap: gradMap, side: THREE.DoubleSide });
-  const beakMat = new THREE.MeshToonMaterial({ color: 0xf59e0b, gradientMap: gradMap });
+  const { bodyMat, bellyMat, wingMat, beakMat } = getBirdMats();
 
   const birds = [];
   for (let i = 0; i < count; i++) {
@@ -7682,7 +8488,7 @@ return { setWorldAtmoPreset, resetGoldenHarvestAnimations, resetPerchedBirdFlock
 })();
 
 // === js/assets/models/CanyonCartoonPack.js ===
-const __m10 = (() => {
+const __m11 = (() => {
 /**
  * NEON RALLY 3D — CanyonCartoonPack.js
  * Complete stylized cartoon 3D asset library for the Red Rock Canyon stage (Packs 1–4, v2 High Detail):
@@ -8731,7 +9537,7 @@ return { resetCanyonCartoonAnimations, updateCanyonCartoonAnimations, buildMesaR
 })();
 
 // === js/world/TrackBuilder.js ===
-const __m5 = (() => {
+const __m6 = (() => {
 /**
  * GOLDEN HARVEST RALLY 3D — TrackBuilder.js (v30 — Golden Harvest Countryside Rally Stage)
  * Combines Golden Harvest 3D's vibrant stylized cartoon art direction (cerulean sky shader,
@@ -8740,10 +9546,11 @@ const __m5 = (() => {
  * with our ~3.2 km, 5-sector DiRT simcade rally track, camber, crests & WRC 1-6 pacenotes!
  */
 /* external three */
-const {  mergeStaticMeshesByMaterial  } = __m6;
-const {  getStageById  } = __m4;
-const {  generateTrackLayout, createSeededRng, normalizeSeed  } = __m7;
-const {  samplePuddleWetness  } = __m8;
+const {  mergeStaticMeshesByMaterial  } = __m7;
+const {  ObstacleSpatialGrid  } = __m2;
+const {  getStageById  } = __m5;
+const {  generateTrackLayout, createSeededRng, normalizeSeed  } = __m8;
+const {  samplePuddleWetness  } = __m9;
 function yieldToMain() {
   if (typeof globalThis !== 'undefined' && globalThis.scheduler && typeof globalThis.scheduler.yield === 'function') {
     return globalThis.scheduler.yield();
@@ -8802,13 +9609,13 @@ const {
   buildScenicMountainBackdrop,
   setWorldAtmoPreset,
   buildCountrysideBirds,
- } = __m9;
+ } = __m10;
 const { 
   buildStartFinishArch,
   buildTurnChevron,
   buildDist100Sign,
   buildTireWall,
- } = __m10;
+ } = __m11;
 function mulberry32(seed) {
   let a = seed >>> 0;
   return () => {
@@ -9024,7 +9831,8 @@ function mergeStaticScenery(sceneryGroup, targetRoot) {
 
     const batchMesh = new THREE.Mesh(mergedGeo, mat);
     const isInkOutline = mat.side === THREE.BackSide;
-    batchMesh.castShadow = !isInkOutline;
+    const anyCast = meshes.some((item) => item && item.castShadow);
+    batchMesh.castShadow = !isInkOutline && anyCast;
     batchMesh.receiveShadow = !isInkOutline;
     targetRoot.add(batchMesh);
   }
@@ -9382,6 +10190,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
   // barns, windmills, tractors, fences, signs, hay bales, trees, bushes, sunflowers & wheat!
   const CLEAR_CELL = 10.0;
   const occupiedGrid = new Map();
+  const obstacleGrid = new ObstacleSpatialGrid(14);
   const registerZone = (x, z, r, tag) => {
     const cx = Math.floor(x / CLEAR_CELL);
     const cz = Math.floor(z / CLEAR_CELL);
@@ -9428,6 +10237,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
       s0.point.z + s0.right.z * side * (roadHalfW + 1.4),
       2.6, 'arch'
     );
+    obstacleGrid.addCircle(s0.point.x + s0.right.x * side * (roadHalfW + 1.4), s0.point.z + s0.right.z * side * (roadHalfW + 1.4), 0.75, 'arch');
   }
   const flagColors = [0xef4444, 0xfacc15, 0x3b82f6, 0x22c55e];
   for (let f = 0; f < 4; f++) {
@@ -9515,6 +10325,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
       mill.rotation.y = Math.atan2(-s.right.x * side, -s.right.z * side);
       sceneryGroup.add(mill);
       registerZone(wx, wz, 7.8, 'windmill');
+      obstacleGrid.addCircle(wx, wz, 2.8, 'windmill');
     }
   });
 
@@ -9529,6 +10340,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
       barn.rotation.y = Math.atan2(s.tangent.x, s.tangent.z);
       sceneryGroup.add(barn);
       registerZone(bx, bz, 9.2, 'barn');
+      obstacleGrid.addBox(bx, bz, 4.4, 5.2, barn.rotation.y, 'barn');
       // Park a charming Golden Harvest green tractor right next to the farmyard!
       const tx = bx - s.tangent.x * 7.8;
       const tz = bz - s.tangent.z * 7.8;
@@ -9538,6 +10350,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
         tr.rotation.y = Math.atan2(s.tangent.x, s.tangent.z) + 0.65 * side;
         sceneryGroup.add(tr);
         registerZone(tx, tz, 3.8, 'tractor');
+        obstacleGrid.addBox(tx, tz, 1.3, 2.1, tr.rotation.y, 'tractor');
       }
     }
   });
@@ -9662,6 +10475,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
             tireWall.rotation.y = Math.atan2(s.tangent.x, s.tangent.z) + (outSide > 0 ? -Math.PI / 2 : Math.PI / 2);
             sceneryGroup.add(tireWall);
             registerZone(twX, twZ, 2.3, 'tirewall');
+            obstacleGrid.addBox(twX, twZ, 1.8, 0.75, tireWall.rotation.y, 'tirewall');
           }
         }
 
@@ -9704,6 +10518,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
         prop.rotation.y = rng() * Math.PI * 2;
         sceneryGroup.add(prop);
         registerZone(hx, hz, 2.4, 'hay');
+        obstacleGrid.addCircle(hx, hz, 1.15, 'hay');
       }
     }
   }
@@ -9726,6 +10541,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
           const ty = s.point.y + (side < 0 ? Math.min(3.5, (dist - edge) * 0.22) : -Math.min(2.2, (dist - edge) * 0.12));
           treeSpots.push({ x: tx, y: ty, z: tz, s: 0.95 + rng() * 0.55, rot: rng() * Math.PI * 2 });
           registerZone(tx, tz, 3.8, 'tree');
+          obstacleGrid.addCircle(tx, tz, 0.58 * (treeSpots[treeSpots.length - 1]?.s || 1.0), 'tree');
         }
       }
     }
@@ -10072,6 +10888,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
   return {
     root,
     skyDome,
+    obstacleGrid,
     stage,
     seed,
     mode,
@@ -10158,7 +10975,7 @@ return { buildRallyTrackAsync, buildRallyTrack };
 })();
 
 // === js/physics/RallyCarPhysics.js ===
-const __m11 = (() => {
+const __m12 = (() => {
 /**
  * NEON RALLY 3D — RallyCarPhysics.js (Physics v10 — Pure SIM PRO)
  *
@@ -10403,6 +11220,8 @@ class RallyCarPhysics {
     this.puddleSplashIntensity = 0;
     this._prevThrottle = 0;
     this.isLaunchControl = false;
+    this.damageEngineMul = 1.0;
+    this.damageSteerBias = 0.0;
     this.impactEvent = 0;
     this.landingEvent = 0;
     this.shiftEvent = 0;
@@ -10765,7 +11584,7 @@ class RallyCarPhysics {
       counterAssistRad = THREE.MathUtils.clamp(carSlipRad * slipGain * assistFade, -THREE.MathUtils.degToRad(28), THREE.MathUtils.degToRad(28));
     }
 
-    const targetWheelRad = THREE.MathUtils.clamp(playerSteerRad + counterAssistRad, -maxLockRad, maxLockRad);
+    const targetWheelRad = THREE.MathUtils.clamp(playerSteerRad + counterAssistRad + (this.damageSteerBias || 0), -maxLockRad, maxLockRad);
     const maxWheelStep = THREE.MathUtils.degToRad(440) * clampedDt;
     this.wheelSteerRad += THREE.MathUtils.clamp(targetWheelRad - this.wheelSteerRad, -maxWheelStep, maxWheelStep);
     this.steerAngle = THREE.MathUtils.clamp(this.wheelSteerRad / THREE.MathUtils.degToRad(28), -1, 1);
@@ -11008,7 +11827,7 @@ class RallyCarPhysics {
         const revCutMul = this.revLimiterCut > 0 ? 0.35 : 1.0;
         const surgeCurve = smoothstep(3700, 5300, effectiveRpm);
         const turboMul = (0.78 + this.turboBoost * (0.24 + 0.18 * surgeCurve)) * revCutMul;
-        const engineNm = sampleEngineTorqueNm(effectiveRpm, ch.powerScale) * turboMul * (wantBoost ? 1.24 : 1.0);
+        const engineNm = sampleEngineTorqueNm(effectiveRpm, ch.powerScale) * turboMul * (wantBoost ? 1.24 : 1.0) * (this.damageEngineMul ?? 1.0);
         totalDriveTorque = engineNm * curGRatio * FINAL_DRIVE * DRIVETRAIN_EFF * throttle;
       } else if (inReverseMode && brakeInput > 0.05 && vFwd > -7.8) {
         totalDriveTorque = -brakeInput * 1950;
@@ -11497,7 +12316,7 @@ return { RallyCarPhysics };
 })();
 
 // === js/assets/textures/tex_garage_and_vfx.js ===
-const __m13 = (() => {
+const __m14 = (() => {
 /**
  * tex_garage_and_vfx.js — 6th & Final Procedural Texture Generator
  * Shared PBR textures for the Garage Showroom (#29–#33) and in-game VFX particles:
@@ -11700,7 +12519,7 @@ return { createGarageFloorTextures, createDiamondPlateTexture, createCorrugatedW
 })();
 
 // === js/vfx/RallyVFX.js ===
-const __m12 = (() => {
+const __m13 = (() => {
 /**
  * NEON RALLY 3D — RallyVFX.js (v25 — AAA Stylized Rally Particles & Dynamic Lighting)
  * Zero-allocation pooled particle, skidmark, ember & atmospheric system:
@@ -11713,7 +12532,7 @@ const __m12 = (() => {
  *   - Radial jump-landing dust & gravel shockwave burst
  */
 /* external three */
-const {  createSoftParticleTexture  } = __m13;
+const {  createSoftParticleTexture  } = __m14;
 const POOL_SIZE = 220;
 const ROCK_POOL = 96;
 const SPARK_POOL = 48;
@@ -13485,11 +14304,12 @@ const __m1 = (() => {
  *   - Helicopter: High tracking rally TV cam
  */
 /* external three */
-const {  getVehicleById  } = __m2;
-const {  getStageById  } = __m4;
-const {  buildRallyTrack, buildRallyTrackAsync  } = __m5;
-const {  RallyCarPhysics  } = __m11;
-const {  RallyVFX  } = __m12;
+const {  RallyDamageState, resolveObstacleCollisions  } = __m2;
+const {  getVehicleById  } = __m3;
+const {  getStageById  } = __m5;
+const {  buildRallyTrack, buildRallyTrackAsync  } = __m6;
+const {  RallyCarPhysics  } = __m12;
+const {  RallyVFX  } = __m13;
 const RACE_CAMERA_MODES = [
   { id: 'chase', label: 'Погоня' },
   { id: 'cockpit', label: 'Салон' },
@@ -14123,6 +14943,7 @@ class RallyRaceScene {
     this.track = null;
     this.carMesh = null;
     this.rivalMesh = null;
+    this.damageState = new RallyDamageState(true);
     this.rivalSampleF = 6.5;
     this.rivalPos = new THREE.Vector3();
     this.rivalVel = new THREE.Vector3();
@@ -14268,6 +15089,9 @@ class RallyRaceScene {
 
     const spawn = this.track.getSpawnTransform();
     this.physics.reset(spawn.position, spawn.yaw);
+    if (this.damageState) this.damageState.reset();
+    this.physics.damageEngineMul = 1.0;
+    this.physics.damageSteerBias = 0.0;
     this.physics.lastSampleIdx = this.track.startIdx || 0;
     this.physics.stageFinished = false;
     this.carDust = 0;
@@ -14403,6 +15227,9 @@ class RallyRaceScene {
   respawnCar() {
     if (this.track) {
       this.physics.respawnOnTrack(this.track);
+      if (this.damageState) this.damageState.reset();
+      this.physics.damageEngineMul = 1.0;
+      this.physics.damageSteerBias = 0.0;
       this.camYaw = this.physics.yaw;
       this.camInitialized = false;
       this.physics.applyToCarMesh(this.carMesh, 0.016);
@@ -14412,6 +15239,25 @@ class RallyRaceScene {
   cycleCameraMode() {
     this.cameraModeIdx = (this.cameraModeIdx + 1) % RACE_CAMERA_MODES.length;
     return RACE_CAMERA_MODES[this.cameraModeIdx];
+  }
+
+  isCockpitCamera() {
+    return RACE_CAMERA_MODES[this.cameraModeIdx]?.id === 'cockpit';
+  }
+
+  setDamageEnabled(enabled) {
+    if (this.damageState) {
+      this.damageState.enabled = !!enabled;
+      if (!enabled) {
+        this.damageState.reset();
+        this.physics.damageEngineMul = 1.0;
+        this.physics.damageSteerBias = 0.0;
+      }
+    }
+  }
+
+  getIntegrityPercent() {
+    return this.damageState ? this.damageState.getHudPercent() : 100;
   }
 
   update(dt, input, camera) {
@@ -14426,7 +15272,21 @@ class RallyRaceScene {
     let lapCompleted = false;
     let stageCompleted = false;
     while (this._physAccum >= FIXED_DT) {
+      if (this.damageState) {
+        this.physics.damageEngineMul = this.damageState.getEngineMultiplier();
+        this.physics.damageSteerBias = this.damageState.getSteerBias();
+      }
       const res = this.physics.step(FIXED_DT, input, this.track);
+      if (this.track?.obstacleGrid) {
+        const obsHit = resolveObstacleCollisions(this.physics, this.track.obstacleGrid, this.damageState, FIXED_DT);
+        if (obsHit && obsHit.hit && obsHit.severity > 0.18 && this.vfx?.spawnSpark) {
+          for (let si = 0; si < 5; si++) {
+            const ang = Math.random() * Math.PI * 2;
+            const spd = 2.5 + Math.random() * 5.0;
+            this.vfx.spawnSpark(obsHit.cx, this.physics.position.y + 0.55, obsHit.cz, Math.cos(ang) * spd, 1.8 + Math.random() * 2.5, Math.sin(ang) * spd, ang, false, this.physics.position.y + 0.04);
+          }
+        }
+      }
       if (res.lapCompleted) lapCompleted = true;
       if (res.stageCompleted) stageCompleted = true;
       this._physAccum -= FIXED_DT;
@@ -14457,7 +15317,8 @@ class RallyRaceScene {
     const interpAlpha = this._physAccum / FIXED_DT;
     this.physics.applyToCarMesh(this.carMesh, clampedDt, interpAlpha);
     if (this.carMesh?.userData?.setLights) {
-      this.carMesh.userData.setLights(true, input.brake > 0.1 || input.handbrake);
+      const hlOn = !(this.damageState?.headlightBroken && Math.sin(this.elapsedTime * 23) > 0.35);
+      this.carMesh.userData.setLights(hlOn, input.brake > 0.1 || input.handbrake);
     }
     if (this.carMesh?.userData?.updateDynamicBody) {
       const prevSpd = this._prevDynSpeedMs || 0;
@@ -15158,7 +16019,7 @@ return { RallyRaceScene, RACE_CAMERA_MODES };
 })();
 
 // === js/input/RallyInputController.js ===
-const __m14 = (() => {
+const __m15 = (() => {
 /**
  * NEON RALLY 3D — RallyInputController.js (v2)
  * Unified Desktop Keyboard + Fluid Mobile Multi-Touch + Analog Gamepad API (Xbox/PS/Wheel).
@@ -15181,6 +16042,7 @@ class RallyInputController {
       nitro: false,
     };
     this._steerZonePointerId = null;
+    this.analogSteer = true;
     this.autoGas = false;
     this._onKeyDown = (e) => {
       const tag = e.target && e.target.tagName;
@@ -15230,9 +16092,11 @@ class RallyInputController {
       // Tapping outer halves still reaches ~0.75-1.0 immediately, sliding smoothly modulates angle!
       // Full crisp +-1.0 anywhere past 35% of each button (so tapping center of Left/Right = 100% turn!),
       // with a smooth analog ramp near the center gap for fine adjustments when sliding thumb!
-      const rawNorm = Math.max(-1, Math.min(1, (clientX - midX) / (halfW * 0.36)));
+      const scale = this.analogSteer ? 0.85 : 0.36;
+      const rawNorm = Math.max(-1, Math.min(1, (clientX - midX) / (halfW * scale)));
       const absN = Math.abs(rawNorm);
-      const shaped = absN <= 0.06 ? 0 : Math.sign(rawNorm) * Math.min(1, (absN - 0.06) / 0.94);
+      const lin = absN <= 0.05 ? 0 : Math.min(1, (absN - 0.05) / 0.95);
+      const shaped = lin === 0 ? 0 : Math.sign(rawNorm) * (this.analogSteer ? Math.pow(lin, 1.25) : lin);
       this.touchState.steerAnalog = shaped;
       this.touchState.steerActive = true;
       this.touchState.left = shaped < -0.05;
@@ -15361,16 +16225,20 @@ return { RallyInputController };
 })();
 
 // === js/audio/RallyAudio.js ===
-const __m15 = (() => {
+const __m16 = (() => {
 /**
  * NEON RALLY 3D — RallyAudio.js
  * Zero-dependency procedural Web Audio rally sound engine:
  *   - Boxer/Inline-4 turbo rally engine (RPM + throttle load harmonics)
  *   - Turbocharger whine + WRC blow-off flutter on throttle lift-off
+ *   - Group B straight-cut sequential gearbox whine (speed + gear ratio harmonics)
+ *   - Punchy collision impact synthesizer (55-110 Hz thump + metallic crunch)
  *   - Exhaust Anti-Lag (ALS) backfire pops
  *   - Surface-aware gravel crunch / wet hiss / tarmac tire squeal
  * Safely unlocks on first user gesture (mobile & desktop) with mute toggle.
  */
+const GEAR_RATIOS_AUDIO = [3.12, 2.22, 1.66, 1.28, 1.02, 0.84];
+
 class RallyAudio {
   constructor() {
     this.ctx = null;
@@ -15381,6 +16249,7 @@ class RallyAudio {
     this._prevBackfire = 0;
     this._prevBoost = 0;
     this._bovCooldown = 0;
+    this._impactCooldown = 0;
   }
 
   unlock() {
@@ -15446,6 +16315,34 @@ class RallyAudio {
       this.turboOsc.connect(this.turboGain);
       this.turboGain.connect(this.master);
       this.turboOsc.start();
+
+      // 2b. Group B straight-cut sequential gearbox whine (metallic harmonic + resonant bandpass)
+      this.gearboxOsc = ctx.createOscillator();
+      this.gearboxOsc.type = 'sawtooth';
+      this.gearboxOsc.frequency.value = 320;
+
+      this.gearboxHarmOsc = ctx.createOscillator();
+      this.gearboxHarmOsc.type = 'triangle';
+      this.gearboxHarmOsc.frequency.value = 640;
+
+      this.gearboxHarmGain = ctx.createGain();
+      this.gearboxHarmGain.gain.value = 0.42;
+
+      this.gearboxFilter = ctx.createBiquadFilter();
+      this.gearboxFilter.type = 'bandpass';
+      this.gearboxFilter.frequency.value = 1150;
+      this.gearboxFilter.Q.value = 4.8;
+
+      this.gearboxGain = ctx.createGain();
+      this.gearboxGain.gain.value = 0.0001;
+
+      this.gearboxOsc.connect(this.gearboxFilter);
+      this.gearboxHarmOsc.connect(this.gearboxHarmGain);
+      this.gearboxHarmGain.connect(this.gearboxFilter);
+      this.gearboxFilter.connect(this.gearboxGain);
+      this.gearboxGain.connect(this.master);
+      this.gearboxOsc.start();
+      this.gearboxHarmOsc.start();
 
       // 3. Shared white-noise buffer for gravel crunch, tire squeal & exhaust pops
       const bufSize = ctx.sampleRate * 2;
@@ -15549,37 +16446,45 @@ class RallyAudio {
     }
   }
 
-  _triggerImpact(strength) {
-    if (!this.unlocked || this.muted || !this.ctx || !this.noiseBuf) return;
+  playImpact(intensity = 0.5) {
+    if (!this.unlocked || this.muted || this.paused || !this.ctx || !this.noiseBuf) return;
     const now = this.ctx.currentTime;
-    const s = Math.min(1, Math.max(0.15, strength));
-    // Low metallic chassis thump
-    const osc = this.ctx.createOscillator();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(125 * (0.8 + s * 0.4), now);
-    osc.frequency.exponentialRampToValueAtTime(34, now + 0.16);
-    const og = this.ctx.createGain();
-    og.gain.setValueAtTime(0.42 * s, now);
-    og.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
-    osc.connect(og);
-    og.connect(this.master);
-    osc.start(now);
-    osc.stop(now + 0.19);
-    // Gravel/guardrail scrape burst
-    const src = this.ctx.createBufferSource();
-    src.buffer = this.noiseBuf;
-    const flt = this.ctx.createBiquadFilter();
-    flt.type = 'bandpass';
-    flt.frequency.value = 460 + s * 420;
-    flt.Q.value = 1.2;
-    const ng = this.ctx.createGain();
-    ng.gain.setValueAtTime(0.32 * s, now);
-    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-    src.connect(flt);
-    flt.connect(ng);
-    ng.connect(this.master);
-    src.start(now);
-    src.stop(now + 0.23);
+    const s = Math.min(1, Math.max(0.15, Number(intensity) || 0.5));
+
+    // Low-frequency chassis thump (55–110 Hz pitch-drop sine)
+    const thumpStartHz = 55 + s * 55;
+    const thumpOsc = this.ctx.createOscillator();
+    thumpOsc.type = 'sine';
+    thumpOsc.frequency.setValueAtTime(thumpStartHz, now);
+    thumpOsc.frequency.exponentialRampToValueAtTime(28, now + 0.16);
+    const thumpGain = this.ctx.createGain();
+    thumpGain.gain.setValueAtTime(0.52 * s, now);
+    thumpGain.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+    thumpOsc.connect(thumpGain);
+    thumpGain.connect(this.master);
+    thumpOsc.start(now);
+    thumpOsc.stop(now + 0.2);
+
+    // Filtered metallic crunch noise burst
+    const crunchSrc = this.ctx.createBufferSource();
+    crunchSrc.buffer = this.noiseBuf;
+    const crunchFlt = this.ctx.createBiquadFilter();
+    crunchFlt.type = 'bandpass';
+    crunchFlt.frequency.setValueAtTime(920 + s * 780, now);
+    crunchFlt.frequency.exponentialRampToValueAtTime(340, now + 0.18);
+    crunchFlt.Q.value = 2.1;
+    const crunchGain = this.ctx.createGain();
+    crunchGain.gain.setValueAtTime(0.38 * s, now);
+    crunchGain.gain.exponentialRampToValueAtTime(0.001, now + 0.21);
+    crunchSrc.connect(crunchFlt);
+    crunchFlt.connect(crunchGain);
+    crunchGain.connect(this.master);
+    crunchSrc.start(now);
+    crunchSrc.stop(now + 0.22);
+  }
+
+  _triggerImpact(strength) {
+    this.playImpact(strength);
   }
 
   _triggerLanding(strength) {
@@ -15622,6 +16527,7 @@ class RallyAudio {
   update(dt, physics, stageId = 'canyon', throttle = 0) {
     if (!this.unlocked || !this.ctx) return;
     if (this._bovCooldown > 0) this._bovCooldown -= dt;
+    if (this._impactCooldown > 0) this._impactCooldown -= dt;
 
     const now = this.ctx.currentTime;
     const rpmNorm = Math.max(0, Math.min(1, (physics.rpm - 1200) / 6300));
@@ -15642,6 +16548,26 @@ class RallyAudio {
     this.turboOsc.frequency.setTargetAtTime(1200 + boost * 3100 + rpmNorm * 650, now, 0.035);
     this.turboGain.gain.setTargetAtTime(Math.pow(boost, 1.25) * 0.055 * (0.45 + throttle * 0.55), now, 0.035);
 
+    // Group B straight-cut sequential gearbox whine (scales with speed & gear ratio; audible on throttle + lift-off decel)
+    if (this.gearboxOsc && this.gearboxHarmOsc && this.gearboxFilter && this.gearboxGain) {
+      const speedMs = Math.max(0, physics.speedMs || 0);
+      const gearIdx = Number.isInteger(physics.gearIdx)
+        ? Math.max(0, Math.min(GEAR_RATIOS_AUDIO.length - 1, physics.gearIdx))
+        : Math.max(0, Math.min(GEAR_RATIOS_AUDIO.length - 1, (Number(physics.gear) || 1) - 1));
+      const gearRatio = physics.gear === 'R' ? 3.35 : GEAR_RATIOS_AUDIO[gearIdx];
+      const whineHz = Math.max(180, Math.min(2800, 140 + speedMs * gearRatio * 18.5));
+      const filterHz = Math.max(520, Math.min(4600, whineHz * 1.48));
+      const speedGate = Math.max(0, Math.min(1, (speedMs - 2.0) / 10.0));
+      const decelBoost = throttle < 0.15 ? 0.85 : (0.68 + throttle * 0.32);
+      const airScale = physics.isAirborne ? 0.55 : 1.0;
+      const whineGain = speedGate * decelBoost * airScale * cutDuck * (0.042 + Math.min(0.038, speedMs / 1050));
+
+      this.gearboxOsc.frequency.setTargetAtTime(whineHz, now, 0.025);
+      this.gearboxHarmOsc.frequency.setTargetAtTime(whineHz * 1.995, now, 0.025);
+      this.gearboxFilter.frequency.setTargetAtTime(filterHz, now, 0.03);
+      this.gearboxGain.gain.setTargetAtTime(whineGain, now, 0.035);
+    }
+
     // Blow-off flutter ("stu-tu-tu") on sudden boost drop
     if (this._prevBoost > 0.56 && throttle < 0.14 && this._bovCooldown <= 0 && physics.speedMs > 9) {
       this._triggerBovFlutter();
@@ -15655,8 +16581,11 @@ class RallyAudio {
     }
     this._prevBackfire = physics.backfireTimer;
 
-    // Physical impact, jump landing & sequential gearbox shift audio
-    if (physics.impactEvent > 0.08) this._triggerImpact(physics.impactEvent);
+    // Physical impact (180ms cooldown prevents scraping crackle), jump landing & sequential gearbox shift audio
+    if (physics.impactEvent > 0.08 && this._impactCooldown <= 0) {
+      this.playImpact(physics.impactEvent);
+      this._impactCooldown = 0.18;
+    }
     if (physics.landingEvent > 0.12) this._triggerLanding(physics.landingEvent);
     if (physics.shiftEvent !== 0 && physics.shiftEvent !== undefined) this._triggerShiftClunk(physics.shiftEvent);
 
@@ -15698,6 +16627,870 @@ class RallyAudio {
 return { RallyAudio };
 })();
 
+// === js/audio/CoDriverVoice.js ===
+const __m17 = (() => {
+/**
+ * GOLDEN HARVEST RALLY 3D — CoDriverVoice.js
+ * Zero-dependency Web Speech API Russian rally co-driver pacenote announcer.
+ *
+ * Consumes pacenote objects from TrackBuilder.getUpcomingPacenote() / raceScene.getPacenote():
+ *   { grade: 1..6, isHairpin: bool, isCrest: bool, isFinish?: bool, dir: -1|0|1, distM: number }
+ *
+ * Features:
+ *   - Selects a Russian (ru-RU / ru*) voice automatically (handles async voiceschanged)
+ *   - Brisk rally cadence (rate: 1.18, pitch: 0.96)
+ *   - Smart anti-spam & anti-lag: deduplicates by corner signature + distance bucket,
+ *     cancels stale queued speech when a closer or urgent call arrives
+ *   - Gracefully no-ops in headless/unsupported environments or when disabled/paused
+ */
+
+const GRADE_WORDS = {
+  1: 'Один',
+  2: 'Два',
+  3: 'Три',
+  4: 'Четыре',
+  5: 'Пять',
+  6: 'Шесть',
+};
+
+const MIN_SPEECH_INTERVAL_MS = 1150;
+const URGENT_DIST_M = 50;
+
+class CoDriverVoice {
+  constructor(options = {}) {
+    this.enabled = options.enabled !== undefined ? Boolean(options.enabled) : true;
+    this.paused = false;
+    this.rate = options.rate ?? 1.18;
+    this.pitch = options.pitch ?? 0.96;
+    this.volume = options.volume ?? 0.95;
+
+    this._synth = (typeof window !== 'undefined' && 'speechSynthesis' in window)
+      ? window.speechSynthesis
+      : null;
+    this._voice = null;
+    this._voicesBound = false;
+
+    this._lastSig = '';
+    this._lastBucket = -1;
+    this._lastDistM = Infinity;
+    this._lastSpokenAt = 0;
+    this._lastUrgency = 0;
+    this._finishAnnounced = false;
+
+    this._bindVoices();
+  }
+
+  _bindVoices() {
+    if (!this._synth) return;
+    this._pickRussianVoice();
+    if (!this._voicesBound && typeof this._synth.addEventListener === 'function') {
+      this._voicesBound = true;
+      this._synth.addEventListener('voiceschanged', () => this._pickRussianVoice());
+    } else if (!this._voicesBound && 'onvoiceschanged' in this._synth) {
+      this._voicesBound = true;
+      this._synth.onvoiceschanged = () => this._pickRussianVoice();
+    }
+  }
+
+  _pickRussianVoice() {
+    if (!this._synth || typeof this._synth.getVoices !== 'function') return;
+    const voices = this._synth.getVoices() || [];
+    if (!voices.length) return;
+    // Prefer exact ru-RU, then any ru-* locale
+    this._voice =
+      voices.find((v) => v.lang && v.lang.toLowerCase() === 'ru-ru') ||
+      voices.find((v) => v.lang && v.lang.toLowerCase().startsWith('ru')) ||
+      null;
+  }
+
+  _cancelSpeech() {
+    if (!this._synth) return;
+    try {
+      if (typeof this._synth.cancel === 'function') {
+        this._synth.cancel();
+      }
+    } catch (_) {
+      // Ignore browser speech synthesis quirks
+    }
+  }
+
+  setEnabled(bool) {
+    this.enabled = Boolean(bool);
+    if (!this.enabled) {
+      this._cancelSpeech();
+    }
+    return this.enabled;
+  }
+
+  setPaused(bool) {
+    this.paused = Boolean(bool);
+    if (this.paused) {
+      this._cancelSpeech();
+    }
+    return this.paused;
+  }
+
+  reset() {
+    this._lastSig = '';
+    this._lastBucket = -1;
+    this._lastDistM = Infinity;
+    this._lastSpokenAt = 0;
+    this._lastUrgency = 0;
+    this._finishAnnounced = false;
+    this._cancelSpeech();
+  }
+
+  _distanceBucket(distM) {
+    if (distM <= 45) return 0;   // Immediate / urgent entry call
+    if (distM <= 95) return 1;   // Short approach
+    if (distM <= 155) return 2;  // Standard early call
+    return 3;                    // Far warning
+  }
+
+  _cornerSignature(pacenote) {
+    if (pacenote.isFinish) return 'FINISH';
+    if (pacenote.isHairpin) {
+      return `HP:${pacenote.dir < 0 ? 'L' : 'R'}:${pacenote.isCrest ? 'C' : ''}`;
+    }
+    if (pacenote.dir !== 0) {
+      return `G${pacenote.grade}:${pacenote.dir < 0 ? 'L' : 'R'}:${pacenote.isCrest ? 'C' : ''}`;
+    }
+    if (pacenote.isCrest) return 'CREST:S';
+    return '';
+  }
+
+  _urgencyScore(pacenote) {
+    if (pacenote.isFinish) return 4;
+    if (pacenote.isHairpin) return 3;
+    if (pacenote.grade <= 2) return 2.5;
+    if (pacenote.grade <= 4) return 1.5;
+    if (pacenote.isCrest) return 1.2;
+    return 1.0;
+  }
+
+  _formatPhrase(pacenote) {
+    if (pacenote.isFinish) {
+      return 'Финиш!';
+    }
+    const dirWord = pacenote.dir < 0 ? 'лево' : 'право';
+    if (pacenote.isHairpin && pacenote.dir !== 0) {
+      return pacenote.isCrest
+        ? `Шпилька ${dirWord}, трамплин!`
+        : `Шпилька ${dirWord}!`;
+    }
+    if (pacenote.dir !== 0) {
+      const gradeWord = GRADE_WORDS[pacenote.grade] || GRADE_WORDS[6];
+      return pacenote.isCrest
+        ? `${gradeWord} ${dirWord}, трамплин!`
+        : `${gradeWord} ${dirWord}!`;
+    }
+    if (pacenote.isCrest) {
+      return 'Трамплин, прямо!';
+    }
+    return '';
+  }
+
+  _speak(text, interrupt = false) {
+    if (!this._synth || typeof SpeechSynthesisUtterance === 'undefined') return;
+    if (!this._voice) this._pickRussianVoice();
+
+    try {
+      if (interrupt) {
+        this._cancelSpeech();
+      }
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = this._voice ? this._voice.lang : 'ru-RU';
+      if (this._voice) utter.voice = this._voice;
+      utter.rate = this.rate;
+      utter.pitch = this.pitch;
+      utter.volume = this.volume;
+      this._synth.speak(utter);
+    } catch (_) {
+      // Ignore if browser blocks synthesis before user gesture
+    }
+  }
+
+  /**
+   * Call once per animation frame with the latest pacenote and vehicle speed.
+   * @param {object|null} pacenote - { grade, isHairpin, isCrest, isFinish, dir, distM }
+   * @param {number} speedKmh - Current speed in km/h
+   */
+  update(pacenote, speedKmh = 0) {
+    if (!this.enabled || this.paused || !this._synth || !pacenote) return;
+
+    const sig = this._cornerSignature(pacenote);
+    if (!sig) return;
+
+    const isFinish = Boolean(pacenote.isFinish);
+    if (isFinish && this._finishAnnounced) return;
+
+    // Avoid chattering when parked on the start line or crawling slowly
+    if (!isFinish && speedKmh < 12) return;
+
+    const distM = Math.max(0, Number(pacenote.distM) || 0);
+    const bucket = this._distanceBucket(distM);
+    const now = (typeof performance !== 'undefined' && performance.now)
+      ? performance.now()
+      : Date.now();
+    const urgency = this._urgencyScore(pacenote);
+
+    const sameCorner = sig === this._lastSig;
+    const isCloserEntry = sameCorner && bucket < this._lastBucket && bucket === 0 && distM <= URGENT_DIST_M;
+    const isNewCorner = !sameCorner;
+
+    // Deduplicate same corner + same distance bucket (and skip routine repeats unless urgent close entry)
+    if (!isFinish && sameCorner && !isCloserEntry) return;
+
+    // Anti-spam throttle unless a more urgent or closer imminent call overrides
+    const elapsedMs = now - this._lastSpokenAt;
+    const isUrgentOverride = isFinish || (distM <= URGENT_DIST_M && urgency >= 2.0) || (urgency > this._lastUrgency + 0.8 && distM <= 110);
+    if (!isUrgentOverride && elapsedMs < MIN_SPEECH_INTERVAL_MS) return;
+
+    const phrase = this._formatPhrase(pacenote);
+    if (!phrase) return;
+
+    const shouldInterrupt = Boolean(
+      this._synth.speaking || this._synth.pending
+    ) && (isFinish || isCloserEntry || (isNewCorner && (urgency >= this._lastUrgency || distM < this._lastDistM - 20)));
+
+    // Keep queue clean: if still speaking an older call and not urgent, wait instead of lagging behind
+    if ((this._synth.speaking || this._synth.pending) && !shouldInterrupt) return;
+
+    this._lastSig = sig;
+    this._lastBucket = bucket;
+    this._lastDistM = distM;
+    this._lastSpokenAt = now;
+    this._lastUrgency = urgency;
+    if (isFinish) this._finishAnnounced = true;
+
+    this._speak(phrase, shouldInterrupt);
+  }
+}
+
+return { CoDriverVoice };
+})();
+
+// === js/vfx/WindshieldSplatter.js ===
+const __m18 = (() => {
+/**
+ * GOLDEN HARVEST RALLY 3D — WindshieldSplatter.js
+ * Lightweight screen-space 2D canvas overlay for cockpit-mode mud & water splatters
+ * with synchronized dual curved wiper sweeps that physically erase droplets in their arc.
+ *
+ * Designed for zero per-frame canvas resize thrashing and clean pause outside cockpit view.
+ */
+
+const MAX_DROPS = 28;
+const WIPER_DURATION_SEC = 1.15;
+const COVERAGE_WIPER_THRESHOLD = 6.2;
+
+class WindshieldSplatter {
+  /**
+   * @param {HTMLElement|null} [parentEl] DOM container to mount overlay canvas into.
+   */
+  constructor(parentEl = null) {
+    this.parentEl = parentEl || (typeof document !== 'undefined' ? document.body : null);
+    this.canvas = null;
+    this.ctx = null;
+
+    this.drops = [];
+    this.maxDrops = MAX_DROPS;
+
+    this._width = 0;
+    this._height = 0;
+    this._dpr = 1;
+    this._visible = false;
+
+    this._wiperActive = false;
+    this._wiperPhase = 0;
+    this._prevWiperNorm = 0;
+    this._wiperCooldown = 0;
+
+    this._spawnAccum = 0;
+    this._lastSplash = 0;
+    this._puddleExitTimer = -1;
+
+    this._onResize = () => this._syncCanvasSize(true);
+
+    if (typeof document !== 'undefined' && this.parentEl) {
+      const canvas = document.createElement('canvas');
+      canvas.id = 'vfx-windshield-splatter';
+      canvas.setAttribute('aria-hidden', 'true');
+      canvas.style.position = 'fixed';
+      canvas.style.inset = '0';
+      canvas.style.width = '100%';
+      canvas.style.height = '100%';
+      canvas.style.pointerEvents = 'none';
+      canvas.style.zIndex = '6';
+      canvas.style.display = 'none';
+      this.parentEl.appendChild(canvas);
+
+      this.canvas = canvas;
+      this.ctx = canvas.getContext('2d');
+      this._syncCanvasSize(true);
+
+      if (typeof window !== 'undefined') {
+        window.addEventListener('resize', this._onResize, { passive: true });
+      }
+    }
+  }
+
+  /** @returns {boolean} True while the wipers are mid-sweep (sync with RallyCar80s 3D wipers). */
+  getWiperActive() {
+    return this._wiperActive;
+  }
+
+  /** @returns {number} Current sweep phase in [0, 1]. */
+  getWiperPhase() {
+    return this._wiperPhase;
+  }
+
+  /** Manually kick off a wiper sweep if one is not already active. */
+  triggerWiper() {
+    if (this._wiperActive) return false;
+    this._wiperActive = true;
+    this._wiperPhase = 0;
+    this._prevWiperNorm = 0;
+    this._puddleExitTimer = -1;
+    return true;
+  }
+
+  /** Clear all drops and reset wiper state immediately. */
+  clear() {
+    this.drops.length = 0;
+    this._wiperActive = false;
+    this._wiperPhase = 0;
+    this._prevWiperNorm = 0;
+    this._wiperCooldown = 0;
+    this._puddleExitTimer = -1;
+    this._spawnAccum = 0;
+    this._lastSplash = 0;
+    if (this.ctx && this._width > 0 && this._height > 0) {
+      this.ctx.clearRect(0, 0, this._width, this._height);
+    }
+  }
+
+  /**
+   * Update and render screen-space splatters for the current frame.
+   * @param {number} dt Delta time in seconds.
+   * @param {object} [opts]
+   * @param {boolean} [opts.isCockpit=false] Overlay only renders when strictly true.
+   * @param {number} [opts.puddleSplashIntensity=0] Normalized puddle splash intensity [0..1+].
+   * @param {boolean} [opts.offRoad=false] Whether car is off-road (increases mud spray).
+   * @param {number} [opts.mudSprayIntensity=0] Optional explicit mud spray intensity [0..1+].
+   * @param {number} [opts.speedKmh=0] Vehicle speed in km/h for rain/water streak elongation.
+   */
+  update(dt, opts = {}) {
+    const isCockpit = !!opts.isCockpit;
+    if (!this.canvas || !this.ctx) return;
+
+    if (!isCockpit) {
+      if (this._visible) {
+        this._visible = false;
+        this.canvas.style.display = 'none';
+        this.ctx.clearRect(0, 0, this._width, this._height);
+      }
+      return;
+    }
+
+    if (!this._visible) {
+      this._visible = true;
+      this.canvas.style.display = 'block';
+      this._syncCanvasSize(false);
+    }
+
+    const safeDt = Math.max(0, Math.min(0.1, Number(dt) || 0));
+    const splash = Math.max(0, Number(opts.puddleSplashIntensity) || 0);
+    const speedKmh = Math.max(0, Number(opts.speedKmh) || 0);
+    const offRoad = !!opts.offRoad;
+    const explicitMud = Math.max(0, Number(opts.mudSprayIntensity) || 0);
+    const mudSpray = Math.max(
+      explicitMud,
+      offRoad ? Math.min(1, Math.max(0, (speedKmh - 28) / 95)) : 0
+    );
+
+    if (this._wiperCooldown > 0) this._wiperCooldown = Math.max(0, this._wiperCooldown - safeDt);
+
+    // 1. Spawn water & mud splatters when splashing through puddles or kicking up off-road mud
+    const wantsWater = splash > 0.15;
+    const wantsMud = mudSpray > 0.35;
+    if ((wantsWater || wantsMud) && this.drops.length < this.maxDrops) {
+      const rate = (wantsWater ? 14 * Math.min(1.6, splash) : 0) + (wantsMud ? 6.5 * mudSpray : 0);
+      this._spawnAccum += rate * safeDt;
+      while (this._spawnAccum >= 1 && this.drops.length < this.maxDrops) {
+        this._spawnAccum -= 1;
+        const type = wantsWater
+          ? (Math.random() < (offRoad ? 0.28 : 0.14) ? 'mud' : 'water')
+          : 'mud';
+        this._spawnDrop(type, speedKmh, splash);
+      }
+    } else {
+      this._spawnAccum = 0;
+    }
+
+    // 2. Detect puddle exit to auto-trigger a wiper sweep shortly after clearing water
+    if (this._lastSplash > 0.25 && splash < 0.12 && this.drops.length > 0 && !this._wiperActive) {
+      this._puddleExitTimer = 0.26;
+    }
+    this._lastSplash = splash;
+
+    if (this._puddleExitTimer >= 0) {
+      this._puddleExitTimer -= safeDt;
+      if (this._puddleExitTimer <= 0) {
+        this._puddleExitTimer = -1;
+        if (this.drops.length > 0 && !this._wiperActive) {
+          this.triggerWiper();
+        }
+      }
+    }
+
+    // 3. Auto-trigger wipers if accumulated splatter coverage exceeds threshold
+    if (!this._wiperActive && this._wiperCooldown <= 0 && this.drops.length > 0) {
+      let coverage = 0;
+      for (let i = 0; i < this.drops.length; i++) {
+        const d = this.drops[i];
+        coverage += d.alpha * (d.type === 'mud' ? 0.85 : 0.55) * (0.65 + (d.r / 28) * 0.7);
+      }
+      if (coverage >= COVERAGE_WIPER_THRESHOLD || this.drops.length >= this.maxDrops - 2) {
+        this.triggerWiper();
+      }
+    }
+
+    // 4. Advance wipers & physically erase drops swept by the two curved arcs
+    let wiperNorm = 0;
+    if (this._wiperActive) {
+      this._wiperPhase += safeDt / WIPER_DURATION_SEC;
+      if (this._wiperPhase >= 1) {
+        this._wiperPhase = 0;
+        this._prevWiperNorm = 0;
+        this._wiperActive = false;
+        this._wiperCooldown = 0.85;
+      } else {
+        // Smooth out-and-back sweep: 0 -> 1 -> 0
+        wiperNorm = Math.sin(this._wiperPhase * Math.PI);
+        this._eraseDropsInWiperArc(this._prevWiperNorm, wiperNorm);
+        this._prevWiperNorm = wiperNorm;
+      }
+    }
+
+    // 5. Subtle gravity/airflow streak growth & natural water evaporation
+    const speedFactor = Math.min(1.5, speedKmh / 120);
+    for (let i = this.drops.length - 1; i >= 0; i--) {
+      const d = this.drops[i];
+      if (d.type === 'water') {
+        d.streakLen = Math.min(44, d.streakLen + (4 + 14 * speedFactor) * safeDt);
+        d.y -= 0.018 * speedFactor * safeDt;
+        d.alpha -= 0.045 * safeDt;
+      } else {
+        d.alpha -= 0.008 * safeDt;
+      }
+      if (d.alpha <= 0.03 || d.y < -0.05) {
+        this.drops.splice(i, 1);
+      }
+    }
+
+    // 6. Render overlay (only clears/draws when needed)
+    const ctx = this.ctx;
+    ctx.clearRect(0, 0, this._width, this._height);
+
+    if (this.drops.length > 0) {
+      for (let i = 0; i < this.drops.length; i++) {
+        this._drawDrop(ctx, this.drops[i]);
+      }
+    }
+    if (this._wiperActive) {
+      this._drawWipers(ctx, wiperNorm);
+    }
+  }
+
+  _syncCanvasSize(force) {
+    if (!this.canvas || !this.ctx || typeof window === 'undefined') return;
+    const w = Math.max(1, Math.round(this.parentEl?.clientWidth || window.innerWidth || 360));
+    const h = Math.max(1, Math.round(this.parentEl?.clientHeight || window.innerHeight || 640));
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+
+    if (!force && w === this._width && h === this._height && dpr === this._dpr) return;
+    this._width = w;
+    this._height = h;
+    this._dpr = dpr;
+
+    this.canvas.width = Math.round(w * dpr);
+    this.canvas.height = Math.round(h * dpr);
+    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  _spawnDrop(type, speedKmh, splash) {
+    const isMud = type === 'mud';
+    // Bias splashes toward the lower/outer windshield where real spray hits first
+    const x = 0.08 + Math.random() * 0.84;
+    const yBias = Math.pow(Math.random(), 0.72);
+    const y = 0.14 + yBias * 0.74;
+    const scaleBoost = Math.min(1.4, 0.85 + splash * 0.4);
+    const r = (isMud ? (9 + Math.random() * 19) : (6 + Math.random() * 14)) * scaleBoost;
+    const streakLen = isMud
+      ? (Math.random() * 8)
+      : (4 + Math.random() * 14 + Math.min(12, speedKmh * 0.07));
+    const alpha = isMud ? (0.62 + Math.random() * 0.28) : (0.42 + Math.random() * 0.34);
+
+    this.drops.push({
+      x,
+      y,
+      r,
+      type,
+      alpha,
+      streakLen,
+      seed: Math.random() * Math.PI * 2,
+    });
+  }
+
+  _getWiperGeometry() {
+    const w = this._width || 1;
+    const h = this._height || 1;
+    const bladeLen = Math.min(w * 0.48, h * 0.78);
+    // Two pivots positioned along lower cowl
+    return {
+      bladeLen,
+      pivots: [
+        { px: w * 0.26, py: h * 1.04, startDeg: -14, endDeg: -112 },
+        { px: w * 0.74, py: h * 1.04, startDeg: -14, endDeg: -112 },
+      ],
+    };
+  }
+
+  _eraseDropsInWiperArc(prevNorm, curNorm) {
+    const w = this._width || 1;
+    const h = this._height || 1;
+    const { bladeLen, pivots } = this._getWiperGeometry();
+    const minN = Math.min(prevNorm, curNorm) - 0.04;
+    const maxN = Math.max(prevNorm, curNorm) + 0.04;
+
+    for (let i = this.drops.length - 1; i >= 0; i--) {
+      const d = this.drops[i];
+      const dx = d.x * w;
+      const dy = d.y * h;
+      let hit = false;
+
+      for (let p = 0; p < pivots.length; p++) {
+        const pv = pivots[p];
+        const vx = dx - pv.px;
+        const vy = dy - pv.py;
+        const dist = Math.hypot(vx, vy);
+        if (dist > bladeLen + d.r * 0.6 || dist < bladeLen * 0.14) continue;
+
+        const angDeg = Math.atan2(vy, vx) * (180 / Math.PI);
+        const span = pv.endDeg - pv.startDeg;
+        const norm = (angDeg - pv.startDeg) / span;
+        if (norm >= minN && norm <= maxN) {
+          hit = true;
+          break;
+        }
+      }
+
+      if (hit) {
+        this.drops.splice(i, 1);
+      }
+    }
+  }
+
+  _drawDrop(ctx, d) {
+    const cx = d.x * this._width;
+    const cy = d.y * this._height;
+    const r = d.r;
+
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, d.alpha));
+
+    if (d.type === 'mud') {
+      // Irregular earthy mud blotch with subtle darker rim
+      ctx.fillStyle = '#5c3c22';
+      ctx.beginPath();
+      const lobes = 7;
+      for (let i = 0; i <= lobes; i++) {
+        const a = (i / lobes) * Math.PI * 2;
+        const wobble = 0.78 + 0.34 * Math.sin(a * 3 + d.seed) * Math.cos(a * 2 - d.seed);
+        const px = cx + Math.cos(a) * r * wobble;
+        const py = cy + Math.sin(a) * r * wobble * 0.86;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(42, 24, 12, 0.55)';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+
+      // Lighter wet grit speck inside blotch
+      ctx.fillStyle = 'rgba(138, 96, 56, 0.42)';
+      ctx.beginPath();
+      ctx.arc(cx - r * 0.2, cy - r * 0.16, r * 0.32, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // Translucent water droplet with airflow streak
+      if (d.streakLen > 1) {
+        const grad = ctx.createLinearGradient(cx, cy, cx, cy - d.streakLen);
+        grad.addColorStop(0, 'rgba(215, 240, 255, 0.52)');
+        grad.addColorStop(1, 'rgba(215, 240, 255, 0)');
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = Math.max(1.5, r * 0.34);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(cx, cy - d.streakLen);
+        ctx.stroke();
+      }
+
+      const dropGrad = ctx.createRadialGradient(
+        cx - r * 0.28, cy - r * 0.28, r * 0.1,
+        cx, cy, r
+      );
+      dropGrad.addColorStop(0, 'rgba(255, 255, 255, 0.72)');
+      dropGrad.addColorStop(0.55, 'rgba(186, 224, 245, 0.28)');
+      dropGrad.addColorStop(1, 'rgba(90, 128, 150, 0.38)');
+      ctx.fillStyle = dropGrad;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, r * 0.88, r, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  _drawWipers(ctx, wiperNorm) {
+    const { bladeLen, pivots } = this._getWiperGeometry();
+    ctx.save();
+
+    for (let p = 0; p < pivots.length; p++) {
+      const pv = pivots[p];
+      const angRad = (pv.startDeg + (pv.endDeg - pv.startDeg) * wiperNorm) * (Math.PI / 180);
+      const tx = pv.px + Math.cos(angRad) * bladeLen;
+      const ty = pv.py + Math.sin(angRad) * bladeLen;
+
+      // Subtle motion-sweep arc trail
+      ctx.strokeStyle = 'rgba(235, 248, 255, 0.16)';
+      ctx.lineWidth = 10;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(pv.px, pv.py, bladeLen * 0.62, angRad - 0.08, angRad + 0.08);
+      ctx.stroke();
+
+      // Rubber wiper blade arm
+      ctx.strokeStyle = 'rgba(22, 22, 24, 0.82)';
+      ctx.lineWidth = 6.5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(pv.px + Math.cos(angRad) * (bladeLen * 0.16), pv.py + Math.sin(angRad) * (bladeLen * 0.16));
+      ctx.lineTo(tx, ty);
+      ctx.stroke();
+
+      // Thin metallic spine highlight
+      ctx.strokeStyle = 'rgba(180, 190, 200, 0.45)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(pv.px + Math.cos(angRad) * (bladeLen * 0.24), pv.py + Math.sin(angRad) * (bladeLen * 0.24));
+      ctx.lineTo(pv.px + Math.cos(angRad) * (bladeLen * 0.94), pv.py + Math.sin(angRad) * (bladeLen * 0.94));
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  dispose() {
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('resize', this._onResize);
+    }
+    if (this.canvas && this.canvas.parentNode) {
+      this.canvas.parentNode.removeChild(this.canvas);
+    }
+    this.canvas = null;
+    this.ctx = null;
+    this.drops.length = 0;
+  }
+}
+
+return { WindshieldSplatter };
+})();
+
+// === js/game/SeedRecords.js ===
+const __m19 = (() => {
+/**
+ * GOLDEN HARVEST RALLY 3D — SeedRecords.js
+ * Persists best stage/lap times and sector split times per (seed, mode)
+ * in localStorage (`golden_rally_records_v1`) with a 60-seed LRU cap.
+ */
+
+const STORAGE_KEY = 'golden_rally_records_v1';
+const MAX_ENTRIES = 60;
+
+class SeedRecords {
+  /**
+   * @param {object} [opts]
+   * @param {string} [opts.storageKey='golden_rally_records_v1']
+   * @param {number} [opts.maxEntries=60]
+   */
+  constructor(opts = {}) {
+    this.storageKey = opts.storageKey || STORAGE_KEY;
+    this.maxEntries = Math.max(1, Number(opts.maxEntries) || MAX_ENTRIES);
+    /** @type {Record<string, { seed: string, mode: string, bestTime: number, sectorTimes: number[], attempts: number, updatedAt: number, lastAccessed: number }>} */
+    this._store = {};
+    this._load();
+  }
+
+  _makeKey(seed, mode) {
+    const normSeed = String(seed || 'HARVEST-84').trim().toUpperCase();
+    const normMode = mode === 'stage' ? 'stage' : 'circuit';
+    return { key: `${normSeed}::${normMode}`, normSeed, normMode };
+  }
+
+  _load() {
+    try {
+      if (typeof localStorage === 'undefined') return;
+      const raw = localStorage.getItem(this.storageKey);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        this._store = parsed;
+      }
+    } catch (_) {
+      this._store = {};
+    }
+  }
+
+  _save() {
+    try {
+      if (typeof localStorage === 'undefined') return;
+      localStorage.setItem(this.storageKey, JSON.stringify(this._store));
+    } catch (_) {
+      // Ignore quota / privacy-mode storage errors
+    }
+  }
+
+  _evictLRU() {
+    const keys = Object.keys(this._store);
+    if (keys.length <= this.maxEntries) return;
+    keys.sort((a, b) => (this._store[a]?.lastAccessed || 0) - (this._store[b]?.lastAccessed || 0));
+    const removeCount = keys.length - this.maxEntries;
+    for (let i = 0; i < removeCount; i++) {
+      delete this._store[keys[i]];
+    }
+  }
+
+  /**
+   * Returns a copy of the saved record for `(seed, mode)`, or `null` if none exists.
+   * @param {string} seed
+   * @param {'circuit'|'stage'} mode
+   */
+  getRecord(seed, mode) {
+    const { key } = this._makeKey(seed, mode);
+    const rec = this._store[key];
+    if (!rec || !Number.isFinite(rec.bestTime)) return null;
+    rec.lastAccessed = Date.now();
+    return {
+      seed: rec.seed,
+      mode: rec.mode,
+      bestTime: rec.bestTime,
+      sectorTimes: Array.isArray(rec.sectorTimes) ? rec.sectorTimes.slice() : [],
+      attempts: rec.attempts || 1,
+      updatedAt: rec.updatedAt || rec.lastAccessed,
+    };
+  }
+
+  /**
+   * Compare a live sector split time against the saved best for `(seed, mode)`.
+   * @param {string} seed
+   * @param {'circuit'|'stage'} mode
+   * @param {number} sectorIdx Zero-based sector index.
+   * @param {number} elapsedSec Elapsed time in seconds at this sector.
+   * @returns {{ deltaSec: number|null, hasBest: boolean }}
+   */
+  recordSector(seed, mode, sectorIdx, elapsedSec) {
+    const { key } = this._makeKey(seed, mode);
+    const rec = this._store[key];
+    const t = Number(elapsedSec);
+    if (!rec || !Array.isArray(rec.sectorTimes) || !Number.isFinite(t)) {
+      return { deltaSec: null, hasBest: false };
+    }
+    const idx = Math.max(0, Math.floor(Number(sectorIdx) || 0));
+    const prev = rec.sectorTimes[idx];
+    if (!Number.isFinite(prev) || prev <= 0) {
+      return { deltaSec: null, hasBest: false };
+    }
+    rec.lastAccessed = Date.now();
+    return {
+      deltaSec: t - prev,
+      hasBest: true,
+    };
+  }
+
+  /**
+   * Submit a completed stage/lap time and update the stored personal best if faster.
+   * @param {string} seed
+   * @param {'circuit'|'stage'} mode
+   * @param {number} totalSec Total stage/lap time in seconds.
+   * @param {number[]} [sectorTimes=[]] Optional array of cumulative sector split times.
+   * @returns {{ isNewRecord: boolean, prevBest: number|null, bestTime: number, deltaSec: number|null }}
+   */
+  submitFinish(seed, mode, totalSec, sectorTimes = []) {
+    const t = Number(totalSec);
+    if (!Number.isFinite(t) || t <= 0) {
+      return { isNewRecord: false, prevBest: null, bestTime: 0, deltaSec: null };
+    }
+
+    const { key, normSeed, normMode } = this._makeKey(seed, mode);
+    const now = Date.now();
+    const existing = this._store[key];
+    const prevBest = existing && Number.isFinite(existing.bestTime) ? existing.bestTime : null;
+    const isNewRecord = prevBest === null || t < prevBest;
+    const deltaSec = prevBest === null ? null : (t - prevBest);
+
+    const cleanSectors = Array.isArray(sectorTimes)
+      ? sectorTimes.map((v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : 0))
+      : [];
+
+    if (isNewRecord) {
+      this._store[key] = {
+        seed: normSeed,
+        mode: normMode,
+        bestTime: t,
+        sectorTimes: cleanSectors,
+        attempts: (existing?.attempts || 0) + 1,
+        updatedAt: now,
+        lastAccessed: now,
+      };
+    } else {
+      existing.attempts = (existing.attempts || 0) + 1;
+      existing.lastAccessed = now;
+    }
+
+    this._evictLRU();
+    this._save();
+
+    return {
+      isNewRecord,
+      prevBest,
+      bestTime: isNewRecord ? t : prevBest,
+      deltaSec,
+    };
+  }
+
+  /**
+   * Format a delta in seconds as a signed string (e.g. `"-0.42s"`, `"+1.15s"`).
+   * @param {number|null|undefined} deltaSec
+   * @returns {string}
+   */
+  formatDelta(deltaSec) {
+    if (deltaSec === null || deltaSec === undefined || !Number.isFinite(Number(deltaSec))) {
+      return '';
+    }
+    const v = Number(deltaSec);
+    const sign = v >= 0 ? '+' : '';
+    return `${sign}${v.toFixed(2)}s`;
+  }
+}
+
+return { SeedRecords };
+})();
+
 // === js/entries/testdrive-entry.js ===
 const __m0 = (() => {
 /**
@@ -15711,10 +17504,13 @@ const __m0 = (() => {
 /* external addon three/addons/postprocessing/UnrealBloomPass.js */
 /* external addon three/addons/postprocessing/OutputPass.js */
 const {  RallyRaceScene  } = __m1;
-const {  RallyInputController  } = __m14;
-const {  VEHICLE_CATALOG  } = __m2;
-const {  RallyAudio  } = __m15;
-const {  generateTrackLayout, normalizeSeed, randomSeedCode  } = __m7;
+const {  RallyInputController  } = __m15;
+const {  VEHICLE_CATALOG  } = __m3;
+const {  RallyAudio  } = __m16;
+const {  CoDriverVoice  } = __m17;
+const {  WindshieldSplatter  } = __m18;
+const {  SeedRecords  } = __m19;
+const {  generateTrackLayout, normalizeSeed, randomSeedCode  } = __m8;
 function formatTime(sec) {
   const m = Math.floor(sec / 60);
   const s = Math.floor(sec % 60);
@@ -15854,6 +17650,14 @@ function bootTestDrive() {
   }
   const input = new RallyInputController();
   const audio = new RallyAudio();
+  const coDriver = new CoDriverVoice();
+  const splatter = new WindshieldSplatter(document.body);
+  const seedRecords = new SeedRecords();
+  let runSectorTimes = [];
+  let lastRecordedSector = -1;
+  let sectorDeltaText = '';
+  let sectorDeltaAhead = true;
+  let sectorDeltaTimer = 0;
 
   const unlockAudio = () => audio.unlock();
   window.addEventListener('pointerdown', unlockAudio, { passive: true });
@@ -15899,7 +17703,7 @@ function bootTestDrive() {
   let sunsetMode = false;
   document.querySelectorAll('.quick-btn').forEach((b) => b.addEventListener('click', () => b.blur()));
 
-  elStageBtn.addEventListener('click', () => {
+  if (elStageBtn) elStageBtn.addEventListener('click', () => {
     sunsetMode = !sunsetMode;
     raceScene.setSunsetMode(sunsetMode);
     if (raceScene.dayEnvTex && raceScene.sunsetEnvTex) {
@@ -15919,7 +17723,7 @@ function bootTestDrive() {
     { key: 'red', label: '#4' },
     { key: 'blue', label: '#7' },
   ];
-  elCarBtn.addEventListener('click', () => {
+  if (elCarBtn) elCarBtn.addEventListener('click', () => {
     liveryIdx = (liveryIdx + 1) % liveries.length;
     raceScene.loadCar(VEHICLE_CATALOG[0].id, liveries[liveryIdx].key);
     elCarBtn.textContent = liveries[liveryIdx].label;
@@ -15943,7 +17747,7 @@ function bootTestDrive() {
   const elAutoGasBtn = document.getElementById('btn-autogas');
   const elPadGas = document.getElementById('pad-gas');
   if (elAutoGasBtn) {
-    elAutoGasBtn.addEventListener('click', () => {
+    if (elAutoGasBtn) elAutoGasBtn.addEventListener('click', () => {
       input.autoGas = !input.autoGas;
       elAutoGasBtn.classList.toggle('active', input.autoGas);
       if (elPadGas) elPadGas.classList.toggle('auto-on', input.autoGas);
@@ -15952,7 +17756,7 @@ function bootTestDrive() {
 
   const elAudioBtn = document.getElementById('btn-audio');
   if (elAudioBtn) {
-    elAudioBtn.addEventListener('click', () => {
+    if (elAudioBtn) elAudioBtn.addEventListener('click', () => {
       audio.unlock();
       audio.setMuted(!audio.muted);
       elAudioBtn.textContent = audio.muted ? '🔇' : '🔊';
@@ -15977,7 +17781,7 @@ function bootTestDrive() {
   // =========================================================================
   // START MENU, GRAPHICS/AUDIO SETTINGS (localStorage) & WARM BOOT FADE-IN
   // =========================================================================
-  const SETTINGS_KEY = 'golden_rally_settings_v52';
+  const SETTINGS_KEY = 'golden_rally_settings_v60';
   const isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
   const PRESETS = {
     low:    { renderScale: 0.6,  shadows: 'off',    drawDist: 'near',   vfxDensity: 0.4,  bloom: false, carDirt: false },
@@ -15992,6 +17796,9 @@ function bootTestDrive() {
     volume: 85,
     autoGas: false,
     showFps: false,
+    coDriverVoice: true,
+    vehicleDamage: true,
+    analogSteer: true,
   };
 
   let settings = { ...DEFAULT_SETTINGS };
@@ -16019,6 +17826,13 @@ function bootTestDrive() {
   const elTogDirt = document.getElementById('tog-dirt');
   const elTogAutoGas = document.getElementById('tog-autogas');
   const elTogFps = document.getElementById('tog-fps');
+  const elTogCoDriver = document.getElementById('tog-codriver');
+  const elTogDamage = document.getElementById('tog-damage');
+  const elTogAnalog = document.getElementById('tog-analog');
+  const elHudSeedPb = document.getElementById('hud-seed-pb');
+  const elHudIntegrityWrap = document.getElementById('hud-integrity-wrap');
+  const elHudIntegrityBar = document.getElementById('hud-integrity-bar');
+  const elFinPbBadge = document.getElementById('fin-pb-badge');
   const elRngExposure = document.getElementById('rng-exposure');
   const elRngVolume = document.getElementById('rng-volume');
 
@@ -16056,6 +17870,9 @@ function bootTestDrive() {
     syncTog(elTogDirt, settings.carDirt);
     syncTog(elTogAutoGas, settings.autoGas);
     syncTog(elTogFps, settings.showFps);
+    syncTog(elTogCoDriver, settings.coDriverVoice);
+    syncTog(elTogDamage, settings.vehicleDamage);
+    syncTog(elTogAnalog, settings.analogSteer);
     if (elRngExposure) elRngExposure.value = String(settings.exposure);
     if (elRngVolume) elRngVolume.value = String(settings.volume);
     if (elAutoGasBtn) elAutoGasBtn.classList.toggle('active', !!settings.autoGas);
@@ -16091,6 +17908,10 @@ function bootTestDrive() {
     renderer.toneMappingExposure = Math.max(0.65, Math.min(1.5, (Number(settings.exposure) || 102) / 100));
 
     audio.setVolume((Number(settings.volume) || 0) / 100);
+    coDriver.setEnabled(!!settings.coDriverVoice && (Number(settings.volume) || 0) > 0);
+    if (raceScene.setDamageEnabled) raceScene.setDamageEnabled(!!settings.vehicleDamage);
+    if (elHudIntegrityWrap) elHudIntegrityWrap.style.display = settings.vehicleDamage ? 'block' : 'none';
+    input.analogSteer = settings.analogSteer !== false;
     input.autoGas = !!settings.autoGas;
     if (elFpsBadge) elFpsBadge.classList.toggle('show', !!settings.showFps);
 
@@ -16121,24 +17942,27 @@ function bootTestDrive() {
   if (elTogDirt) elTogDirt.addEventListener('click', () => { settings.carDirt = !settings.carDirt; settings.preset = 'custom'; applySettings(true); });
   if (elTogAutoGas) elTogAutoGas.addEventListener('click', () => { settings.autoGas = !settings.autoGas; applySettings(true); });
   if (elTogFps) elTogFps.addEventListener('click', () => { settings.showFps = !settings.showFps; applySettings(true); });
+  if (elTogCoDriver) elTogCoDriver.addEventListener('click', () => { settings.coDriverVoice = !settings.coDriverVoice; applySettings(true); });
+  if (elTogDamage) elTogDamage.addEventListener('click', () => { settings.vehicleDamage = !settings.vehicleDamage; applySettings(true); });
+  if (elTogAnalog) elTogAnalog.addEventListener('click', () => { settings.analogSteer = !settings.analogSteer; applySettings(true); });
   if (elRngExposure) elRngExposure.addEventListener('input', () => { settings.exposure = parseInt(elRngExposure.value, 10) || 102; applySettings(true); });
   if (elRngVolume) elRngVolume.addEventListener('input', () => { audio.unlock(); settings.volume = parseInt(elRngVolume.value, 10) || 0; applySettings(true); });
 
   const openSettings = () => {
     settingsOpen = true;
-    audio.setPaused(true);
+    audio.setPaused(true); coDriver.setPaused(true);
     syncSettingsUI();
     if (elSettingsModal) elSettingsModal.classList.add('open');
   };
   const closeSettings = () => {
     settingsOpen = false;
     if (elSettingsModal) elSettingsModal.classList.remove('open');
-    if (gameState === 'playing' && !isGeneratingTrack) audio.setPaused(false);
+    if (gameState === 'playing' && !isGeneratingTrack) audio.setPaused(false); coDriver.setPaused(false);
   };
   const enterStartMenu = () => {
     closeSettings();
     gameState = 'menu';
-    audio.setPaused(true);
+    audio.setPaused(true); coDriver.setPaused(true);
     document.body.classList.add('in-menu');
     if (elStartMenu) elStartMenu.classList.remove('hidden');
   };
@@ -16343,7 +18167,7 @@ function bootTestDrive() {
   const rebuildTrackWithLoader = async (seed, mode, enterPlayingAfter = false) => {
     const mySeq = ++genSeq;
     isGeneratingTrack = true;
-    audio.setPaused(true);
+    audio.setPaused(true); coDriver.setPaused(true);
     stageFinishShown = false;
     if (elStageFinishModal) elStageFinishModal.classList.remove('open');
 
@@ -16377,7 +18201,7 @@ function bootTestDrive() {
     isGeneratingTrack = false;
     if (enterPlayingAfter) {
       gameState = 'playing';
-      audio.setPaused(false);
+      audio.setPaused(false); coDriver.setPaused(false);
       document.body.classList.remove('in-menu');
       if (elStartMenu) elStartMenu.classList.add('hidden');
     }
@@ -16404,8 +18228,18 @@ function bootTestDrive() {
       return;
     }
     raceScene.resetRace();
+    coDriver.reset();
+    coDriver.setPaused(false);
+    splatter.clear();
+    runSectorTimes = [];
+    lastRecordedSector = -1;
+    sectorDeltaTimer = 0;
+    if (elHudSeedPb) {
+      const rec = seedRecords.getRecord(loadedSeed, loadedMode);
+      elHudSeedPb.textContent = rec ? `PB: ${formatTime(rec.bestTime)}` : 'PB: --:--.--';
+    }
     gameState = 'playing';
-    audio.setPaused(false);
+    audio.setPaused(false); coDriver.setPaused(false);
     document.body.classList.remove('in-menu');
     if (elStartMenu) elStartMenu.classList.add('hidden');
   };
@@ -16472,10 +18306,10 @@ function bootTestDrive() {
   // Mute audio & release keys when browser tab / mobile app goes to background
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
-      audio.setPaused(true);
+      audio.setPaused(true); coDriver.setPaused(true);
       if (input && input.keys) input.keys.clear();
     } else if (gameState === 'playing' && !settingsOpen && !isGeneratingTrack) {
-      audio.setPaused(false);
+      audio.setPaused(false); coDriver.setPaused(false);
     }
   });
 
@@ -16546,6 +18380,13 @@ function bootTestDrive() {
     try {
       raceScene.update(dt, ctrl, camera);
       audio.update(dt, raceScene.physics, raceScene.stageId, ctrl.throttle);
+      const isCockpitNow = raceScene.isCockpitCamera ? raceScene.isCockpitCamera() : false;
+      splatter.update(dt, {
+        isCockpit: isCockpitNow,
+        puddleSplashIntensity: raceScene.physics.puddleSplashIntensity || 0,
+        offRoad: !!raceScene.physics.offRoad,
+        speedKmh: raceScene.physics.speedKmh || 0,
+      });
     } catch (err) {
       console.error('[RallyLoop]', err);
     }
@@ -16610,7 +18451,39 @@ function bootTestDrive() {
           elSector.textContent = `КРУГ ${p.lap} · СЕКТ ${sectorNum}/5`;
         }
       }
+      if (elHudIntegrityBar && raceScene.getIntegrityPercent) {
+        const pct = raceScene.getIntegrityPercent();
+        elHudIntegrityBar.style.width = `${pct}%`;
+        elHudIntegrityBar.style.backgroundColor = pct > 65 ? '#4ade80' : (pct > 32 ? '#facc15' : '#ef4444');
+      }
+      if (sectorDeltaTimer > 0) sectorDeltaTimer = Math.max(0, sectorDeltaTimer - 0.04);
+      const curSecIdx = Math.min(4, Math.floor((progress || 0) * 5));
+      if (raceScene.raceStarted && !raceScene.stageFinished && curSecIdx > lastRecordedSector && curSecIdx > 0) {
+        const splitIdx = curSecIdx - 1;
+        lastRecordedSector = curSecIdx;
+        const runElapsed = raceScene.raceTime - raceScene.currentLapStart;
+        runSectorTimes[splitIdx] = runElapsed;
+        const secRes = seedRecords.recordSector(loadedSeed, loadedMode, splitIdx, runElapsed);
+        if (secRes && secRes.hasBest) {
+          sectorDeltaText = `СЕКТ ${splitIdx + 1}: ${seedRecords.formatDelta(secRes.deltaSec)}`;
+          sectorDeltaAhead = secRes.deltaSec <= 0;
+          sectorDeltaTimer = 2.4;
+        }
+      }
       if (raceScene.stageFinished && !stageFinishShown && elStageFinishModal) {
+        const finRec = seedRecords.submitFinish(loadedSeed, loadedMode, raceScene.stageFinishTime || raceScene.raceTime, runSectorTimes);
+        if (elFinPbBadge) {
+          if (finRec.isNewRecord) {
+            elFinPbBadge.textContent = finRec.prevBest ? `🏆 НОВЫЙ РЕКОРД! (${seedRecords.formatDelta(finRec.deltaSec)})` : '🏆 ПЕРВЫЙ РЕКОРД СИДА!';
+            elFinPbBadge.style.color = '#4ade80';
+          } else {
+            elFinPbBadge.textContent = `Лучшее: ${formatTime(finRec.bestTime)} (${seedRecords.formatDelta(finRec.deltaSec)})`;
+            elFinPbBadge.style.color = '#fde047';
+          }
+        }
+        if (elHudSeedPb && finRec.bestTime) {
+          elHudSeedPb.textContent = `PB: ${formatTime(finRec.bestTime)}`;
+        }
         stageFinishShown = true;
         if (elFinTime) elFinTime.textContent = formatTime(raceScene.stageFinishTime || raceScene.raceTime);
         const km = ((raceScene.track?.competitiveLength || 3000) / 1000).toFixed(1);
@@ -16640,6 +18513,9 @@ function bootTestDrive() {
           const sign = delta >= 0 ? '+' : '';
           elSubDelta.textContent = `${sign}${delta.toFixed(2)}s`;
           elSubDelta.className = delta <= 0 ? 'comic-txt ahead' : 'comic-txt';
+        } else if (sectorDeltaTimer > 0 && sectorDeltaText) {
+          elSubDelta.textContent = sectorDeltaText;
+          elSubDelta.className = sectorDeltaAhead ? 'comic-txt ahead' : 'comic-txt';
         } else {
           elSubDelta.textContent = '';
           elSubDelta.className = 'comic-txt';
@@ -16648,6 +18524,7 @@ function bootTestDrive() {
 
       // WRC Pacenote Pill (speed-scaled early lookahead up to 175m for hairpins & grade 1-2!)
       const pn = raceScene.getPacenote();
+      if (!stageFinishShown) coDriver.update(pn, p.speedKmh || 0);
       if (pn && (pn.dir !== 0 || pn.isCrest || pn.isFinish)) {
         elPaceHud.style.opacity = '1';
         const col = pn.isHairpin ? '#ef4444' : (pn.grade <= 2 ? '#f97316' : (pn.grade <= 4 ? '#facc15' : '#4ade80'));
