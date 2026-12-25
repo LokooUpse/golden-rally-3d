@@ -43,10 +43,10 @@ export class AdaptiveQualityController {
         (window.matchMedia?.('(pointer: coarse)')?.matches ||
           ('ontouchstart' in window && window.innerWidth <= 1024)));
 
-    const baseMaxDpr = options.maxDpr ?? (this.isMobile ? 1.25 : 1.75);
+    const baseMaxDpr = options.maxDpr ?? (this.isMobile ? 1.55 : 1.85);
     this.baseMaxDpr = baseMaxDpr;
     this.maxDpr = baseMaxDpr;
-    this.minDpr = options.minDpr ?? (this.isMobile ? 0.72 : 0.85);
+    this.minDpr = options.minDpr ?? (this.isMobile ? 1.0 : 0.95);
     this.targetLowFps = options.targetLowFps ?? 44;
     this.targetHighFps = options.targetHighFps ?? 56;
     this.enabled = options.enabled !== false;

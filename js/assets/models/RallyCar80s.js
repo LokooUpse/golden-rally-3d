@@ -1237,16 +1237,7 @@ export function createRallyCar80s(THREE, options = {}) {
   intercomBox.position.set(0, 1.415, 0.24);
   bodyGroup.add(intercomBox);
 
-  const intMirror = new THREE.Mesh(createRoundedBoxGeo(0.22, 0.062, 0.028, 0.012, 0.006), rubberMat);
-  intMirror.position.set(0, 1.375, 0.44);
-  const intMirrorFace = new THREE.Mesh(new THREE.PlaneGeometry(0.195, 0.048), chromeMat);
-  intMirrorFace.position.set(0, 0, -0.0155);
-  intMirrorFace.rotation.y = Math.PI;
-  intMirror.add(intMirrorFace);
-  const intMirrorStalk = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.010, 0.052, 8), darkTrimMat);
-  intMirrorStalk.position.set(0, 0.044, 0);
-  intMirror.add(intMirrorStalk);
-  bodyGroup.add(intMirror);
+  // Live rearview mirror is mounted by CockpitMirror.js (no duplicate static chrome mirror)
   for (let sv = -1; sv <= 1; sv += 2) {
     const visor = new THREE.Mesh(createRoundedBoxGeo(0.42, 0.09, 0.016, 0.015, 0.004), alcantaraDashMat);
     visor.position.set(sv * 0.34, 1.41, 0.46);
@@ -1813,21 +1804,7 @@ export function createRallyCar80s(THREE, options = {}) {
   dashScreenMesh.rotation.x = 0.16;
   shiftPodGroup.add(dashScreenMesh);
 
-  // Interior Rearview Mirror mounted on upper windshield header
-  const mirrorStem = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.09, 6), darkTrimMat);
-  mirrorStem.position.set(0.0, 1.355, 0.39);
-  shiftPodGroup.add(mirrorStem);
-  const mirrorHousing = new THREE.Mesh(createRoundedBoxGeo(0.19, 0.052, 0.022, 0.006, 0.003), darkTrimMat);
-  mirrorHousing.position.set(0.0, 1.308, 0.38);
-  mirrorHousing.rotation.y = -0.14;
-  shiftPodGroup.add(mirrorHousing);
-  const mirrorGlass = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.175, 0.040),
-    new THREE.MeshBasicMaterial({ color: 0x6ea8c9, toneMapped: false })
-  );
-  mirrorGlass.position.set(0.0, 1.308, 0.368);
-  mirrorGlass.rotation.y = Math.PI - 0.14;
-  shiftPodGroup.add(mirrorGlass);
+  // Live rearview mirror is provided by CockpitMirror.js (no duplicate static mirror)
 
   // Co-driver Halda Twinmaster rally computer with glowing LED screen + flexible map light!
   const tripMeter = new THREE.Mesh(createRoundedBoxGeo(0.28, 0.12, 0.14, 0.016, 0.008), carbonMat);
@@ -2965,7 +2942,7 @@ export function createRallyCar80s(THREE, options = {}) {
     if (glassCoverMat && typeof glassCoverMat.dispose === 'function') {
       glassCoverMat.dispose();
     }
-    if (dashTex && typeof dashTex.dispose === 'function') {
+    if (typeof dashTex !== 'undefined' && dashTex && typeof dashTex.dispose === 'function') {
       dashTex.dispose();
     }
     if (disposeSharedTextures) {

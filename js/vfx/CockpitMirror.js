@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 
-const MIRROR_POS = { x: 0, y: 1.29, z: -0.36 };
+const MIRROR_POS = { x: 0, y: 1.39, z: -0.34 };
 const TARGET_W = 256;
 const TARGET_H = 96;
-const MIRROR_FRAME_SIZE = [0.28, 0.085, 0.018];
-const MIRROR_GLASS_SIZE = [0.26, 0.072];
+const MIRROR_FRAME_SIZE = [0.24, 0.068, 0.016];
+const MIRROR_GLASS_SIZE = [0.222, 0.056];
 const LED_SIZE = [0.022, 0.01, 0.008];
 const LED_COUNT = 6;
 const LED_OFF_COLOR = 0x1a1e24;
@@ -22,9 +22,10 @@ const REDLINE_BLINK_HZ = 14;
 const LOOK_BACK_DIST = 30;
 
 export class CockpitMirror {
-  constructor(scene, carMesh) {
+  constructor(scene, carMesh, mirrorPos = null) {
     this._scene = scene || null;
     this._carMesh = carMesh || null;
+    this._mirrorPos = mirrorPos ? { x: mirrorPos.x ?? MIRROR_POS.x, y: mirrorPos.y ?? MIRROR_POS.y, z: mirrorPos.z ?? MIRROR_POS.z } : { ...MIRROR_POS };
     this._frameCounter = 0;
     this._blinkTime = 0;
     this._shakeTime = 0;
@@ -48,7 +49,7 @@ export class CockpitMirror {
 
     this.mirrorGroup = new THREE.Group();
     this.mirrorGroup.name = 'CockpitMirrorGroup';
-    this.mirrorGroup.position.set(MIRROR_POS.x, MIRROR_POS.y, MIRROR_POS.z);
+    this.mirrorGroup.position.set(this._mirrorPos.x, this._mirrorPos.y, this._mirrorPos.z);
 
     const frameGeo = new THREE.BoxGeometry(...MIRROR_FRAME_SIZE);
     const frameMat = new THREE.MeshStandardMaterial({
@@ -86,11 +87,11 @@ export class CockpitMirror {
     this._materials.push(planeMat);
 
     const ledGeo = new THREE.BoxGeometry(...LED_SIZE);
-    const ledSpacing = 0.036;
-    const ledBarY = -MIRROR_FRAME_SIZE[1] * 0.5 - 0.011;
+    const ledSpacing = 0.031;
+    const ledBarY = -MIRROR_FRAME_SIZE[1] * 0.5 - 0.009;
     this._geometries.push(ledGeo);
 
-    const barGeo = new THREE.BoxGeometry(0.24, 0.018, 0.012);
+    const barGeo = new THREE.BoxGeometry(0.20, 0.015, 0.011);
     const barMesh = new THREE.Mesh(barGeo, frameMat);
     barMesh.position.set(0, ledBarY, 0.002);
     this.mirrorGroup.add(barMesh);
@@ -164,9 +165,9 @@ export class CockpitMirror {
     const microRotX = Math.sin(this._shakeTime * 1.73) * speedFactor * 0.005;
 
     this.mirrorGroup.position.set(
-      MIRROR_POS.x,
-      MIRROR_POS.y + microY + this._shakePitch * 0.08,
-      MIRROR_POS.z,
+      this._mirrorPos.x,
+      this._mirrorPos.y + microY + this._shakePitch * 0.08,
+      this._mirrorPos.z,
     );
     this.mirrorGroup.rotation.set(this._shakePitch + microRotX, 0, microRotZ);
   }
@@ -182,6 +183,7 @@ export class CockpitMirror {
       bump = 0,
       forwardSign = 1,
       skipMirrorRender = false,
+      renderStride = 2,
     } = options;
 
     const active = !!isCockpit;
@@ -192,8 +194,9 @@ export class CockpitMirror {
     this._updateVibration(dt, speedKmh, bump);
     if (skipMirrorRender) return;
 
+    const stride = Math.max(1, Math.floor(renderStride || 2));
     this._frameCounter += 1;
-    if (this._frameCounter % 2 !== 0) return;
+    if (this._frameCounter > 1 && (this._frameCounter % stride !== 0)) return;
 
     if (
       !renderer ||
@@ -208,7 +211,7 @@ export class CockpitMirror {
     const dir = forwardSign >= 0 ? 1 : -1;
     carMesh.updateMatrixWorld(true);
 
-    this._tmpCamLocal.set(0, 1.38, 0.35 * dir);
+    this._tmpCamLocal.set(0, Math.max(1.12, this._mirrorPos.y - 0.01), 0.35 * dir);
     this._tmpTargetLocal.set(0, 1.15, LOOK_BACK_DIST * dir);
     carMesh.localToWorld(this._tmpCamLocal);
     carMesh.localToWorld(this._tmpTargetLocal);

@@ -38,7 +38,7 @@
   </script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>GOLDEN HARVEST RALLY 3D — Group B Rally (v8.10)</title>
+  <title>GOLDEN HARVEST RALLY 3D — Group B Rally (v8.16)</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
     html, body {
@@ -280,7 +280,7 @@
     #hud-subdelta.ahead { color: var(--rally-green); }
 
     .hud-pace-lane {
-      margin-top: 8px;
+      margin-top: 4px;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -293,8 +293,8 @@
       margin-top: 0;
       display: flex;
       align-items: center;
-      gap: 8px;
-      padding: 5px 12px 5px 6px;
+      gap: 6px;
+      padding: 3px 10px 3px 5px;
       border-radius: 6px;
       background: rgba(24, 18, 16, 0.92);
       border: 2.5px solid var(--ink);
@@ -1926,7 +1926,7 @@
           </div>
           <svg width="36" height="26" viewBox="0 0 64 46" aria-hidden="true"><path d="M8,6 Q26,2 42,8 Q52,12 60,8 L54,36 Q44,40 34,36 Q20,30 4,34 Z" fill="#fff" stroke="#121a27" stroke-width="4"/><g fill="#121a27"><polygon points="10,8 22,7 20,16 8,17"/><polygon points="34,8 46,10 44,19 32,17"/><polygon points="20,16 32,17 30,26 18,25"/><polygon points="44,19 56,17 54,26 42,28"/></g></svg>
         </div>
-        <span class="gh-menu-logo-ribbon">GROUP B · WEBGL · v8.10</span>
+        <span class="gh-menu-logo-ribbon">GROUP B · WEBGL · v8.16</span>
       </div>
 
       <nav class="gh-menu-nav">
@@ -2031,6 +2031,7 @@
           <div class="pick-row">
             <button type="button" class="pick-btn active" data-car-class="4wd">4WD Gr.B</button>
             <button type="button" class="pick-btn" data-car-class="rwd">RWD Classic</button>
+            <button type="button" class="pick-btn" data-car-class="stratos">Stratos V6</button>
           </div>
         </div>
         <div class="pick-card" style="margin-top:8px;">
@@ -2050,7 +2051,7 @@
     </div>
 
     <div class="gh-menu-meta">
-      <div>GOLDEN HARVEST RALLY 3D · v8.10</div>
+      <div>GOLDEN HARVEST RALLY 3D · v8.16</div>
       <div><b>WASD / СТРЕЛКИ / ТАЧ</b></div>
     </div>
   </div>
@@ -3407,11 +3408,11 @@ return { RaceTelemetry, CameraShake };
 // === js/vfx/CockpitMirror.js ===
 const __m4 = (() => {
 /* external three */
-const MIRROR_POS = { x: 0, y: 1.29, z: -0.36 };
+const MIRROR_POS = { x: 0, y: 1.39, z: -0.34 };
 const TARGET_W = 256;
 const TARGET_H = 96;
-const MIRROR_FRAME_SIZE = [0.28, 0.085, 0.018];
-const MIRROR_GLASS_SIZE = [0.26, 0.072];
+const MIRROR_FRAME_SIZE = [0.24, 0.068, 0.016];
+const MIRROR_GLASS_SIZE = [0.222, 0.056];
 const LED_SIZE = [0.022, 0.01, 0.008];
 const LED_COUNT = 6;
 const LED_OFF_COLOR = 0x1a1e24;
@@ -3429,9 +3430,10 @@ const REDLINE_BLINK_HZ = 14;
 const LOOK_BACK_DIST = 30;
 
 class CockpitMirror {
-  constructor(scene, carMesh) {
+  constructor(scene, carMesh, mirrorPos = null) {
     this._scene = scene || null;
     this._carMesh = carMesh || null;
+    this._mirrorPos = mirrorPos ? { x: mirrorPos.x ?? MIRROR_POS.x, y: mirrorPos.y ?? MIRROR_POS.y, z: mirrorPos.z ?? MIRROR_POS.z } : { ...MIRROR_POS };
     this._frameCounter = 0;
     this._blinkTime = 0;
     this._shakeTime = 0;
@@ -3455,7 +3457,7 @@ class CockpitMirror {
 
     this.mirrorGroup = new THREE.Group();
     this.mirrorGroup.name = 'CockpitMirrorGroup';
-    this.mirrorGroup.position.set(MIRROR_POS.x, MIRROR_POS.y, MIRROR_POS.z);
+    this.mirrorGroup.position.set(this._mirrorPos.x, this._mirrorPos.y, this._mirrorPos.z);
 
     const frameGeo = new THREE.BoxGeometry(...MIRROR_FRAME_SIZE);
     const frameMat = new THREE.MeshStandardMaterial({
@@ -3493,11 +3495,11 @@ class CockpitMirror {
     this._materials.push(planeMat);
 
     const ledGeo = new THREE.BoxGeometry(...LED_SIZE);
-    const ledSpacing = 0.036;
-    const ledBarY = -MIRROR_FRAME_SIZE[1] * 0.5 - 0.011;
+    const ledSpacing = 0.031;
+    const ledBarY = -MIRROR_FRAME_SIZE[1] * 0.5 - 0.009;
     this._geometries.push(ledGeo);
 
-    const barGeo = new THREE.BoxGeometry(0.24, 0.018, 0.012);
+    const barGeo = new THREE.BoxGeometry(0.20, 0.015, 0.011);
     const barMesh = new THREE.Mesh(barGeo, frameMat);
     barMesh.position.set(0, ledBarY, 0.002);
     this.mirrorGroup.add(barMesh);
@@ -3571,9 +3573,9 @@ class CockpitMirror {
     const microRotX = Math.sin(this._shakeTime * 1.73) * speedFactor * 0.005;
 
     this.mirrorGroup.position.set(
-      MIRROR_POS.x,
-      MIRROR_POS.y + microY + this._shakePitch * 0.08,
-      MIRROR_POS.z,
+      this._mirrorPos.x,
+      this._mirrorPos.y + microY + this._shakePitch * 0.08,
+      this._mirrorPos.z,
     );
     this.mirrorGroup.rotation.set(this._shakePitch + microRotX, 0, microRotZ);
   }
@@ -3589,6 +3591,7 @@ class CockpitMirror {
       bump = 0,
       forwardSign = 1,
       skipMirrorRender = false,
+      renderStride = 2,
     } = options;
 
     const active = !!isCockpit;
@@ -3599,8 +3602,9 @@ class CockpitMirror {
     this._updateVibration(dt, speedKmh, bump);
     if (skipMirrorRender) return;
 
+    const stride = Math.max(1, Math.floor(renderStride || 2));
     this._frameCounter += 1;
-    if (this._frameCounter % 2 !== 0) return;
+    if (this._frameCounter > 1 && (this._frameCounter % stride !== 0)) return;
 
     if (
       !renderer ||
@@ -3615,7 +3619,7 @@ class CockpitMirror {
     const dir = forwardSign >= 0 ? 1 : -1;
     carMesh.updateMatrixWorld(true);
 
-    this._tmpCamLocal.set(0, 1.38, 0.35 * dir);
+    this._tmpCamLocal.set(0, Math.max(1.12, this._mirrorPos.y - 0.01), 0.35 * dir);
     this._tmpTargetLocal.set(0, 1.15, LOOK_BACK_DIST * dir);
     carMesh.localToWorld(this._tmpCamLocal);
     carMesh.localToWorld(this._tmpTargetLocal);
@@ -5773,9 +5777,9 @@ const PHASE_TOASTS = {
   clear: '☀️ Небо прояснилось, грунт подсыхает',
 };
 
-const RAIN_COUNT = 180;
-const SPLASH_COUNT = 44;
-const SCREEN_DROP_COUNT = 34;
+const RAIN_COUNT = 220;
+const SPLASH_COUNT = 36;
+const SCREEN_DROP_COUNT = 26;
 
 const RAINBOW_VERT = [
   'varying vec2 vUv;',
@@ -5852,11 +5856,11 @@ class CartoonWeatherSystem {
 
   _initRainStreaks() {
     const THREE = this.THREE;
-    const geo = new THREE.BoxGeometry(0.034, 1.65, 0.034);
+    const geo = new THREE.BoxGeometry(0.011, 1.35, 0.011);
     const mat = new THREE.MeshBasicMaterial({
-      color: 0xdff6ff,
+      color: 0xd8eeff,
       transparent: true,
-      opacity: 0.62,
+      opacity: 0.44,
       depthWrite: false,
     });
     this._rainMat = mat;
@@ -5883,7 +5887,7 @@ class CartoonWeatherSystem {
 
   _initGroundSplashes() {
     const THREE = this.THREE;
-    const geo = new THREE.RingGeometry(0.16, 0.27, 10);
+    const geo = new THREE.RingGeometry(0.07, 0.13, 10);
     geo.rotateX(-Math.PI * 0.5);
     const mat = new THREE.MeshBasicMaterial({
       color: 0xe6f8ff,
@@ -6214,13 +6218,14 @@ class CartoonWeatherSystem {
           s.age = 0;
           s.life = 0.20 + Math.random() * 0.18;
           const ang = Math.random() * Math.PI * 2;
-          const rad = 2.2 + Math.random() * 16.5;
+          const rad = 1.8 + Math.random() * (typeof opts.sampleGroundY === 'function' ? 11.0 : 5.5);
           s.x = carPos.x + Math.cos(ang) * rad;
           s.z = carPos.z + Math.sin(ang) * rad;
-          s.y = groundY + 0.06;
+          const sampledY = typeof opts.sampleGroundY === 'function' ? opts.sampleGroundY(s.x, s.z) : groundY;
+          s.y = (Number.isFinite(sampledY) ? sampledY : groundY) + 0.04;
         }
         const t = s.age / s.life;
-        const sc = 0.35 + t * 1.45;
+        const sc = 0.35 + t * 1.15;
         this._tmpPos.set(s.x, s.y, s.z);
         this._tmpScale.set(sc, 1, sc);
         this._tmpMat.compose(this._tmpPos, this._tmpQuat, this._tmpScale);
@@ -6262,7 +6267,12 @@ class CartoonWeatherSystem {
     this._overlayDirty = true;
     ctx.clearRect(0, 0, w, h);
 
-    // Subtle cartoon lightning screen edge flash
+    // Subtle cool overcast atmosphere wash during rain/storm
+    if (this.rainIntensity > 0.08) {
+      ctx.fillStyle = `rgba(28, 44, 66, ${(Math.min(0.11, this.rainIntensity * 0.09)).toFixed(3)})`;
+      ctx.fillRect(0, 0, w, h);
+    }
+    // Subtle lightning screen flash
     if (this.lightningFlash > 0.05) {
       ctx.fillStyle = `rgba(220, 240, 255, ${(this.lightningFlash * 0.22).toFixed(3)})`;
       ctx.fillRect(0, 0, w, h);
@@ -6271,25 +6281,34 @@ class CartoonWeatherSystem {
     if (this.rainIntensity < 0.04) return;
 
     const safeDropScale = Number.isFinite(dropScale) ? dropScale : 1.0;
-    const targetDrops = Math.floor(SCREEN_DROP_COUNT * this.rainIntensity * (isCockpit ? 1.0 : 0.48) * Math.max(0.35, Math.min(1.2, safeDropScale)));
+    const targetDrops = Math.floor(SCREEN_DROP_COUNT * this.rainIntensity * (isCockpit ? 0.9 : 0.42) * Math.max(0.35, Math.min(1.2, safeDropScale)));
     for (let i = 0; i < SCREEN_DROP_COUNT; i++) {
       const d = this._screenDrops[i];
       if (i < targetDrops) {
         if (!d.active) {
           d.active = true;
-          d.x = isCockpit ? (0.06 + Math.random() * 0.88) : (Math.random() < 0.5 ? Math.random() * 0.22 : 0.78 + Math.random() * 0.22);
-          d.y = Math.random() * 0.75;
-          d.r = (isCockpit ? 6 : 4.5) + Math.random() * (isCockpit ? 8 : 5);
-          d.alpha = 0.65 + Math.random() * 0.28;
+          // Bias droplets toward screen/windshield edges so central road sightline stays clear
+          if (isCockpit && Math.random() < 0.72) {
+            d.x = Math.random() < 0.5 ? (0.04 + Math.random() * 0.24) : (0.72 + Math.random() * 0.24);
+            d.y = 0.05 + Math.random() * 0.65;
+          } else if (isCockpit) {
+            d.x = 0.22 + Math.random() * 0.56;
+            d.y = 0.04 + Math.random() * 0.26;
+          } else {
+            d.x = Math.random() < 0.5 ? Math.random() * 0.18 : 0.82 + Math.random() * 0.18;
+            d.y = Math.random() * 0.65;
+          }
+          d.r = (isCockpit ? 2.2 : 1.8) + Math.random() * (isCockpit ? 2.8 : 2.2);
+          d.alpha = 0.45 + Math.random() * 0.30;
         }
-        d.y += d.vy * (0.6 + this.rainIntensity * 1.1) * dt;
-        d.x += (this.windStrength - 0.3) * 0.03 * dt;
+        d.y += d.vy * (0.75 + this.rainIntensity * 1.25) * dt;
+        d.x += (this.windStrength - 0.3) * 0.025 * dt;
 
-        // Windshield wipers physically clear drops in lower-center windshield zone!
-        if (isCockpit && wiperSweep > 0.28 && d.y > 0.28 && d.x > 0.16 && d.x < 0.84) {
-          d.alpha -= dt * 7.5;
+        // Windshield wipers physically clear drops in lower-center windshield zone
+        if (isCockpit && wiperSweep > 0.22 && d.y > 0.22 && d.x > 0.14 && d.x < 0.86) {
+          d.alpha -= dt * 8.5;
         } else {
-          d.alpha -= dt * 0.18;
+          d.alpha -= dt * 0.24;
         }
 
         if (d.y > 1.05 || d.alpha <= 0.04) {
@@ -6300,22 +6319,29 @@ class CartoonWeatherSystem {
         const dprScale = this._dpr || 1;
         const px = d.x * w;
         const py = d.y * h;
-        const rx = d.r * 0.85 * dprScale;
-        const ry = d.r * 1.25 * dprScale;
+        const rx = d.r * 0.72 * dprScale;
+        const ry = d.r * 1.55 * dprScale;
 
-        // Chunky cartoon raindrop with crisp ink outline + bright specular dot
-        ctx.globalAlpha = Math.max(0, Math.min(0.82, d.alpha * this.rainIntensity));
-        ctx.fillStyle = 'rgba(186, 236, 255, 0.42)';
-        ctx.strokeStyle = 'rgba(26, 40, 66, 0.52)';
-        ctx.lineWidth = 1.6 * dprScale;
+        // Sleek translucent glass raindrop with faint tail trail & soft specular glint (no heavy dark bubble outline)
+        ctx.globalAlpha = Math.max(0, Math.min(0.58, d.alpha * this.rainIntensity));
+        ctx.strokeStyle = 'rgba(215, 240, 255, 0.22)';
+        ctx.lineWidth = Math.max(1, rx * 0.65);
+        ctx.beginPath();
+        ctx.moveTo(px, py - ry * 2.4);
+        ctx.lineTo(px, py);
+        ctx.stroke();
+
+        ctx.fillStyle = 'rgba(205, 236, 255, 0.34)';
+        ctx.strokeStyle = 'rgba(235, 248, 255, 0.38)';
+        ctx.lineWidth = 0.85 * dprScale;
         ctx.beginPath();
         ctx.ellipse(px, py, rx, ry, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
 
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
         ctx.beginPath();
-        ctx.arc(px - rx * 0.28, py - ry * 0.28, Math.max(1.4, rx * 0.26), 0, Math.PI * 2);
+        ctx.arc(px - rx * 0.22, py - ry * 0.25, Math.max(0.9, rx * 0.32), 0, Math.PI * 2);
         ctx.fill();
       } else {
         d.active = false;
@@ -13862,16 +13888,7 @@ function createRallyCar80s(THREE, options = {}) {
   intercomBox.position.set(0, 1.415, 0.24);
   bodyGroup.add(intercomBox);
 
-  const intMirror = new THREE.Mesh(createRoundedBoxGeo(0.22, 0.062, 0.028, 0.012, 0.006), rubberMat);
-  intMirror.position.set(0, 1.375, 0.44);
-  const intMirrorFace = new THREE.Mesh(new THREE.PlaneGeometry(0.195, 0.048), chromeMat);
-  intMirrorFace.position.set(0, 0, -0.0155);
-  intMirrorFace.rotation.y = Math.PI;
-  intMirror.add(intMirrorFace);
-  const intMirrorStalk = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.010, 0.052, 8), darkTrimMat);
-  intMirrorStalk.position.set(0, 0.044, 0);
-  intMirror.add(intMirrorStalk);
-  bodyGroup.add(intMirror);
+  // Live rearview mirror is mounted by CockpitMirror.js (no duplicate static chrome mirror)
   for (let sv = -1; sv <= 1; sv += 2) {
     const visor = new THREE.Mesh(createRoundedBoxGeo(0.42, 0.09, 0.016, 0.015, 0.004), alcantaraDashMat);
     visor.position.set(sv * 0.34, 1.41, 0.46);
@@ -14438,21 +14455,7 @@ function createRallyCar80s(THREE, options = {}) {
   dashScreenMesh.rotation.x = 0.16;
   shiftPodGroup.add(dashScreenMesh);
 
-  // Interior Rearview Mirror mounted on upper windshield header
-  const mirrorStem = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.09, 6), darkTrimMat);
-  mirrorStem.position.set(0.0, 1.355, 0.39);
-  shiftPodGroup.add(mirrorStem);
-  const mirrorHousing = new THREE.Mesh(createRoundedBoxGeo(0.19, 0.052, 0.022, 0.006, 0.003), darkTrimMat);
-  mirrorHousing.position.set(0.0, 1.308, 0.38);
-  mirrorHousing.rotation.y = -0.14;
-  shiftPodGroup.add(mirrorHousing);
-  const mirrorGlass = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.175, 0.040),
-    new THREE.MeshBasicMaterial({ color: 0x6ea8c9, toneMapped: false })
-  );
-  mirrorGlass.position.set(0.0, 1.308, 0.368);
-  mirrorGlass.rotation.y = Math.PI - 0.14;
-  shiftPodGroup.add(mirrorGlass);
+  // Live rearview mirror is provided by CockpitMirror.js (no duplicate static mirror)
 
   // Co-driver Halda Twinmaster rally computer with glowing LED screen + flexible map light!
   const tripMeter = new THREE.Mesh(createRoundedBoxGeo(0.28, 0.12, 0.14, 0.016, 0.008), carbonMat);
@@ -15590,7 +15593,7 @@ function createRallyCar80s(THREE, options = {}) {
     if (glassCoverMat && typeof glassCoverMat.dispose === 'function') {
       glassCoverMat.dispose();
     }
-    if (dashTex && typeof dashTex.dispose === 'function') {
+    if (typeof dashTex !== 'undefined' && dashTex && typeof dashTex.dispose === 'function') {
       dashTex.dispose();
     }
     if (disposeSharedTextures) {
@@ -15880,6 +15883,1436 @@ function createRallyCar80s(THREE, options = {}) {
 return { createRallyCar80s, LIVERIES };
 })();
 
+// === js/assets/models/StratosRallyCar.js ===
+const __m20 = (() => {
+// ============================================================================
+// GOLDEN HARVEST RALLY 3D — LANCIA STRATOS HF GROUP 4 (1974–1978)
+// ORGANIC LOFTED AERODYNAMIC SCULPT EDITION (Zero Boxy/Lego Primitives!)
+//   - True multi-station lofted Bertone wedge monocoque (smooth curved nose,
+//     coke-bottle waist, sweeping integrated Gr.4 widebody fender flares,
+//     curved tumblehome doors, recessed engine bay, integral ducktail!)
+//   - Seamless tri-planar UV painted Alitalia #1 Monte Carlo livery directly
+//     on the sculpted organic hull (zero flat "pasted" panels!)
+//   - True teardrop "helicopter" wrap-around 180° canopy & curved dome roof
+//     flowing into sculpted aerodynamic flying buttresses
+//   - Organic streamlined 4-lamp Carello hood pod flowing cleanly from nose
+//   - Exposed Ferrari Dino V6 2.4L (twin red cam covers, 6 gold Weber trumpets,
+//     yellow ignition wires) under curved dark louvers
+//   - Staggered LatheGeometry Pirelli P7 gravel tires w/ smooth sculpted lugs,
+//     deep-dish golden 5-spoke Campagnolo rims, Brembo red calipers & 3D coils
+//   - Full white tubular FIA roll cage, Veglia 5-dial live cluster, Halda
+//     Tripmaster, 3-spoke suede wheel, twin bucket seats (ZERO people/hands)
+// ============================================================================
+
+const _stratosSharedTextureCache = new Map();
+
+const STRATOS_LIVERIES = {
+  alitalia: {
+    name: 'Alitalia #1 (1977 Monte Carlo)',
+    base: 0xf7f5ee,
+    accent1: 0x008b47,
+    accent2: 0xe61e26,
+    accent1Hex: '#008b47',
+    accent2Hex: '#e61e26',
+    baseHex: '#f7f5ee',
+    wheelColor: 0xf0b829,
+    seatColor: 0xd62027,
+    cageColor: 0xf4f6f8,
+    number: '1',
+    bannerText: 'LANCIA · STRATOS HF',
+    plateText: 'TO M54000',
+    crewText: 'S. MUNARI / S. MAIGA',
+  },
+  marlboro: {
+    name: 'Corsa Red #4 (Sanremo)',
+    base: 0xe52020,
+    accent1: 0xf7f5ee,
+    accent2: 0x16181e,
+    accent1Hex: '#f7f5ee',
+    accent2Hex: '#16181e',
+    baseHex: '#e52020',
+    wheelColor: 0xf0b829,
+    seatColor: 0x1b1d24,
+    cageColor: 0xf4f6f8,
+    number: '4',
+    bannerText: 'STRATOS HF · CORSA',
+    plateText: 'TO K82114',
+    crewText: 'B. DARNICHE / A. MAHE',
+  },
+  pirelli: {
+    name: 'Pirelli Blu #7 (Corsica)',
+    base: 0x12429c,
+    accent1: 0xffd000,
+    accent2: 0xf7f5ee,
+    accent1Hex: '#ffd000',
+    accent2Hex: '#f7f5ee',
+    baseHex: '#12429c',
+    wheelColor: 0xf2f4f8,
+    seatColor: 0x182032,
+    cageColor: 0xffd000,
+    number: '7',
+    bannerText: 'PIRELLI · STRATOS HF',
+    plateText: 'TO N19044',
+    crewText: 'M. ALEN / I. KIVIMAKI',
+  },
+  chardonnet: {
+    name: 'Chardonnet Bleu #10 (Tour de Corse)',
+    base: 0x0e62c7,
+    accent1: 0xf7f5ee,
+    accent2: 0xe61e26,
+    accent1Hex: '#f7f5ee',
+    accent2Hex: '#e61e26',
+    baseHex: '#0e62c7',
+    wheelColor: 0xf0b829,
+    seatColor: 0xb91c1c,
+    cageColor: 0xf4f6f8,
+    number: '10',
+    bannerText: 'CHARDONNET · STRATOS',
+    plateText: '7542 CL 75',
+    crewText: 'B. DARNICHE / A. MAHE',
+  },
+};
+
+function resolveLiveryKey(livery) {
+  if (!livery) return 'alitalia';
+  if (STRATOS_LIVERIES[livery]) return livery;
+  if (livery === 'classicRed' || livery === 'marlboro') return 'marlboro';
+  if (livery === 'blue' || livery === 'pirelli') return 'pirelli';
+  if (livery === 'yellow' || livery === 'chardonnet') return 'chardonnet';
+  return 'alitalia';
+}
+
+function getOrCreateCanvasTex(THREE, key, w, h, drawFn, repeatX = 1, repeatY = 1) {
+  if (_stratosSharedTextureCache.has(key)) return _stratosSharedTextureCache.get(key);
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const ctx = c.getContext('2d');
+  drawFn(ctx, w, h);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  if (repeatX !== 1 || repeatY !== 1) {
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(repeatX, repeatY);
+  }
+  tex.needsUpdate = true;
+  _stratosSharedTextureCache.set(key, tex);
+  return tex;
+}
+
+function drawBox(ctx, x, y, w, h, fill, stroke = '#14100c', lw = 4) {
+  ctx.fillStyle = fill; ctx.fillRect(x, y, w, h);
+  if (lw > 0) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.strokeRect(x, y, w, h); }
+}
+
+function drawFlagIT(ctx, x, y, w, h) {
+  const s = w / 3;
+  ctx.fillStyle = '#009246'; ctx.fillRect(x, y, s, h);
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(x + s, y, s, h);
+  ctx.fillStyle = '#ce2b37'; ctx.fillRect(x + s * 2, y, s, h);
+  ctx.strokeStyle = '#14100c'; ctx.lineWidth = 2.5; ctx.strokeRect(x, y, w, h);
+}
+
+function drawSponsor(ctx, x, y, w, h, bg, fg, text, fontSize = 20) {
+  drawBox(ctx, x, y, w, h, bg, '#14100c', 3);
+  ctx.fillStyle = fg;
+  ctx.font = `900 ${fontSize}px "Arial Black", Impact, sans-serif`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(text, x + w * 0.5, y + h * 0.53);
+}
+
+// ============================================================================
+// SEAMLESS BODY WRAP LIVERY TEXTURE (Mapped smoothly onto the Organic Lofted Hull!)
+//   u in [0..1] = cross-section wrap (0 = bottom-left, 0.25 = left flank,
+//                 0.50 = top centerline, 0.75 = right flank, 1.0 = bottom-right)
+//   v in [0..1] = length (0 = rear Kamm tail z=-1.78, 1 = nose tip z=+2.02)
+// ============================================================================
+function createBodyWrapLiveryTex(THREE, livKey, quality) {
+  const liv = STRATOS_LIVERIES[livKey];
+  const sz = quality === 'ultra' ? 2048 : 1024;
+  return getOrCreateCanvasTex(THREE, `stratos5-wrap-${livKey}-${sz}`, sz, sz, (ctx, w, h) => {
+    ctx.scale(w / 2048, h / 2048);
+
+    // Base rally paint across entire seamless shell
+    ctx.fillStyle = liv.baseHex;
+    ctx.fillRect(0, 0, 2048, 2048);
+
+    // Coordinate helpers:
+    // u (x): 0..2048 (0.5 = 1024 centerline; left side = 220..760; right side = 1288..1828)
+    // v (y): Three.js CanvasTexture flipY=true -> y=0 is v=1 (FRONT NOSE z=+2.02),
+    //        y=2048 is v=0 (REAR TAIL z=-1.78)!
+    //        Hood zone: y = 60 .. 760 (z = +1.90 .. +0.62)
+    //        Door/cockpit zone: y = 760 .. 1380 (z = +0.62 .. -0.54)
+    //        Rear haunch zone: y = 1380 .. 2048 (z = -0.54 .. -1.78)
+
+    // 1. BOLD ALITALIA V-CHEVRON SWEEPING FROM WINDSHIELD TO NOSE TIP!
+    // Outer Emerald Green V-wedge
+    ctx.fillStyle = liv.accent1Hex;
+    ctx.beginPath();
+    ctx.moveTo(640, 820);
+    ctx.lineTo(1408, 820);
+    ctx.lineTo(1180, 30);
+    ctx.lineTo(868, 30);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#14100c'; ctx.lineWidth = 8; ctx.stroke();
+
+    // Inner White V-wedge
+    ctx.fillStyle = liv.baseHex;
+    ctx.beginPath();
+    ctx.moveTo(810, 820);
+    ctx.lineTo(1238, 820);
+    ctx.lineTo(1095, 30);
+    ctx.lineTo(953, 30);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#14100c'; ctx.lineWidth = 6; ctx.stroke();
+
+    // Center Corsa Red Wedge Stripe
+    ctx.fillStyle = liv.accent2Hex;
+    ctx.beginPath();
+    ctx.moveTo(938, 820);
+    ctx.lineTo(1110, 820);
+    ctx.lineTo(1056, 30);
+    ctx.lineTo(992, 30);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#14100c'; ctx.lineWidth = 5; ctx.stroke();
+
+    // Pop-up headlight clamshell comic ink outlines on nose flanks
+    for (const px of [710, 1188]) {
+      ctx.strokeStyle = '#14100c'; ctx.lineWidth = 7;
+      ctx.strokeRect(px, 140, 150, 155);
+    }
+
+    // Monte Carlo Front Hood Number Plate & Sponsors (upright when viewed from front!)
+    ctx.save();
+    ctx.translate(1024, 380);
+    ctx.scale(-1, -1);
+    ctx.translate(-1024, -380);
+    drawBox(ctx, 844, 250, 360, 260, '#fffdf7', '#14100c', 10);
+    ctx.fillStyle = '#d91e26'; ctx.fillRect(849, 255, 350, 58);
+    ctx.strokeStyle = '#14100c'; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(849, 313); ctx.lineTo(1199, 313); ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 24px "Arial Black", Impact, sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('RALLYE MONTE-CARLO', 1024, 284);
+    ctx.fillStyle = '#14100c';
+    ctx.font = '900 172px "Arial Black", Impact, sans-serif';
+    ctx.fillText(liv.number, 1024, 424);
+    drawSponsor(ctx, 868, 530, 312, 58, '#ffda00', '#d91e26', 'PIRELLI', 38);
+    drawSponsor(ctx, 682, 350, 134, 44, '#111827', '#facc15', 'CARELLO', 20);
+    drawSponsor(ctx, 1232, 350, 134, 44, '#111827', '#facc15', 'CARELLO', 20);
+    ctx.restore();
+
+    // 2. SEAMLESS SIDE FLANK ALITALIA STRIPES, DOOR PLATES & SPONSORS (Both Left & Right!)
+    // Left flank sits at x = 180..620 (top of flank is near x=620, bottom rocker near x=180)
+    // Right flank sits at x = 1428..1868 (top of flank is near x=1428, bottom rocker near x=1868)
+    for (const isRight of [false, true]) {
+      ctx.save();
+      if (!isRight) {
+        ctx.translate(620, 2048);
+        ctx.rotate(-Math.PI * 0.5);
+        ctx.scale(1, -1);
+      } else {
+        ctx.translate(1428, 0);
+        ctx.rotate(Math.PI * 0.5);
+        ctx.scale(1, -1);
+      }
+      // Now local X in [0..2048] runs along car length, local Y in [0..440] runs top-to-bottom of flank!
+      // Sweeping Alitalia Emerald & Red side racing stripes along full body length!
+      drawBox(ctx, 120, 82, 1820, 74, liv.accent1Hex, '#14100c', 7);
+      drawBox(ctx, 120, 156, 1820, 32, liv.accent2Hex, '#14100c', 6);
+      drawBox(ctx, 120, 336, 1820, 44, liv.accent1Hex, '#14100c', 6);
+      drawBox(ctx, 120, 380, 1820, 20, liv.accent2Hex, '#14100c', 5);
+
+      // Door shutlines (vertical comic panel seams)
+      const dStart = isRight ? 710 : 720;
+      const dEnd = isRight ? 1330 : 1340;
+      ctx.strokeStyle = '#14100c'; ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.moveTo(dStart, 18); ctx.lineTo(dStart, 410);
+      ctx.moveTo(dEnd, 18); ctx.lineTo(dEnd, 410);
+      ctx.moveTo(dStart, 410); ctx.lineTo(dEnd, 410);
+      ctx.stroke();
+
+      // Crew Nameplate + Italian Flag on upper door
+      drawFlagIT(ctx, dStart + 26, 28, 48, 30);
+      ctx.fillStyle = '#14100c';
+      ctx.font = '900 22px "Arial Black", sans-serif';
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.fillText(liv.crewText, dStart + 86, 44);
+
+      // Monte Carlo Door Number Plate (bold framed)
+      const pX = (dStart + dEnd) * 0.5 - 148;
+      drawBox(ctx, pX, 102, 296, 214, '#fffdf7', '#14100c', 9);
+      ctx.fillStyle = '#d91e26'; ctx.fillRect(pX + 5, 107, 286, 48);
+      ctx.strokeStyle = '#14100c'; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.moveTo(pX + 5, 155); ctx.lineTo(pX + 291, 155); ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '900 21px "Arial Black", Impact, sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('RALLYE MONTE-CARLO', pX + 148, 132);
+      ctx.fillStyle = '#14100c';
+      ctx.font = '900 142px "Arial Black", Impact, sans-serif';
+      ctx.fillText(liv.number, pX + 148, 244);
+
+      // Sponsor cluster flanking door plate
+      drawSponsor(ctx, pX - 134, 198, 122, 38, '#ffda00', '#d91e26', 'PIRELLI', 20);
+      drawSponsor(ctx, pX - 134, 244, 122, 36, '#0056b3', '#ffda00', 'OLIO FIAT', 16);
+      drawSponsor(ctx, pX + 308, 198, 122, 38, '#111827', '#facc15', 'CARELLO', 19);
+      drawSponsor(ctx, pX + 308, 244, 122, 36, '#ffffff', '#e61e26', 'CHAMPION', 15);
+
+      // Subtle warm gravel dust along very bottom rocker edge
+      ctx.fillStyle = 'rgba(138, 98, 56, 0.34)';
+      ctx.fillRect(0, 404, 2048, 40);
+      ctx.restore();
+    }
+
+    // 3. REAR HAUNCH SHOULDER ACCENTS (Green + Red tapering back toward ducktail)
+    for (const sx of [660, 1296]) {
+      drawBox(ctx, sx, 1380, 92, 620, liv.accent1Hex, '#14100c', 6);
+      drawBox(ctx, sx + 26, 1380, 40, 620, liv.accent2Hex, '#14100c', 5);
+    }
+  });
+}
+
+function createCarbonTex(THREE, repeatX = 4, repeatY = 4) {
+  return getOrCreateCanvasTex(THREE, `stratos5-carbon-${repeatX}x${repeatY}`, 64, 64, (ctx, w, h) => {
+    ctx.fillStyle = '#14161b'; ctx.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 8) {
+      for (let x = 0; x < w; x += 8) {
+        const alt = ((x + y) / 8) % 2 === 0;
+        ctx.fillStyle = alt ? '#242934' : '#181c24'; ctx.fillRect(x, y, 7, 7);
+        ctx.fillStyle = alt ? '#363d4d' : '#1e222b'; ctx.fillRect(x + 1, y + 1, 3, 2);
+      }
+    }
+  }, repeatX, repeatY);
+}
+
+function createAlcantaraTex(THREE) {
+  return getOrCreateCanvasTex(THREE, 'stratos5-alcantara-256', 256, 256, (ctx, w, h) => {
+    ctx.fillStyle = '#1b1d22'; ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 2200; i++) {
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.22)';
+      ctx.fillRect((i * 73) % w, (i * 53 + Math.floor(i / 64) * 19) % h, 2, 2);
+    }
+    ctx.strokeStyle = '#e62228'; ctx.lineWidth = 3.5; ctx.setLineDash([8, 6]);
+    ctx.beginPath(); ctx.moveTo(0, 26); ctx.lineTo(w, 26); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, h - 26); ctx.lineTo(w, h - 26); ctx.stroke();
+  }, 2, 2);
+}
+
+function createHeadlightLensTex(THREE, quality) {
+  const sz = quality === 'ultra' ? 256 : 128;
+  return getOrCreateCanvasTex(THREE, `stratos5-hlens-${sz}`, sz, sz, (ctx, w, h) => {
+    const cx = w * 0.5, cy = h * 0.5;
+    const grad = ctx.createRadialGradient(cx, cy, w * 0.04, cx, cy, w * 0.5);
+    grad.addColorStop(0, '#ffffff'); grad.addColorStop(0.50, '#fff5cc');
+    grad.addColorStop(0.84, '#f8d778'); grad.addColorStop(1.0, '#786238');
+    ctx.fillStyle = grad; ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = 'rgba(40,30,15,0.28)'; ctx.lineWidth = Math.max(1.5, w / 96);
+    for (let x = w * 0.14; x < w * 0.88; x += w * 0.09) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+    }
+    ctx.fillStyle = 'rgba(255,255,255,0.78)';
+    ctx.beginPath();
+    ctx.moveTo(w * 0.16, h * 0.32); ctx.lineTo(w * 0.36, h * 0.12);
+    ctx.lineTo(w * 0.48, h * 0.22); ctx.lineTo(w * 0.26, h * 0.44);
+    ctx.closePath(); ctx.fill();
+  });
+}
+
+function createRadiatorTex(THREE) {
+  return getOrCreateCanvasTex(THREE, 'stratos5-rad-256', 256, 128, (ctx, w, h) => {
+    ctx.fillStyle = '#0e1015'; ctx.fillRect(0, 0, w, h);
+    for (const fx of [72, 184]) {
+      ctx.fillStyle = '#252a34'; ctx.beginPath(); ctx.arc(fx, 64, 46, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#3d4554'; ctx.lineWidth = 4; ctx.stroke();
+      ctx.fillStyle = '#14171e'; ctx.beginPath(); ctx.arc(fx, 64, 14, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.strokeStyle = '#525b6c'; ctx.lineWidth = 2;
+    for (let y = 0; y < h; y += 7) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
+    for (let x = 0; x < w; x += 12) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
+  });
+}
+
+function createPlateTex(THREE, livKey) {
+  const liv = STRATOS_LIVERIES[livKey];
+  return getOrCreateCanvasTex(THREE, `stratos5-plate-${livKey}`, 256, 68, (ctx, w, h) => {
+    drawBox(ctx, 2, 2, w - 4, h - 4, '#14161a', '#f5f5f5', 4);
+    ctx.fillStyle = '#f97316'; ctx.font = '900 32px "Arial Black", monospace';
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillText('TO', 16, h * 0.53);
+    ctx.fillStyle = '#ffffff'; ctx.font = '900 34px monospace';
+    ctx.fillText(liv.plateText.replace(/^TO\s*/, ''), 74, h * 0.53);
+  });
+}
+
+function createVisorBannerTex(THREE, livKey) {
+  const liv = STRATOS_LIVERIES[livKey];
+  return getOrCreateCanvasTex(THREE, `stratos5-visor-${livKey}`, 512, 72, (ctx, w, h) => {
+    ctx.fillStyle = liv.accent1Hex; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = liv.accent2Hex; ctx.fillRect(0, h * 0.76, w, h * 0.24);
+    ctx.strokeStyle = '#14100c'; ctx.lineWidth = 6; ctx.strokeRect(3, 3, w - 6, h - 6);
+    ctx.fillStyle = '#fffdf8'; ctx.strokeStyle = '#14100c'; ctx.lineWidth = 5;
+    ctx.font = '900 34px "Arial Black", Impact, sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.strokeText(liv.bannerText, w * 0.5, h * 0.43);
+    ctx.fillText(liv.bannerText, w * 0.5, h * 0.43);
+  });
+}
+
+function createTireSidewallTex(THREE) {
+  return getOrCreateCanvasTex(THREE, 'stratos5-sidewall-256', 256, 256, (ctx, w, h) => {
+    ctx.fillStyle = '#16171b'; ctx.fillRect(0, 0, w, h);
+    const cx = w * 0.5, cy = h * 0.5;
+    ctx.strokeStyle = '#2a2d35'; ctx.lineWidth = 7;
+    ctx.beginPath(); ctx.arc(cx, cy, w * 0.43, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx, cy, w * 0.34, 0, Math.PI * 2); ctx.stroke();
+    ctx.font = '900 19px "Arial Black", sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (const [ang, txt, col] of [[0, 'PIRELLI P7', '#fff8d6'], [Math.PI, 'CORSA GR.4', '#ffd84d']]) {
+      ctx.save(); ctx.translate(cx, cy); ctx.rotate(ang);
+      ctx.fillStyle = col; ctx.fillText(txt, 0, -w * 0.388);
+      ctx.restore();
+    }
+  });
+}
+
+function createHaldaTex(THREE) {
+  return getOrCreateCanvasTex(THREE, 'stratos5-halda-256', 256, 128, (ctx, w, h) => {
+    drawBox(ctx, 2, 2, w - 4, h - 4, '#14171d', '#090a0d', 5);
+    ctx.fillStyle = '#facc15'; ctx.font = '900 16px sans-serif';
+    ctx.fillText('HALDA TRIPMASTER', 14, 22);
+    drawBox(ctx, 14, 34, 148, 34, '#090a0e', '#525b6c', 2);
+    ctx.fillStyle = '#ffffff'; ctx.font = '900 22px monospace';
+    ctx.fillText('0 1 4 . 8 2', 22, 58);
+    drawBox(ctx, 14, 78, 148, 34, '#090a0e', '#525b6c', 2);
+    ctx.fillStyle = '#ef4444'; ctx.fillText('1 2 : 4 5 : 0 9', 20, 102);
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath(); ctx.arc(210, 68, 34, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#14100c'; ctx.lineWidth = 4; ctx.stroke();
+    ctx.strokeStyle = '#e61e26'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(210, 68); ctx.lineTo(226, 46); ctx.stroke();
+  });
+}
+
+// ============================================================================
+// ORGANIC BERTONE STRATOS LOFTING ENGINE
+// ============================================================================
+function smoothstep(e0, e1, x) {
+  const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
+  return t * t * (3 - 2 * t);
+}
+
+function bell(x, center, radius) {
+  const d = (x - center) / radius;
+  if (Math.abs(d) >= 1) return 0;
+  const c = Math.cos(d * Math.PI * 0.5);
+  return c * c;
+}
+
+// Evaluates the true sculpted organic cross-section of a Lancia Stratos HF Gr.4 at any z!
+function evalStratosHullPoint(z, s) {
+  // s in [-1..+1]: -1 = bottom-left sill, -0.5 = left shoulder, 0 = top centerline, +0.5 = right shoulder, +1 = bottom-right sill
+  const side = s < 0 ? -1 : 1;
+  const a = Math.abs(s); // 0 (center top) -> 0.5 (shoulder) -> 1.0 (bottom sill)
+
+  // 1. Plan-view half-width profile: pointed aerodynamic nose, wide front Gr.4 fenders,
+  //    coke-bottle door waist, super-wide sculpted rear haunches tapering slightly to Kamm tail!
+  let baseW = 0.86;
+  if (z > 1.35) {
+    // Smooth aerodynamic nose taper
+    const nt = (z - 1.35) / (2.02 - 1.35);
+    baseW = 0.86 - 0.24 * Math.pow(Math.max(0, nt), 1.85);
+  } else if (z < -1.35) {
+    const rt = (-1.35 - z) / (1.78 - 1.35);
+    baseW = 0.88 - 0.08 * Math.pow(Math.max(0, rt), 1.6);
+  }
+
+  // Sweeping organic Gr.4 fender flare bulges (blended seamlessly into the body!)
+  const frontFlare = 0.16 * bell(z, 1.09, 0.56);
+  const rearFlare = 0.21 * bell(z, -1.09, 0.64);
+  const maxW = baseW + frontFlare + rearFlare;
+
+  // 2. Top-deck centerline height profile (Bertone iconic razor wedge + ducktail kick!)
+  let topY;
+  if (z >= 0.72) {
+    // Low sleek wedge nose sloping smoothly from cowl (y=0.80) down to razor nose tip (y=0.36)!
+    const t = (z - 0.72) / (2.02 - 0.72);
+    topY = 0.80 - 0.36 * Math.pow(t, 1.15) - 0.08 * Math.pow(t, 4.0);
+  } else if (z >= -0.45) {
+    // Beltline rising subtly from cowl (0.80) toward rear haunches (0.88)
+    const t = (0.72 - z) / (0.72 + 0.45);
+    topY = 0.80 + 0.08 * smoothstep(0, 1, t);
+  } else {
+    // Rear engine deck + rising integral ducktail spoiler at z = -1.78!
+    const t = (-0.45 - z) / (1.78 - 0.45);
+    topY = 0.88 + 0.06 * smoothstep(0, 0.7, t) + 0.08 * Math.pow(Math.max(0, (t - 0.65) / 0.35), 2.0);
+  }
+
+  // Slight organic dome crown across hood & rear haunches, with subtle concave cockpit/engine bay
+  let crown = 0.045 * Math.cos(Math.min(1, a / 0.52) * Math.PI * 0.5);
+  if (z > -0.35 && z < 0.65 && a < 0.42) {
+    // Cockpit tub dip so cabin interior sits deep inside the wedge!
+    const dip = (1 - Math.pow(a / 0.42, 2)) * bell(z, 0.12, 0.56);
+    crown -= 0.14 * dip;
+  }
+  if (z < -0.55 && z > -1.58 && a < 0.36) {
+    // Recessed Dino V6 engine bay trough between the wide rear haunches!
+    const eDip = (1 - Math.pow(a / 0.36, 2)) * bell(z, -1.06, 0.52);
+    crown -= 0.08 * eDip;
+  }
+
+  // Fender arch crest lifts shoulder slightly right over front & rear wheels
+  const archCrest = (0.085 * bell(z, 1.09, 0.46) + 0.075 * bell(z, -1.09, 0.50)) * Math.sin(Math.min(1, a / 0.55) * Math.PI);
+
+  // 3. Bottom sill height with smooth semicircular wheel arch cutouts at z = +1.09 and z = -1.09!
+  let botY = 0.25;
+  if (z > 1.65) {
+    // Nose chin sweeps smoothly up toward tip
+    const nt = (z - 1.65) / (2.02 - 1.65);
+    botY = 0.25 + 0.11 * Math.pow(nt, 1.8);
+  } else if (z < -1.52) {
+    // Rear diffuser taper
+    const rt = (-1.52 - z) / (1.78 - 1.52);
+    botY = 0.25 + 0.09 * Math.pow(rt, 1.5);
+  }
+
+  // Semicircular wheel-arch cutout lifting the lower edge cleanly over the tires!
+  let archCut = 0;
+  for (const [wz, ar] of [[1.09, 0.435], [-1.09, 0.455]]) {
+    const dz = Math.abs(z - wz);
+    if (dz < ar) {
+      const h = Math.sqrt(Math.max(0, ar * ar - dz * dz));
+      archCut = Math.max(archCut, (0.38 + h * 0.92) - botY);
+    }
+  }
+  const lowerEdgeY = botY + archCut * smoothstep(0.62, 0.95, a);
+
+  // 4. Cross-section curve (smooth rounded shoulder + subtle tumblehome + tucked lower sill)
+  let x, y;
+  if (a <= 0.48) {
+    // Upper deck from centerline (a=0) to rounded shoulder (a=0.48)
+    const u = a / 0.48;
+    const shoulderW = maxW * 0.93;
+    x = side * shoulderW * Math.sin(u * Math.PI * 0.5);
+    y = topY + crown + archCrest - 0.055 * Math.pow(u, 2.4);
+  } else {
+    // Curved body flank from shoulder (a=0.48) around bulging mid-flank to tucked lower sill (a=1.0)
+    const v = (a - 0.48) / 0.52; // 0 = shoulder, 0.5 = widest flank belly, 1 = bottom sill
+    const belly = Math.sin(v * Math.PI);
+    const tuck = Math.pow(v, 2.2) * 0.09;
+    x = side * (maxW * (0.93 + 0.09 * belly) - tuck);
+    const shY = topY + archCrest - 0.055;
+    y = shY * (1 - v) + lowerEdgeY * v + 0.03 * belly;
+  }
+
+  return [x, y, z];
+}
+
+function createStratosRallyCar(THREE, options = {}) {
+  const quality = options.quality || 'mobile';
+  const isLod1 = quality === 'lod1';
+  const isUltra = quality === 'ultra';
+  const livKey = resolveLiveryKey(options.livery);
+  const liv = STRATOS_LIVERIES[livKey];
+
+  const root = new THREE.Group();
+  root.name = 'StratosHF_Gr4_Root';
+
+  const bodyGroup = new THREE.Group();
+  bodyGroup.name = 'body_dyn';
+  bodyGroup.userData.noMerge = true;
+  bodyGroup.userData.animated = true;
+  root.add(bodyGroup);
+
+  const dynamicDisposables = { texs: [], mats: [] };
+
+  function makeTube(pts, radius, mat, tSegs = 18, rSegs = 8) {
+    const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(p[0], p[1], p[2])), false, 'centripetal', 0.25);
+    const ts = isUltra ? tSegs : Math.max(6, Math.round(tSegs * (isLod1 ? 0.35 : 0.55)));
+    const rs = isUltra ? rSegs : Math.max(5, Math.round(rSegs * 0.65));
+    const m = new THREE.Mesh(new THREE.TubeGeometry(curve, ts, radius, rs, false), mat);
+    m.castShadow = false;
+    return m;
+  }
+
+  // ==================== MATERIALS ====================
+  const matStd = (opts) => new THREE.MeshStandardMaterial({ roughness: 0.26, metalness: 0.14, ...opts });
+
+  const bodyWrapTex = createBodyWrapLiveryTex(THREE, livKey, quality);
+  const carbonTex = createCarbonTex(THREE, 4, 4);
+  const hlensTex = createHeadlightLensTex(THREE, quality);
+  const radTex = createRadiatorTex(THREE);
+  const alcTex = createAlcantaraTex(THREE);
+  const plateTex = createPlateTex(THREE, livKey);
+  const visorTex = createVisorBannerTex(THREE, livKey);
+  const sidewallTex = createTireSidewallTex(THREE);
+  const haldaTex = createHaldaTex(THREE);
+
+  const bodyWrapMat = matStd({ color: 0xffffff, map: bodyWrapTex, roughness: 0.20, metalness: 0.16 });
+  const paintBaseMat = matStd({ color: liv.base, roughness: 0.20, metalness: 0.16 });
+  const accent1Mat = matStd({ color: liv.accent1, roughness: 0.22, metalness: 0.14 });
+  const accent2Mat = matStd({ color: liv.accent2, roughness: 0.22, metalness: 0.14 });
+  const carbonMat = matStd({ color: 0xffffff, map: carbonTex, roughness: 0.34, metalness: 0.36 });
+  const darkTrimMat = matStd({ color: 0x16181e, roughness: 0.50, metalness: 0.22 });
+  const louverMat = matStd({ color: 0x111318, roughness: 0.45, metalness: 0.28 });
+  const rubberMat = matStd({ color: 0x14151a, roughness: 0.88, metalness: 0.04 });
+  const tireMat = matStd({ color: 0x18191e, roughness: 0.86, metalness: 0.04 });
+  const sidewallMat = matStd({ color: 0xffffff, map: sidewallTex, roughness: 0.84, metalness: 0.04 });
+  const wheelGoldMat = matStd({ color: liv.wheelColor, roughness: 0.20, metalness: 0.78 });
+  const chromeMat = matStd({ color: 0xecf2f8, roughness: 0.10, metalness: 0.95 });
+  const steelMat = matStd({ color: 0x8b95a5, roughness: 0.36, metalness: 0.82 });
+  const exhaustTipMat = matStd({ color: 0xcbd5e1, roughness: 0.16, metalness: 0.90 });
+  const exhaustBlueMat = matStd({ color: 0x4b6bfb, roughness: 0.20, metalness: 0.92 });
+  const alcantaraMat = matStd({ color: 0xffffff, map: alcTex, roughness: 0.86, metalness: 0.04 });
+  const haldaMat = matStd({ color: 0xffffff, map: haldaTex, roughness: 0.38, metalness: 0.20 });
+  const seatMat = matStd({ color: liv.seatColor, roughness: 0.72, metalness: 0.06 });
+  const cageMat = matStd({ color: liv.cageColor, roughness: 0.26, metalness: 0.35 });
+  const dinoRedMat = matStd({ color: 0xe11d26, roughness: 0.26, metalness: 0.32 });
+  const wireYellowMat = matStd({ color: 0xfacc15, roughness: 0.40, metalness: 0.12 });
+  const radMat = matStd({ color: 0xffffff, map: radTex, roughness: 0.40, metalness: 0.65 });
+  const plateMat = matStd({ color: 0xffffff, map: plateTex, roughness: 0.36, metalness: 0.18 });
+  const visorMat = matStd({ color: 0xffffff, map: visorTex, roughness: 0.30, metalness: 0.08, side: THREE.DoubleSide });
+  const springMat = matStd({ color: 0xffd000, roughness: 0.26, metalness: 0.45 });
+  const yellowAccentMat = matStd({ color: 0xffd000, roughness: 0.28, metalness: 0.25 });
+  const caliperMat = matStd({ color: 0xe61e26, roughness: 0.24, metalness: 0.42 });
+  caliperMat.userData.preserveRef = true;
+
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: 0x142b42, roughness: 0.05, metalness: 0.32,
+    transparent: true, opacity: 0.32, side: THREE.DoubleSide,
+  });
+  glassMat.userData.preserveRef = true;
+
+  const headLampMatL = matStd({
+    color: 0xffffff, map: hlensTex,
+    emissive: new THREE.Color(0xfff1c4), emissiveIntensity: 1.5,
+    roughness: 0.08, metalness: 0.12,
+  });
+  headLampMatL.userData.preserveRef = true;
+  const headLampMatR = matStd({
+    color: 0xffffff, map: hlensTex,
+    emissive: new THREE.Color(0xfff1c4), emissiveIntensity: 1.5,
+    roughness: 0.08, metalness: 0.12,
+  });
+  headLampMatR.userData.preserveRef = true;
+  const brakeLensMat = matStd({
+    color: 0xd91818, emissive: new THREE.Color(0xff2218), emissiveIntensity: 0.55,
+    roughness: 0.14, metalness: 0.12,
+  });
+  brakeLensMat.userData.preserveRef = true;
+  const amberLensMat = matStd({
+    color: 0xf59e0b, emissive: new THREE.Color(0xff9900), emissiveIntensity: 0.48,
+    roughness: 0.16, metalness: 0.12,
+  });
+  amberLensMat.userData.preserveRef = true;
+  const frontRotorMat = matStd({ color: 0xa2aab6, emissive: new THREE.Color(0xff3b08), emissiveIntensity: 0.0, roughness: 0.28, metalness: 0.86 });
+  frontRotorMat.userData.preserveRef = true;
+  const rearRotorMat = matStd({ color: 0xa2aab6, emissive: new THREE.Color(0xff3b08), emissiveIntensity: 0.0, roughness: 0.28, metalness: 0.86 });
+  rearRotorMat.userData.preserveRef = true;
+
+  const addMesh = (geo, mat, parent = bodyGroup, cast = true) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.castShadow = cast;
+    m.receiveShadow = true;
+    parent.add(m);
+    return m;
+  };
+
+  // =========================================================================
+  // 1. TRUE ORGANIC LOFTED BERTONE WEDGE MONOCOQUE (ZERO BOXY PRIMITIVES!)
+  // =========================================================================
+  const zMin = -1.78, zMax = 2.02;
+  const nZ = isUltra ? 64 : (isLod1 ? 24 : 40);
+  const nS = isUltra ? 40 : (isLod1 ? 16 : 26);
+
+  const pos = [], uvs = [], idx = [];
+  for (let iz = 0; iz <= nZ; iz++) {
+    const v = iz / nZ; // 0 = rear (-1.78), 1 = nose (+2.02)
+    const z = zMin + (zMax - zMin) * v;
+    for (let is = 0; is <= nS; is++) {
+      const u = is / nS; // 0 = left sill, 0.5 = top center, 1 = right sill
+      const s = u * 2 - 1;
+      const p = evalStratosHullPoint(z, s);
+      pos.push(p[0], p[1], p[2]);
+      uvs.push(u, v);
+    }
+  }
+  for (let iz = 0; iz < nZ; iz++) {
+    for (let is = 0; is < nS; is++) {
+      const a = iz * (nS + 1) + is;
+      const b = a + 1;
+      const c = (iz + 1) * (nS + 1) + is;
+      const d = c + 1;
+      // Outward normals!
+      idx.push(a, c, d, a, d, b);
+    }
+  }
+  // Close front nose cap & rear Kamm tail cap smoothly
+  const frontCenterIdx = pos.length / 3;
+  pos.push(0, 0.37, zMax + 0.02); uvs.push(0.5, 1.0);
+  for (let is = 0; is < nS; is++) {
+    const a = nZ * (nS + 1) + is;
+    idx.push(a, frontCenterIdx, a + 1);
+  }
+  const rearCenterIdx = pos.length / 3;
+  pos.push(0, 0.64, zMin); uvs.push(0.5, 0.0);
+  for (let is = 0; is < nS; is++) {
+    const a = is;
+    idx.push(a, a + 1, rearCenterIdx);
+  }
+
+  const hullGeo = new THREE.BufferGeometry();
+  hullGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  hullGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  hullGeo.setIndex(idx);
+  hullGeo.computeVertexNormals();
+  addMesh(hullGeo, bodyWrapMat, bodyGroup, true);
+
+  // Dark inner chassis floor + wheel-well tubs (so arches look deep & solid!)
+  const underPan = addMesh(new THREE.BoxGeometry(1.54, 0.07, 3.26), darkTrimMat, bodyGroup, false);
+  underPan.position.set(0, 0.25, 0.04);
+
+  // Smooth Curved Bolted Rubber Fender Flare Trim Lips hugging each organic arch!
+  for (const [wz, ar, xBase] of [[1.09, 0.445, 0.99], [-1.09, 0.465, 1.06]]) {
+    for (const side of [-1, 1]) {
+      const archPts = [];
+      const steps = isUltra ? 20 : 12;
+      for (let k = 0; k <= steps; k++) {
+        const ang = -0.06 + (k / steps) * (Math.PI + 0.12);
+        archPts.push([
+          side * (xBase - 0.04 * Math.pow(Math.cos(ang), 2)),
+          0.37 + Math.sin(ang) * ar,
+          wz + Math.cos(ang) * ar,
+        ]);
+      }
+      bodyGroup.add(makeTube(archPts, 0.024, rubberMat, steps, 8));
+
+      // Dark wheel well liner drum inside the arch
+      const linerGeo = new THREE.CylinderGeometry(ar - 0.055, ar - 0.055, 0.28, isUltra ? 20 : 10, 1, true, 0, Math.PI);
+      linerGeo.rotateZ(Math.PI * 0.5);
+      const liner = addMesh(linerGeo, rubberMat, bodyGroup, false);
+      liner.position.set(side * (xBase - 0.24), 0.37, wz);
+
+      // 8 Sleek Chrome Rivets tracing the organic arch lip!
+      if (!isLod1) {
+        for (let r = 0; r < 8; r++) {
+          const ang = 0.20 + (r / 7) * (Math.PI - 0.40);
+          const riv = addMesh(new THREE.SphereGeometry(0.010, 6, 6), chromeMat, bodyGroup, false);
+          riv.position.set(
+            side * (xBase + 0.012 - 0.03 * Math.pow(Math.cos(ang), 2)),
+            0.37 + Math.sin(ang) * (ar + 0.012),
+            wz + Math.cos(ang) * (ar + 0.012)
+          );
+        }
+      }
+    }
+  }
+
+  // =========================================================================
+  // 2. TRUE TEARDROP "HELICOPTER" CANOPY, CURVED DOME ROOF & FLYING BUTTRESSES!
+  //    (Low, sleek 1.28m rally coupe stance — ZERO boxy cabin!)
+  // =========================================================================
+  // Curved Dome Roof (smoothly crowned oval roof panel tapering toward the rear!)
+  {
+    const rU = isUltra ? 18 : 10, rV = isUltra ? 14 : 8;
+    const rPos = [], rUv = [], rIdx = [];
+    for (let j = 0; j <= rV; j++) {
+      const vt = j / rV; // 0 = rear roof edge (z=-0.52), 1 = front header (z=+0.34)
+      const z = -0.52 + (0.34 + 0.52) * vt;
+      const halfW = 0.58 - 0.06 * Math.pow(vt, 1.5);
+      const archY = 1.265 + 0.035 * Math.sin(vt * Math.PI);
+      for (let i = 0; i <= rU; i++) {
+        const ut = i / rU;
+        const s = ut * 2 - 1;
+        const x = s * halfW;
+        const y = archY - 0.042 * (s * s);
+        rPos.push(x, y, z);
+        rUv.push(ut, vt);
+      }
+    }
+    for (let j = 0; j < rV; j++) {
+      for (let i = 0; i < rU; i++) {
+        const a = j * (rU + 1) + i;
+        const b = a + 1;
+        const c = (j + 1) * (rU + 1) + i;
+        const d = c + 1;
+        rIdx.push(a, c, d, a, d, b);
+      }
+    }
+    const roofGeo = new THREE.BufferGeometry();
+    roofGeo.setAttribute('position', new THREE.Float32BufferAttribute(rPos, 3));
+    roofGeo.setAttribute('uv', new THREE.Float32BufferAttribute(rUv, 2));
+    roofGeo.setIndex(rIdx);
+    roofGeo.computeVertexNormals();
+    addMesh(roofGeo, paintBaseMat, bodyGroup, true);
+
+    // Subtle Alitalia roof center stripes following the dome curve
+    const stripePtsG = [[-0.08, 1.275, -0.48], [-0.08, 1.304, -0.09], [-0.08, 1.272, 0.30]];
+    const stripePtsG2 = [[0.08, 1.275, -0.48], [0.08, 1.304, -0.09], [0.08, 1.272, 0.30]];
+    const stripePtsR = [[0.0, 1.278, -0.48], [0.0, 1.308, -0.09], [0.0, 1.275, 0.30]];
+    bodyGroup.add(makeTube(stripePtsG, 0.028, accent1Mat, 12, 6));
+    bodyGroup.add(makeTube(stripePtsG2, 0.028, accent1Mat, 12, 6));
+    bodyGroup.add(makeTube(stripePtsR, 0.024, accent2Mat, 12, 6));
+  }
+
+  // Smooth Curved Teardrop Roof Air Scoop (Lathe/Capsule organic dome, not a box!)
+  const roofScoop = addMesh(new THREE.CapsuleGeometry(0.055, 0.18, 6, 14), paintBaseMat, bodyGroup, true);
+  roofScoop.rotation.x = Math.PI * 0.5;
+  roofScoop.scale.set(2.2, 1.0, 0.78);
+  roofScoop.position.set(0, 1.315, 0.04);
+  const scoopMouth = addMesh(new THREE.CylinderGeometry(0.036, 0.036, 0.03, 14), darkTrimMat, bodyGroup, false);
+  scoopMouth.rotation.x = Math.PI * 0.5;
+  scoopMouth.scale.set(2.6, 1.0, 0.85);
+  scoopMouth.position.set(0, 1.318, 0.18);
+
+  // Sweeping Curved Stratos Roof-Edge Aero Wing (follows roof contour!)
+  const wingCurve = [[-0.60, 1.25, -0.52], [-0.30, 1.31, -0.55], [0, 1.325, -0.56], [0.30, 1.31, -0.55], [0.60, 1.25, -0.52]];
+  bodyGroup.add(makeTube(wingCurve, 0.038, carbonMat, 16, 8));
+
+  // TRUE 180-DEGREE WRAP-AROUND "HELICOPTER" CANOPY WINDSHIELD!
+  function createHelicopterCanopyGeo(vMin, vMax, angSpan, outOffset = 0.0, segU = 32, segV = 8) {
+    const uN = isUltra ? segU : Math.max(10, Math.round(segU * (isLod1 ? 0.4 : 0.65)));
+    const vN = isUltra ? segV : Math.max(2, Math.round(segV * 0.5));
+    const cPos = [], cUv = [], cIdx = [];
+    for (let j = 0; j <= vN; j++) {
+      const vt = j / vN;
+      const v = vMin + (vMax - vMin) * vt;
+      // Smooth curved raked windshield from cowl (y=0.79) up to curved roof dome (y=1.265)!
+      const y = 0.79 + (1.265 - 0.79) * v + 0.025 * Math.sin(v * Math.PI);
+      const rx = 0.76 + (0.55 - 0.76) * Math.pow(v, 0.9) + outOffset;
+      const zBase = 0.34 + (0.14 - 0.34) * v;
+      const rz = 0.52 + (0.21 - 0.52) * Math.pow(v, 0.95) + outOffset;
+      for (let i = 0; i <= uN; i++) {
+        const ut = i / uN;
+        const ang = (ut - 0.5) * angSpan;
+        cPos.push(Math.sin(ang) * rx, y, zBase + Math.cos(ang) * rz);
+        cUv.push(ut, vt);
+      }
+    }
+    for (let j = 0; j < vN; j++) {
+      for (let i = 0; i < uN; i++) {
+        const a = j * (uN + 1) + i;
+        const b = a + 1;
+        const c = (j + 1) * (uN + 1) + i;
+        const d = c + 1;
+        cIdx.push(a, b, d, a, d, c);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(cPos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(cUv, 2));
+    g.setIndex(cIdx);
+    g.computeVertexNormals();
+    return g;
+  }
+
+  addMesh(createHelicopterCanopyGeo(0.0, 1.0, Math.PI * 0.96, 0.0, 34, 8), glassMat, bodyGroup, false);
+  const visorArc = addMesh(createHelicopterCanopyGeo(0.81, 1.0, Math.PI * 0.78, 0.008, 26, 2), visorMat, bodyGroup, false);
+
+  // Curved rubber cowl gasket & slender raked A-pillars hugging the helicopter glass
+  bodyGroup.add(makeTube(
+    [[-0.75, 0.79, 0.38], [-0.48, 0.80, 0.72], [0, 0.80, 0.86], [0.48, 0.80, 0.72], [0.75, 0.79, 0.38]],
+    0.024, rubberMat, 20, 8
+  ));
+
+  // SCULPTED AERODYNAMIC FLYING BUTTRESSES (C-pillars sweeping seamlessly from dome roof to rear haunches!)
+  for (const side of [-1, 1]) {
+    // Slender curved A-pillar
+    bodyGroup.add(makeTube(
+      [[side * 0.75, 0.79, 0.36], [side * 0.67, 1.04, 0.24], [side * 0.56, 1.255, 0.16]],
+      0.026, darkTrimMat, 14, 8
+    ));
+
+    // Curved side door window glass
+    const sideGlass = addMesh(new THREE.PlaneGeometry(0.66, 0.38), glassMat, bodyGroup, false);
+    sideGlass.position.set(side * 0.66, 1.05, -0.08);
+    sideGlass.rotation.y = side * Math.PI * 0.5;
+    sideGlass.rotation.x = side * 0.18;
+
+    // Lofted Aerodynamic Flying Buttress (smooth curved sail tapering from roof down to tail!)
+    const bSeg = isUltra ? 16 : 8;
+    const bPos = [], bIdx = [];
+    for (let j = 0; j <= bSeg; j++) {
+      const t = j / bSeg; // 0 = roof edge (z=-0.42), 1 = rear ducktail (z=-1.68)
+      const z = -0.42 - t * 1.26;
+      const topY = 1.255 - 0.31 * Math.pow(t, 0.88);
+      const botY = 0.87 + 0.06 * t;
+      const xIn = side * (0.50 + 0.08 * t);
+      const xOutTop = side * (0.60 + 0.16 * t);
+      const xOutBot = side * (0.80 + 0.08 * Math.sin(t * Math.PI));
+      const ring = [
+        [xIn, botY, z],
+        [xIn, topY, z],
+        [xOutTop, topY - 0.015, z],
+        [xOutBot, botY, z],
+      ];
+      for (const p of ring) bPos.push(p[0], p[1], p[2]);
+    }
+    for (let j = 0; j < bSeg; j++) {
+      for (let k = 0; k < 4; k++) {
+        const kn = (k + 1) % 4;
+        const a = j * 4 + k, b = j * 4 + kn;
+        const c = (j + 1) * 4 + k, d = (j + 1) * 4 + kn;
+        if (side > 0) bIdx.push(a, b, d, a, d, c);
+        else bIdx.push(a, d, b, a, c, d);
+      }
+    }
+    const bGeo = new THREE.BufferGeometry();
+    bGeo.setAttribute('position', new THREE.Float32BufferAttribute(bPos, 3));
+    bGeo.setIndex(bIdx);
+    bGeo.computeVertexNormals();
+    addMesh(bGeo, paintBaseMat, bodyGroup, true);
+
+    // Sweeping Alitalia racing stripe flowing down the curved buttress!
+    bodyGroup.add(makeTube(
+      [[side * 0.65, 1.18, -0.52], [side * 0.72, 1.07, -1.02], [side * 0.79, 0.96, -1.56]],
+      0.024, accent1Mat, 12, 6
+    ));
+    bodyGroup.add(makeTube(
+      [[side * 0.68, 1.13, -0.52], [side * 0.75, 1.02, -1.02], [side * 0.81, 0.92, -1.56]],
+      0.014, accent2Mat, 12, 6
+    ));
+
+    // Aerodynamic Bullet Vitaloni Door Mirror (smooth Lathe teardrop shell!)
+    const mirProf = [
+      new THREE.Vector2(0.0, 0.08),
+      new THREE.Vector2(0.036, 0.04),
+      new THREE.Vector2(0.048, -0.02),
+      new THREE.Vector2(0.046, -0.06),
+    ];
+    const mirGeo = new THREE.LatheGeometry(mirProf, 14);
+    mirGeo.rotateX(Math.PI * 0.5);
+    const mir = addMesh(mirGeo, accent2Mat, bodyGroup, true);
+    mir.position.set(side * 0.84, 0.89, 0.36);
+    const mirStem = addMesh(new THREE.CylinderGeometry(0.012, 0.018, 0.07, 8), darkTrimMat, bodyGroup, false);
+    mirStem.position.set(side * 0.79, 0.84, 0.36);
+    mirStem.rotation.z = -side * 0.55;
+
+    // Sculpted Side Dino V6 Air Intake Duct (tapered teardrop vent!)
+    const duct = addMesh(new THREE.CapsuleGeometry(0.055, 0.16, 6, 12), carbonMat, bodyGroup, true);
+    duct.rotation.x = Math.PI * 0.5;
+    duct.scale.set(0.85, 1.4, 1.6);
+    duct.position.set(side * 0.91, 0.66, -0.52);
+  }
+
+  // =========================================================================
+  // 3. STREAMLINED 4-LAMP CARELLO NOSE POD, RAZOR SPLITTER & RADIATOR INTAKE
+  // =========================================================================
+  // Sculpted Low-Profile Carbon Front Lip Splitter following the curved nose!
+  bodyGroup.add(makeTube(
+    [[-0.86, 0.25, 1.56], [-0.66, 0.24, 1.92], [0, 0.235, 2.08], [0.66, 0.24, 1.92], [0.86, 0.25, 1.56]],
+    0.032, carbonMat, 22, 8
+  ));
+  bodyGroup.add(makeTube(
+    [[-0.86, 0.24, 1.57], [-0.66, 0.23, 1.94], [0, 0.225, 2.10], [0.66, 0.23, 1.94], [0.86, 0.24, 1.57]],
+    0.012, yellowAccentMat, 22, 6
+  ));
+
+  // Recessed Front Radiator Grille opening nestled cleanly under the razor nose!
+  const radCore = addMesh(new THREE.PlaneGeometry(0.86, 0.095), radMat, bodyGroup, false);
+  radCore.position.set(0, 0.295, 2.02);
+  radCore.rotation.x = 0.18;
+  const towHook = addMesh(new THREE.TorusGeometry(0.054, 0.015, 8, 16), accent2Mat, bodyGroup, false);
+  towHook.position.set(0.42, 0.25, 2.08);
+  towHook.rotation.x = Math.PI * 0.5;
+
+  // Sleek Streamlined 4-Lamp Carello Rally Pod (Teardrop Lathe shells flowing out of the wedge nose!)
+  const podProfile = [
+    new THREE.Vector2(0.00, -0.22),
+    new THREE.Vector2(0.068, -0.14),
+    new THREE.Vector2(0.118, -0.02),
+    new THREE.Vector2(0.130, 0.08),
+    new THREE.Vector2(0.125, 0.12),
+  ];
+  const podShellGeo = new THREE.LatheGeometry(podProfile, isUltra ? 24 : 12);
+  podShellGeo.rotateX(Math.PI * 0.5);
+
+  // Curved carbon eyebrow cowl uniting the 4 teardrop lamp pods!
+  bodyGroup.add(makeTube(
+    [[-0.46, 0.58, 1.68], [-0.22, 0.61, 1.76], [0, 0.62, 1.78], [0.22, 0.61, 1.76], [0.46, 0.58, 1.68]],
+    0.068, carbonMat, 16, 10
+  ));
+
+  const lampXPositions = [-0.39, -0.132, 0.132, 0.39];
+  for (let i = 0; i < 4; i++) {
+    const lx = lampXPositions[i];
+    const lz = 1.76 - Math.abs(lx) * 0.16; // Curved arc following the aerodynamic nose!
+    const ly = 0.635 - Math.abs(lx) * 0.05;
+    const matL = i < 2 ? headLampMatL : headLampMatR;
+
+    const shell = addMesh(podShellGeo, darkTrimMat, bodyGroup, true);
+    shell.position.set(lx, ly, lz);
+    const rim = addMesh(new THREE.TorusGeometry(0.124, 0.015, 10, isUltra ? 24 : 14), chromeMat, bodyGroup, false);
+    rim.position.set(lx, ly, lz + 0.118);
+    const lens = addMesh(new THREE.CircleGeometry(0.116, isUltra ? 24 : 12), matL, bodyGroup, false);
+    lens.position.set(lx, ly, lz + 0.122);
+  }
+
+  // Sport Hood Pins near front clamshell corners
+  const hoodPinRings = [];
+  if (!isLod1) {
+    for (const sx of [-0.54, 0.54]) {
+      const pinBase = addMesh(new THREE.CylinderGeometry(0.024, 0.024, 0.008, 10), chromeMat, bodyGroup, false);
+      pinBase.position.set(sx, 0.555, 1.62); pinBase.rotation.x = 0.28;
+      const ring = addMesh(new THREE.TorusGeometry(0.018, 0.004, 6, 12), chromeMat, bodyGroup, false);
+      ring.position.set(sx, 0.566, 1.62); ring.rotation.x = 0.45;
+      hoodPinRings.push(ring);
+    }
+  }
+
+  // =========================================================================
+  // 4. EXPOSED FERRARI DINO V6, CURVED LOUVERS, KAMM TAIL & FERRARI TAILLIGHTS
+  // =========================================================================
+  if (!isLod1) {
+    const block = addMesh(new THREE.BoxGeometry(0.68, 0.14, 0.48), steelMat, bodyGroup, false);
+    block.position.set(0, 0.82, -1.02);
+    for (const zOff of [-0.88, -1.16]) {
+      const camCover = addMesh(new THREE.CapsuleGeometry(0.055, 0.56, 6, 10), dinoRedMat, bodyGroup, false);
+      camCover.rotation.z = Math.PI * 0.5;
+      camCover.position.set(0, 0.90, zOff);
+    }
+    for (let i = 0; i < 3; i++) {
+      const tx = -0.17 + i * 0.17;
+      for (const dz of [-0.048, 0.048]) {
+        const stack = addMesh(new THREE.CylinderGeometry(0.032, 0.022, 0.10, 12), wheelGoldMat, bodyGroup, false);
+        stack.position.set(tx, 0.93, -1.02 + dz);
+      }
+      bodyGroup.add(makeTube([[-0.34, 0.88, -1.02], [tx * 0.5, 0.95, -0.94], [tx, 0.92, -0.88]], 0.005, wireYellowMat, 8, 5));
+    }
+  }
+
+  // 7 Sleek Engine Deck Louvers nestled cleanly between the flying buttresses
+  for (let i = 0; i < 7; i++) {
+    const t = i / 6;
+    const louver = addMesh(new THREE.BoxGeometry(0.96, 0.020, 0.115), carbonMat, bodyGroup, true);
+    louver.position.set(0, 1.18 - t * 0.25, -0.56 - t * 0.96);
+    louver.rotation.x = 0.36;
+  }
+
+  // Curved Red Ducktail Lip along the integral sculpted rear spoiler edge!
+  bodyGroup.add(makeTube(
+    [[-0.78, 0.99, -1.75], [-0.40, 1.03, -1.79], [0, 1.04, -1.80], [0.40, 1.03, -1.79], [0.78, 0.99, -1.75]],
+    0.020, accent2Mat, 16, 8
+  ));
+
+  // Recessed Kamm Tail Black Fascia + Cooling Mesh + Twin Round Ferrari Taillights + TO M54000 Plate!
+  const rearFascia = addMesh(new THREE.BoxGeometry(1.52, 0.32, 0.06), carbonMat, bodyGroup, true);
+  rearFascia.position.set(0, 0.68, -1.79);
+  const rearMesh = addMesh(new THREE.PlaneGeometry(0.76, 0.18), radMat, bodyGroup, false);
+  rearMesh.position.set(0, 0.69, -1.825); rearMesh.rotation.y = Math.PI;
+
+  for (const side of [-1, 1]) {
+    const bezel = addMesh(new THREE.TorusGeometry(0.115, 0.018, 10, 24), chromeMat, bodyGroup, false);
+    bezel.position.set(side * 0.56, 0.69, -1.828);
+    const outerRing = addMesh(new THREE.CylinderGeometry(0.108, 0.108, 0.034, 22), brakeLensMat, bodyGroup, false);
+    outerRing.rotation.x = Math.PI * 0.5; outerRing.position.set(side * 0.56, 0.69, -1.818);
+    const innerAmber = addMesh(new THREE.CylinderGeometry(0.054, 0.054, 0.044, 18), amberLensMat, bodyGroup, false);
+    innerAmber.rotation.x = Math.PI * 0.5; innerAmber.position.set(side * 0.56, 0.69, -1.824);
+  }
+
+  const rearPlate = addMesh(new THREE.PlaneGeometry(0.42, 0.115), plateMat, bodyGroup, false);
+  rearPlate.position.set(0, 0.45, -1.805); rearPlate.rotation.y = Math.PI;
+
+  // Sleek Carbon Rear Diffuser + Twin Heat-Blued Titanium Exhaust Tips!
+  const diffPlate = addMesh(new THREE.BoxGeometry(1.36, 0.04, 0.24), carbonMat, bodyGroup, false);
+  diffPlate.position.set(0, 0.27, -1.75); diffPlate.rotation.x = 0.22;
+  for (const fx of [-0.54, -0.32, 0.32, 0.54]) {
+    const fin = addMesh(new THREE.BoxGeometry(0.020, 0.11, 0.18), carbonMat, bodyGroup, false);
+    fin.position.set(fx, 0.27, -1.79);
+  }
+
+  const exhaustTips = [];
+  for (const sx of [-0.105, 0.105]) {
+    const tip = addMesh(new THREE.CylinderGeometry(0.048, 0.044, 0.26, 16), exhaustTipMat, bodyGroup, false);
+    tip.rotation.x = Math.PI * 0.5; tip.position.set(sx, 0.25, -1.86);
+    const blueRing = addMesh(new THREE.CylinderGeometry(0.050, 0.050, 0.070, 16), exhaustBlueMat, bodyGroup, false);
+    blueRing.rotation.x = Math.PI * 0.5; blueRing.position.set(sx, 0.25, -1.955);
+    const bore = addMesh(new THREE.CylinderGeometry(0.036, 0.036, 0.030, 14), louverMat, bodyGroup, false);
+    bore.rotation.x = Math.PI * 0.5; bore.position.set(sx, 0.25, -1.985);
+    exhaustTips.push(tip);
+  }
+
+  // Red Rally Mudflaps tucked behind rear & front arches
+  for (const [zFlap, xFlap, wFlap] of [[-1.56, 0.90, 0.34], [0.60, 0.84, 0.24]]) {
+    for (const side of [-1, 1]) {
+      const flap = addMesh(new THREE.BoxGeometry(wFlap, 0.24, 0.016), accent2Mat, bodyGroup, false);
+      flap.position.set(side * xFlap, 0.21, zFlap); flap.rotation.x = -0.14;
+      const stripe = addMesh(new THREE.BoxGeometry(wFlap * 0.92, 0.032, 0.020), paintBaseMat, bodyGroup, false);
+      stripe.position.set(side * xFlap, 0.17, zFlap); stripe.rotation.x = -0.14;
+    }
+  }
+
+  // Roof Whip Antenna w/ Spring Base & Red Tip Ball
+  const antennaPivot = new THREE.Group();
+  antennaPivot.position.set(0.30, 1.28, -0.10);
+  bodyGroup.add(antennaPivot);
+  const antSpring = addMesh(new THREE.CylinderGeometry(0.018, 0.024, 0.07, 10), chromeMat, antennaPivot, false);
+  antSpring.position.y = 0.035;
+  const antRod = addMesh(new THREE.CylinderGeometry(0.0045, 0.010, 0.78, 8), darkTrimMat, antennaPivot, false);
+  antRod.position.y = 0.43;
+  const antBall = addMesh(new THREE.SphereGeometry(0.020, 10, 8), accent2Mat, antennaPivot, false);
+  antBall.position.y = 0.82;
+
+  // Single-Arm Center-Mount Stratos Windshield Wiper
+  const wiperPivot = new THREE.Group();
+  wiperPivot.position.set(0.0, 0.80, 0.85);
+  bodyGroup.add(wiperPivot);
+  const wiperArm = addMesh(new THREE.BoxGeometry(0.020, 0.52, 0.014), darkTrimMat, wiperPivot, false);
+  wiperArm.position.set(-0.07, 0.21, -0.14);
+  wiperArm.rotation.x = -0.62; wiperArm.rotation.z = -0.26;
+
+  // =========================================================================
+  // 5. SPORTY COCKPIT + WHITE 14-TUBE ROLL CAGE + LIVE VEGLIA 5-DIAL CLUSTER
+  //    (STRICTLY ZERO PEOPLE / ZERO DRIVER HANDS / NO DUPLICATE MIRROR!)
+  // =========================================================================
+  const cockpitGroup = new THREE.Group();
+  cockpitGroup.name = 'stratos_cockpit';
+  bodyGroup.add(cockpitGroup);
+
+  const dashBase = addMesh(new THREE.CapsuleGeometry(0.11, 1.12, 6, 12), alcantaraMat, cockpitGroup, false);
+  dashBase.rotation.z = Math.PI * 0.5;
+  dashBase.scale.set(1.0, 1.0, 1.5);
+  dashBase.position.set(0, 0.79, 0.44);
+
+  const binnacle = addMesh(new THREE.CapsuleGeometry(0.075, 0.36, 6, 12), alcantaraMat, cockpitGroup, false);
+  binnacle.rotation.z = Math.PI * 0.5;
+  binnacle.position.set(0.32, 0.90, 0.42);
+
+  // Live 5-Dial Veglia Borletti Instrument Cluster
+  const dashCanvas = document.createElement('canvas');
+  dashCanvas.width = 512; dashCanvas.height = 128;
+  const dashCtx = dashCanvas.getContext('2d');
+  const dashTex = new THREE.CanvasTexture(dashCanvas);
+  dashTex.colorSpace = THREE.SRGBColorSpace;
+  dynamicDisposables.texs.push(dashTex);
+  const dashMat = new THREE.MeshBasicMaterial({ map: dashTex });
+  dashMat.userData.preserveRef = true;
+  dynamicDisposables.mats.push(dashMat);
+
+  const dashScreen = addMesh(new THREE.PlaneGeometry(0.44, 0.11), dashMat, cockpitGroup, false);
+  dashScreen.position.set(0.32, 0.895, 0.34);
+  dashScreen.rotation.y = Math.PI; dashScreen.rotation.x = 0.14;
+
+  // Halda Tripmaster on co-driver dash
+  const halda = addMesh(new THREE.BoxGeometry(0.28, 0.11, 0.14), carbonMat, cockpitGroup, false);
+  halda.position.set(-0.32, 0.88, 0.44);
+  const haldaFace = addMesh(new THREE.PlaneGeometry(0.24, 0.095), haldaMat, cockpitGroup, false);
+  haldaFace.position.set(-0.32, 0.88, 0.368); haldaFace.rotation.y = Math.PI;
+
+  // Deep-Dish 3-Spoke Suede Steering Wheel
+  const wheelPivot = new THREE.Group();
+  wheelPivot.position.set(0.32, 0.84, 0.14);
+  wheelPivot.rotation.x = -0.34;
+  cockpitGroup.add(wheelPivot);
+  addMesh(new THREE.TorusGeometry(0.155, 0.022, 12, isUltra ? 28 : 16), rubberMat, wheelPivot, false);
+  const swMarker = addMesh(new THREE.TorusGeometry(0.155, 0.025, 8, 10, 0.28), yellowAccentMat, wheelPivot, false);
+  swMarker.rotation.z = Math.PI * 0.5 - 0.14;
+  const swHub = addMesh(new THREE.CylinderGeometry(0.042, 0.046, 0.048, 14), darkTrimMat, wheelPivot, false);
+  swHub.rotation.x = Math.PI * 0.5;
+  const swHorn = addMesh(new THREE.CylinderGeometry(0.026, 0.026, 0.054, 12), accent2Mat, wheelPivot, false);
+  swHorn.rotation.x = Math.PI * 0.5;
+  for (const ang of [Math.PI, -Math.PI * 0.18, -Math.PI * 0.82]) {
+    const sp = addMesh(new THREE.BoxGeometry(0.028, 0.125, 0.010), chromeMat, wheelPivot, false);
+    sp.position.set(Math.cos(ang) * 0.075, Math.sin(ang) * 0.075, 0.014);
+    sp.rotation.z = ang - Math.PI * 0.5;
+  }
+
+  // Hydraulic Handbrake & Dog-Leg Shifter
+  const shifterRod = addMesh(new THREE.CylinderGeometry(0.009, 0.012, 0.24, 8), chromeMat, cockpitGroup, false);
+  shifterRod.position.set(0.05, 0.60, 0.16); shifterRod.rotation.x = 0.15;
+  const shiftKnob = addMesh(new THREE.SphereGeometry(0.026, 12, 10), chromeMat, cockpitGroup, false);
+  shiftKnob.position.set(0.05, 0.72, 0.18);
+  const hbLever = addMesh(new THREE.CylinderGeometry(0.011, 0.013, 0.28, 8), accent2Mat, cockpitGroup, false);
+  hbLever.position.set(-0.05, 0.62, 0.05); hbLever.rotation.x = -0.40;
+
+  // Sculpted Curved Racing Bucket Seats w/ 4-Point Sabelt Harnesses (ZERO people!)
+  for (const sx of [-0.32, 0.32]) {
+    const seatBack = addMesh(new THREE.CapsuleGeometry(0.17, 0.34, 6, 12), seatMat, cockpitGroup, false);
+    seatBack.scale.set(1.2, 1.0, 0.42);
+    seatBack.position.set(sx, 0.75, -0.26); seatBack.rotation.x = -0.22;
+    for (const hx of [-0.09, 0.09]) {
+      const strap = addMesh(new THREE.BoxGeometry(0.045, 0.42, 0.018), accent1Mat, cockpitGroup, false);
+      strap.position.set(sx + hx, 0.75, -0.20); strap.rotation.x = -0.22;
+    }
+  }
+
+  // Full White Tubular FIA Roll Cage (fitted cleanly inside the sleek 1.26m dome!)
+  const cageTubes = [
+    [[-0.54, 0.38, -0.36], [-0.54, 1.21, -0.36], [0.54, 1.21, -0.36], [0.54, 0.38, -0.36]],
+    [[-0.50, 1.21, 0.16], [0.50, 1.21, 0.16]],
+    [[-0.54, 1.21, -0.36], [-0.50, 1.21, 0.16]],
+    [[0.54, 1.21, -0.36], [0.50, 1.21, 0.16]],
+    [[-0.50, 1.21, 0.16], [-0.66, 0.80, 0.38], [-0.66, 0.38, 0.38]],
+    [[0.50, 1.21, 0.16], [0.66, 0.80, 0.38], [0.66, 0.38, 0.38]],
+    [[-0.50, 1.18, -0.36], [0.50, 0.42, -0.36]],
+    [[0.50, 1.18, -0.36], [-0.50, 0.42, -0.36]],
+    [[-0.52, 0.80, -0.36], [0.52, 0.80, -0.36]],
+    [[-0.50, 1.16, -0.36], [-0.50, 0.86, -1.04]],
+    [[0.50, 1.16, -0.36], [0.50, 0.86, -1.04]],
+  ];
+  for (const pts of cageTubes) cockpitGroup.add(makeTube(pts, 0.024, cageMat, 12, 8));
+
+  // =========================================================================
+  // 6. STAGGERED PIRELLI P7 GRAVEL TIRES + GOLDEN 5-SPOKE CAMPAGNOLO RIMS
+  //    + BREMBO RED CALIPERS + 3D HELICAL YELLOW COILOVERS!
+  // =========================================================================
+  const wheels = [];
+  const wheelMeshes = [];
+  const frontPivots = [];
+  const suspAssemblies = [];
+  const wheelSpec = [
+    { x: -0.92, z: +1.09, isFront: true,  side: -1, rad: 0.365, width: 0.26 },
+    { x: +0.92, z: +1.09, isFront: true,  side: +1, rad: 0.365, width: 0.26 },
+    { x: -0.98, z: -1.09, isFront: false, side: -1, rad: 0.385, width: 0.34 },
+    { x: +0.98, z: -1.09, isFront: false, side: +1, rad: 0.385, width: 0.34 },
+  ];
+
+  function createCoilSpringGeo(radius, height, turns) {
+    const pts = [];
+    const steps = isUltra ? 48 : 24;
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const a = t * turns * Math.PI * 2;
+      pts.push(new THREE.Vector3(Math.cos(a) * radius, t * height, Math.sin(a) * radius));
+    }
+    return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), steps, 0.013, 6, false);
+  }
+  const sharedSpringGeo = !isLod1 ? createCoilSpringGeo(0.044, 0.26, 6) : null;
+
+  for (const ws of wheelSpec) {
+    const suspPivot = new THREE.Group();
+    suspPivot.position.set(ws.x, ws.rad, ws.z);
+    suspPivot.userData.noMerge = true;
+    suspPivot.userData.animated = true;
+    root.add(suspPivot);
+
+    if (!isLod1) {
+      const strutGroup = new THREE.Group();
+      strutGroup.position.set(-ws.side * (ws.width * 0.55 + 0.06), 0.04, 0);
+      strutGroup.rotation.z = ws.side * 0.18;
+      suspPivot.add(strutGroup);
+      addMesh(sharedSpringGeo, springMat, strutGroup, false);
+      const damper = addMesh(new THREE.CylinderGeometry(0.017, 0.017, 0.30, 8), chromeMat, strutGroup, false);
+      damper.position.y = 0.13;
+    }
+
+    const steerPivot = new THREE.Group();
+    suspPivot.add(steerPivot);
+    if (ws.isFront) frontPivots.push(steerPivot);
+
+    const rotorMat = ws.isFront ? frontRotorMat : rearRotorMat;
+    const rotor = addMesh(new THREE.CylinderGeometry(ws.rad * 0.56, ws.rad * 0.56, 0.032, 22), rotorMat, steerPivot, false);
+    rotor.rotation.z = Math.PI * 0.5; rotor.position.x = -ws.side * 0.02;
+    const caliper = addMesh(new THREE.CapsuleGeometry(0.038, 0.075, 6, 10), caliperMat, steerPivot, false);
+    caliper.position.set(-ws.side * 0.025, 0.04, ws.isFront ? -ws.rad * 0.44 : ws.rad * 0.44);
+
+    const spinGroup = new THREE.Group();
+    steerPivot.add(spinGroup);
+
+    const hw = ws.width * 0.5;
+    const rRim = ws.rad * 0.63;
+    const tireProf = [
+      new THREE.Vector2(rRim, -hw * 0.90),
+      new THREE.Vector2(ws.rad * 0.85, -hw),
+      new THREE.Vector2(ws.rad * 0.97, -hw * 0.88),
+      new THREE.Vector2(ws.rad, -hw * 0.52),
+      new THREE.Vector2(ws.rad, +hw * 0.52),
+      new THREE.Vector2(ws.rad * 0.97, +hw * 0.88),
+      new THREE.Vector2(ws.rad * 0.85, +hw),
+      new THREE.Vector2(rRim, +hw * 0.90),
+    ];
+    const tireGeo = new THREE.LatheGeometry(tireProf, isUltra ? 48 : (isLod1 ? 16 : 28));
+    tireGeo.rotateZ(Math.PI * 0.5);
+    addMesh(tireGeo, tireMat, spinGroup, true);
+
+    const swRing = addMesh(new THREE.RingGeometry(rRim * 0.98, ws.rad * 0.95, isUltra ? 40 : 20), sidewallMat, spinGroup, false);
+    swRing.rotation.y = ws.side > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
+    swRing.position.x = ws.side * (hw * 0.99);
+
+    if (!isLod1) {
+      const lugCount = isUltra ? 28 : 16;
+      const lugGeo = new THREE.BoxGeometry(ws.width * 0.40, 0.020, 0.032);
+      for (let t = 0; t < lugCount; t++) {
+        const a = (t / lugCount) * Math.PI * 2;
+        for (const sideL of [-1, 1]) {
+          const lug = new THREE.Mesh(lugGeo, tireMat);
+          lug.position.set(sideL * ws.width * 0.22, Math.cos(a) * (ws.rad + 0.004), Math.sin(a) * (ws.rad + 0.004));
+          lug.rotation.x = a; lug.rotation.y = sideL * 0.24;
+          spinGroup.add(lug);
+        }
+      }
+    }
+
+    const rimProf = [
+      new THREE.Vector2(rRim * 0.96, hw * 0.92),
+      new THREE.Vector2(rRim * 1.02, hw * 0.92),
+      new THREE.Vector2(rRim * 1.02, -hw * 0.72),
+      new THREE.Vector2(rRim * 0.88, -hw * 0.72),
+      new THREE.Vector2(rRim * 0.88, hw * 0.35),
+      new THREE.Vector2(rRim * 0.96, hw * 0.92),
+    ];
+    const rimGeo = new THREE.LatheGeometry(rimProf, isUltra ? 40 : 18);
+    rimGeo.rotateZ(ws.side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5);
+    addMesh(rimGeo, wheelGoldMat, spinGroup, false);
+
+    const hub = addMesh(new THREE.CylinderGeometry(rRim * 0.30, rRim * 0.34, 0.075, 18), wheelGoldMat, spinGroup, false);
+    hub.rotation.z = Math.PI * 0.5; hub.position.x = ws.side * (hw * 0.44);
+    const centerCap = addMesh(new THREE.CylinderGeometry(rRim * 0.16, rRim * 0.16, 0.090, 14), chromeMat, spinGroup, false);
+    centerCap.rotation.z = Math.PI * 0.5; centerCap.position.x = ws.side * (hw * 0.48);
+    const capDot = addMesh(new THREE.CylinderGeometry(rRim * 0.08, rRim * 0.08, 0.096, 12), accent2Mat, spinGroup, false);
+    capDot.rotation.z = Math.PI * 0.5; capDot.position.x = ws.side * (hw * 0.49);
+
+    const spokeGeo = new THREE.CapsuleGeometry(0.044, rRim * 0.64, 4, 10);
+    spokeGeo.scale(0.60, 1.0, 1.28);
+    for (let s = 0; s < 5; s++) {
+      const ang = (s / 5) * Math.PI * 2;
+      const spoke = addMesh(spokeGeo, wheelGoldMat, spinGroup, false);
+      spoke.position.set(ws.side * (hw * 0.44), Math.cos(ang) * rRim * 0.48, Math.sin(ang) * rRim * 0.48);
+      spoke.rotation.x = ang;
+      if (!isLod1) {
+        const lugNut = addMesh(new THREE.CylinderGeometry(0.011, 0.011, 0.036, 6), chromeMat, spinGroup, false);
+        lugNut.rotation.z = Math.PI * 0.5;
+        lugNut.position.set(ws.side * (hw * 0.54), Math.cos(ang + 0.31) * rRim * 0.22, Math.sin(ang + 0.31) * rRim * 0.22);
+      }
+    }
+
+    wheels.push(spinGroup);
+    wheelMeshes.push(spinGroup);
+    suspAssemblies.push({ pivot: suspPivot, baseY: ws.rad, isFront: ws.isFront, side: ws.side });
+  }
+
+  // =========================================================================
+  // 7. DYNAMIC ANIMATION & LIVE VEGLIA 5-DIAL INSTRUMENT API
+  // =========================================================================
+  let lastDashUpdate = -1, lastGear = -99, lastRpmBucket = -1, lastSpdBucket = -1, wiperTimer = 0;
+
+  function drawVegliaCluster(rpmNorm, speedKmh, gear) {
+    const w = 512, h = 128;
+    dashCtx.fillStyle = '#0d0f13'; dashCtx.fillRect(0, 0, w, h);
+    const tx = 86, ty = 66, tr = 52;
+    dashCtx.fillStyle = '#15181f'; dashCtx.beginPath(); dashCtx.arc(tx, ty, tr, 0, Math.PI * 2); dashCtx.fill();
+    dashCtx.strokeStyle = '#d4dae4'; dashCtx.lineWidth = 4; dashCtx.stroke();
+    dashCtx.strokeStyle = '#ef4444'; dashCtx.lineWidth = 6; dashCtx.beginPath(); dashCtx.arc(tx, ty, tr - 7, -0.35, 0.55); dashCtx.stroke();
+    const tAng = Math.PI * 0.78 + Math.min(1, Math.max(0, rpmNorm)) * Math.PI * 1.44;
+    dashCtx.strokeStyle = '#ff5722'; dashCtx.lineWidth = 4; dashCtx.beginPath(); dashCtx.moveTo(tx, ty);
+    dashCtx.lineTo(tx + Math.cos(tAng) * (tr - 10), ty + Math.sin(tAng) * (tr - 10)); dashCtx.stroke();
+    dashCtx.fillStyle = '#e5e7eb'; dashCtx.font = 'bold 11px sans-serif'; dashCtx.textAlign = 'center';
+    dashCtx.fillText('VEGLIA RPM', tx, ty + 28);
+
+    const sx = 204, sy = 66, sr = 52;
+    dashCtx.fillStyle = '#15181f'; dashCtx.beginPath(); dashCtx.arc(sx, sy, sr, 0, Math.PI * 2); dashCtx.fill();
+    dashCtx.strokeStyle = '#d4dae4'; dashCtx.lineWidth = 4; dashCtx.stroke();
+    const sAng = Math.PI * 0.78 + Math.min(1, Math.max(0, speedKmh / 240)) * Math.PI * 1.44;
+    dashCtx.strokeStyle = '#ffffff'; dashCtx.lineWidth = 3.5; dashCtx.beginPath(); dashCtx.moveTo(sx, sy);
+    dashCtx.lineTo(sx + Math.cos(sAng) * (sr - 10), sy + Math.sin(sAng) * (sr - 10)); dashCtx.stroke();
+    dashCtx.fillStyle = '#facc15'; dashCtx.font = 'bold 16px monospace'; dashCtx.fillText(`${Math.round(speedKmh)}`, sx, sy + 24);
+    dashCtx.fillStyle = '#9ca3af'; dashCtx.font = 'bold 10px sans-serif'; dashCtx.fillText('KM/H', sx, sy + 36);
+
+    dashCtx.fillStyle = '#141a14'; dashCtx.fillRect(272, 22, 62, 68);
+    dashCtx.strokeStyle = rpmNorm > 0.88 ? '#ef4444' : '#22c55e'; dashCtx.lineWidth = 3.5; dashCtx.strokeRect(272, 22, 62, 68);
+    dashCtx.fillStyle = rpmNorm > 0.88 ? '#ff4444' : '#fde047'; dashCtx.font = '900 44px monospace';
+    dashCtx.fillText(gear < 0 ? 'R' : (gear === 0 ? 'N' : String(gear)), 303, 70);
+
+    for (const [ax, label, val] of [[384, 'OIL', 0.68], [462, 'H2O', 0.52]]) {
+      dashCtx.fillStyle = '#15181f'; dashCtx.beginPath(); dashCtx.arc(ax, 66, 30, 0, Math.PI * 2); dashCtx.fill();
+      dashCtx.strokeStyle = '#94a3b8'; dashCtx.lineWidth = 3; dashCtx.stroke();
+      const aA = Math.PI * 0.85 + val * Math.PI * 1.3;
+      dashCtx.strokeStyle = '#22c55e'; dashCtx.lineWidth = 3; dashCtx.beginPath(); dashCtx.moveTo(ax, 66);
+      dashCtx.lineTo(ax + Math.cos(aA) * 20, 66 + Math.sin(aA) * 20); dashCtx.stroke();
+      dashCtx.fillStyle = '#cbd5e1'; dashCtx.font = 'bold 11px sans-serif'; dashCtx.fillText(label, ax, 86);
+    }
+    dashTex.needsUpdate = true;
+  }
+
+  drawVegliaCluster(0.18, 0, 1);
+
+  return {
+    root,
+    bodyGroup,
+    wheels,
+    wheelMeshes,
+    exhaustTips,
+    modelType: 'stratos',
+    setLights(on, _highBeam = false, isNight = false) {
+      const intensity = on ? (isNight ? 2.4 : 1.5) : 0.15;
+      headLampMatL.emissiveIntensity = intensity;
+      headLampMatR.emissiveIntensity = intensity;
+    },
+    setBrakes(braking) {
+      brakeLensMat.emissiveIntensity = braking ? 2.6 : 0.55;
+    },
+    setSteer(angleRad) {
+      const clamped = Math.max(-0.55, Math.min(0.55, angleRad));
+      for (const fp of frontPivots) fp.rotation.y = clamped;
+    },
+    spinWheels(deltaRad) {
+      for (const w of wheels) w.rotation.x += deltaRad;
+    },
+    setSuspension(pitchRad, rollRad, heaveM = 0) {
+      bodyGroup.rotation.x = pitchRad;
+      bodyGroup.rotation.z = rollRad;
+      bodyGroup.position.y = heaveM;
+      for (const s of suspAssemblies) {
+        const pitchOff = (s.isFront ? -1 : 1) * pitchRad * 0.65;
+        const rollOff = s.side * rollRad * 0.45;
+        s.pivot.position.y = Math.max(s.baseY - 0.10, s.baseY - heaveM * 0.45 + pitchOff + rollOff);
+      }
+      antennaPivot.rotation.x = -pitchRad * 1.9;
+      antennaPivot.rotation.z = -rollRad * 1.9;
+    },
+    setBrakeGlow(frontHeat, rearHeat) {
+      frontRotorMat.emissiveIntensity = Math.max(0, Math.min(2.2, frontHeat * 2.2));
+      rearRotorMat.emissiveIntensity = Math.max(0, Math.min(2.2, rearHeat * 2.2));
+    },
+    setCockpitMode(inCockpit) {
+      glassMat.opacity = inCockpit ? 0.12 : 0.32;
+      visorArc.visible = !inCockpit;
+    },
+    updateCockpit(dt, state = {}) {
+      const steerNorm = state.steerNorm || 0;
+      wheelPivot.rotation.z = -steerNorm * 1.65;
+      const rpmNorm = state.rpmNorm ?? 0.15;
+      const speedKmh = state.speedKmh ?? 0;
+      const gear = state.gear ?? 1;
+      const rpmBucket = Math.round(rpmNorm * 32);
+      const spdBucket = Math.round(speedKmh / 2);
+      lastDashUpdate += dt;
+      if (lastDashUpdate > 0.08 || gear !== lastGear || rpmBucket !== lastRpmBucket || spdBucket !== lastSpdBucket) {
+        lastDashUpdate = 0; lastGear = gear; lastRpmBucket = rpmBucket; lastSpdBucket = spdBucket;
+        drawVegliaCluster(rpmNorm, speedKmh, gear);
+      }
+      if (state.isRaining) {
+        wiperTimer += dt * 4.5;
+        wiperPivot.rotation.z = Math.sin(wiperTimer) * 0.55;
+      } else {
+        wiperPivot.rotation.z *= Math.max(0, 1 - dt * 6);
+      }
+      for (let i = 0; i < hoodPinRings.length; i++) {
+        hoodPinRings[i].rotation.x = 0.45 + Math.sin(performance.now() * 0.012 + i) * Math.min(0.35, speedKmh * 0.002);
+      }
+    },
+    dispose() {
+      root.traverse((obj) => {
+        if (obj.geometry) obj.geometry.dispose();
+        if (obj.material && !obj.material.userData?.preserveRef) {
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (const m of mats) m.dispose();
+        }
+      });
+      for (const t of dynamicDisposables.texs) if (t && t.dispose) t.dispose();
+      for (const m of dynamicDisposables.mats) if (m && m.dispose) m.dispose();
+    },
+  };
+}
+
+return { createStratosRallyCar, STRATOS_LIVERIES };
+})();
+
 // === js/game/VehicleCatalog.js ===
 const __m18 = (() => {
 /**
@@ -15888,6 +17321,7 @@ const __m18 = (() => {
  */
 /* external three */
 const {  createRallyCar80s  } = __m19;
+const {  createStratosRallyCar  } = __m20;
 const LIVERY_OPTIONS = [
   { key: 'red', label: '#4 TURBO (Красный)', swatch: '#c41d16', defaultClass: '4wd' },
   { key: 'blue', label: '#7 RALLY (Синий)', swatch: '#2162c4', defaultClass: '4wd' },
@@ -15923,6 +17357,59 @@ function createWrappedRallyCar80s(opts = {}) {
   wrapper.userData.setSteerAngle = (rad) => {
     car.setSteer(rad);
   };
+  wrapper.userData.setLights = (headlightsOn, brakeLightsOn, brokenL = false, brokenR = false) => {
+    car.setLights(!!headlightsOn, !!brokenL, !!brokenR);
+    car.setBrakes(!!brakeLightsOn);
+  };
+  wrapper.userData.applyPhysicsWheels = (visualOffsetsY, wheelOmegas, dt) => {
+    for (let i = 0; i < 4; i++) {
+      const piv = wheelPivots[i];
+      if (piv) piv.position.y = wheelBaseY[i] + visualOffsetsY[i];
+      const w = car.wheels[i];
+      if (w) w.rotation.x += wheelOmegas[i] * dt;
+    }
+    if (car.setSuspensionOffsets) car.setSuspensionOffsets(visualOffsetsY);
+  };
+  wrapper.userData.updateDynamicBody = (dt, state) => {
+    if (car.updateDynamicBody) car.updateDynamicBody(dt, state);
+    if (car.root && car.root.userData) {
+      wrapper.userData.wiperSweep = car.root.userData.wiperSweep || 0;
+    }
+  };
+  wrapper.userData.updateCockpit = (dt, state) => {
+    if (car.updateCockpit) car.updateCockpit(dt, state);
+  };
+  wrapper.userData.setCockpitMode = (isCockpit) => {
+    if (car.setCockpitMode) car.setCockpitMode(isCockpit);
+  };
+  wrapper.userData.dispose = () => car.dispose(false);
+
+  return wrapper;
+}
+
+function createWrappedStratosRallyCar(opts = {}) {
+  const livery = (opts.livery === 'red' || opts.livery === 'blue') ? opts.livery : 'alitalia';
+  const car = createStratosRallyCar(THREE, {
+    livery,
+    quality: opts.isRival ? 'lod1' : (opts.quality || 'mobile'),
+  });
+
+  const wrapper = new THREE.Group();
+  wrapper.name = 'Group4_StratosHF_Root';
+  car.root.rotation.y = Math.PI;
+  wrapper.add(car.root);
+
+  car.setLights(opts.headlightsOn !== undefined ? opts.headlightsOn : true);
+  car.setBrakes(!!opts.brakeLightsOn);
+
+  const wheelPivots = car.wheels.map((w) => (w ? w.parent : null));
+  const wheelBaseY = wheelPivots.map((p) => (p ? p.position.y : 0.39));
+
+  wrapper.userData.car80s = car;
+  wrapper.userData.wiperPivots = car.wiperPivots || null;
+  wrapper.userData.exhaustPivot = car.exhaustPivot || null;
+  wrapper.userData.wiperSweep = 0;
+  wrapper.userData.setSteerAngle = (rad) => car.setSteer(rad);
   wrapper.userData.setLights = (headlightsOn, brakeLightsOn, brokenL = false, brokenR = false) => {
     car.setLights(!!headlightsOn, !!brokenL, !!brokenR);
     car.setBrakes(!!brakeLightsOn);
@@ -16014,6 +17501,38 @@ const VEHICLE_CATALOG = [
       return createWrappedRallyCar80s(opts);
     },
   },
+  {
+    id: 'stratos',
+    name: 'STRATOS V6 #1',
+    classTag: 'GROUP 4 · MR V6',
+    description: 'Среднемоторный клин Lancia Stratos HF (910 кг, база 2.18 м, 43/57, Dino V6 8000 об/мин): мгновенный вход в поворот и мощнейший зацеп на выходе.',
+    defaultLivery: 'classic',
+    supportsLightPod: true,
+    cockpitEye: { eyeRight: -0.32, eyeRightPortrait: -0.26, eyeFwd: -0.04, eyeUp: 1.09, lookDrop: 0.72 },
+    cockpitMirrorPos: { x: 0, y: 1.19, z: -0.38 },
+    audio: { enginePitchMul: 1.42, turboScale: 0.0, gearboxScale: 0.82 },
+    stats: {
+      speed: 91,
+      accel: 92,
+      handling: 98,
+      drift: 97,
+      nitro: 86,
+    },
+    physics: {
+      maxSpeedMs: 56.5,
+      engineForce: 20.2,
+      brakeForce: 28.0,
+      turnRate: 2.68,
+      gripLat: 10.1,
+      driftGripLat: 4.0,
+      nitroBoost: 14.5,
+      suspensionStiffness: 0.94,
+      wheelBase: 2.18,
+    },
+    createMesh(opts = {}) {
+      return createWrappedStratosRallyCar(opts);
+    },
+  },
 ];
 
 function getVehicleById(id) {
@@ -16025,7 +17544,7 @@ return { getVehicleById, LIVERY_OPTIONS, VEHICLE_CATALOG };
 })();
 
 // === js/game/StageCatalog.js ===
-const __m20 = (() => {
+const __m21 = (() => {
 /**
  * GOLDEN HARVEST RALLY 3D — StageCatalog.js (v30 — Golden Harvest Countryside Stage)
  * One large-scale (~3.2 km, 5 sectors) sunlit countryside rally stage using the
@@ -16066,7 +17585,7 @@ return { getStageById, STAGE_CATALOG };
 })();
 
 // === js/world/SeededTrackGen.js ===
-const __m22 = (() => {
+const __m23 = (() => {
 /**
  * GOLDEN HARVEST RALLY 3D — SeededTrackGen.js
  * Deterministic seeded procedural rally track generator supporting:
@@ -16928,7 +18447,7 @@ return { normalizeSeed, randomSeedCode, cyrb128, createSeededRng, generateTrackL
 })();
 
 // === js/world/RoadPuddleField.js ===
-const __m23 = (() => {
+const __m24 = (() => {
 /**
  * GOLDEN HARVEST RALLY 3D — RoadPuddleField.js
  * Single source of truth for deterministic wet/muddy puddle patches on the gravel road.
@@ -17258,7 +18777,7 @@ return { samplePuddleWetness, sampleTrackPuddleWetness, createPuddleRippleVFX, P
 })();
 
 // === js/assets/models/hero/StartFinishArchHero.js ===
-const __m25 = (() => {
+const __m26 = (() => {
 /**
  * GOLDEN HARVEST RALLY 3D — startFinishArchHero.js
  * High-detail stylized 80s Group B WRC Start/Finish Arch Hero module.
@@ -18117,7 +19636,7 @@ return { buildStartFinishArchHero };
 })();
 
 // === js/assets/models/hero/SafetySignageHeroPack.js ===
-const __m26 = (() => {
+const __m27 = (() => {
 /**
  * GOLDEN HARVEST RALLY 3D — SafetySignageHeroPack.js
  * High-detail stylized Group B rally trackside safety & signage prop pack.
@@ -18588,7 +20107,7 @@ return { buildTireWallHero, buildTurnChevronHero, buildDist100SignHero };
 })();
 
 // === js/assets/models/CanyonCartoonPack.js ===
-const __m24 = (() => {
+const __m25 = (() => {
 /**
  * NEON RALLY 3D — CanyonCartoonPack.js
  * Complete stylized cartoon 3D asset library for the Red Rock Canyon stage (Packs 1–4, v2 High Detail):
@@ -18603,8 +20122,8 @@ const __m24 = (() => {
  * All textures & materials are shared once across the stage for 60 FPS mobile performance.
  */
 /* external three */
-const {  buildStartFinishArchHero  } = __m25;
-const {  buildTurnChevronHero, buildDist100SignHero  } = __m26;
+const {  buildStartFinishArchHero  } = __m26;
+const {  buildTurnChevronHero, buildDist100SignHero  } = __m27;
 const {  buildTireWallHero  } = __m14;
 let _canyonInkMat = null;
 function addOutlinedCanyon(parent, geo, mat, scaleOut = 1.038, castShadow = false) {
@@ -19550,7 +21069,7 @@ return { resetCanyonCartoonAnimations, updateCanyonCartoonAnimations, buildMesaR
 })();
 
 // === js/world/TrackBuilder.js ===
-const __m21 = (() => {
+const __m22 = (() => {
 /**
  * GOLDEN HARVEST RALLY 3D — TrackBuilder.js (v30 — Golden Harvest Countryside Rally Stage)
  * Combines Golden Harvest 3D's vibrant stylized cartoon art direction (cerulean sky shader,
@@ -19561,9 +21080,9 @@ const __m21 = (() => {
 /* external three */
 const {  mergeStaticMeshesByMaterial  } = __m16;
 const {  ObstacleSpatialGrid  } = __m2;
-const {  getStageById  } = __m20;
-const {  generateTrackLayout, createSeededRng, normalizeSeed  } = __m22;
-const {  samplePuddleWetness  } = __m23;
+const {  getStageById  } = __m21;
+const {  generateTrackLayout, createSeededRng, normalizeSeed  } = __m23;
+const {  samplePuddleWetness  } = __m24;
 function yieldToMain() {
   if (typeof globalThis !== 'undefined' && globalThis.scheduler && typeof globalThis.scheduler.yield === 'function') {
     return globalThis.scheduler.yield();
@@ -19631,7 +21150,7 @@ const {
   buildDist100Sign,
   buildTireWall,
   resetCanyonCartoonAnimations,
- } = __m24;
+ } = __m25;
 function mulberry32(seed) {
   let a = seed >>> 0;
   return () => {
@@ -20110,6 +21629,8 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
     uSunSpec: { value: new THREE.Color(0xfff4d4) },
     uPuddleEnable: { value: 1.0 },
     uWeatherWetness: { value: 0.0 },
+    uRainIntensity: { value: 0.0 },
+    uRainTime: { value: 0.0 },
   };
   const roadMat = new THREE.MeshToonMaterial({
     map: roadTex.map,
@@ -20121,7 +21642,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
     polygonOffsetUnits: -3,
   });
   roadMat.userData.roadUniforms = roadShaderUniforms;
-  roadMat.customProgramCacheKey = () => 'ghr-gravel-puddle-v3';
+  roadMat.customProgramCacheKey = () => 'ghr-gravel-puddle-v5';
   roadMat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, roadShaderUniforms);
     shader.vertexShader = shader.vertexShader
@@ -20144,6 +21665,8 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
         uniform vec3 uSunSpec;
         uniform float uPuddleEnable;
         uniform float uWeatherWetness;
+        uniform float uRainIntensity;
+        uniform float uRainTime;
 
         float ghrHash21(vec2 p) {
           p = fract(p * vec2(123.34, 456.21));
@@ -20160,14 +21683,27 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
           float d = ghrHash21(i + vec2(1.0, 1.0));
           return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
         }
-        float ghrPuddleMask(vec2 uv) {
-          if (uv.x < 0.08 || uv.x > 0.92) return 0.0;
-          float n = ghrNoise(uv * vec2(1.6, 0.085)) * 0.68
-                  + ghrNoise(uv * vec2(1.6 * 2.13, 0.085 * 2.13) + vec2(7.1, 3.4)) * 0.32;
-          float r1 = 1.0 - smoothstep(0.0, 0.14, abs(uv.x - 0.32));
-          float r2 = 1.0 - smoothstep(0.0, 0.14, abs(uv.x - 0.68));
-          float rutBias = max(r1, r2) * 0.14;
-          return smoothstep(0.66, 0.80, n + rutBias);
+        float ghrPuddleField(vec2 uv, vec2 wp) {
+          float edgeMask = smoothstep(0.06, 0.16, uv.x) * (1.0 - smoothstep(0.84, 0.94, uv.x));
+          if (edgeMask <= 0.001) return 0.0;
+          vec2 warp = vec2(ghrNoise(wp * 0.19 + vec2(3.1, 7.4)), ghrNoise(wp * 0.19 + vec2(14.2, 2.8))) * 1.45;
+          float n = ghrNoise((wp + warp) * 0.145) * 0.66
+                  + ghrNoise((wp - warp * 0.6) * 0.31 + vec2(9.3, 4.7)) * 0.34;
+          float r1 = 1.0 - smoothstep(0.0, 0.17, abs(uv.x - 0.32));
+          float r2 = 1.0 - smoothstep(0.0, 0.17, abs(uv.x - 0.68));
+          float rutBias = max(r1, r2) * 0.18;
+          return (n + rutBias) * edgeMask;
+        }
+        float ghrRainRipples(vec2 wp, float t) {
+          vec2 cell = floor(wp * 0.95);
+          vec2 f = fract(wp * 0.95) - vec2(0.5);
+          float rnd = ghrHash21(cell);
+          float phase = fract(t * (1.15 + rnd * 0.75) + rnd * 6.283);
+          vec2 center = (vec2(ghrHash21(cell + vec2(11.3, 4.7)), ghrHash21(cell + vec2(3.1, 19.2))) - vec2(0.5)) * 0.55;
+          float d = length(f - center);
+          float radius = phase * 0.44;
+          float ring = smoothstep(0.055, 0.0, abs(d - radius)) * (1.0 - phase);
+          return ring;
         }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         float ghrPebble = ghrNoise(vGhrRoadUv * vec2(78.0, 11.5));
@@ -20175,10 +21711,18 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
         float ghrRut1 = 1.0 - smoothstep(0.04, 0.13, abs(vGhrRoadUv.x - 0.32));
         float ghrRut2 = 1.0 - smoothstep(0.04, 0.13, abs(vGhrRoadUv.x - 0.68));
         float ghrRutMask = max(ghrRut1, ghrRut2);
-        float ghrWet = clamp(ghrPuddleMask(vGhrRoadUv) * vGhrPuddleSeam * uPuddleEnable + uWeatherWetness * 0.78, 0.0, 1.0);
+        float ghrField = ghrPuddleField(vGhrRoadUv, vGhrRoadWp.xz);
+        float ghrThresh = mix(0.67, 0.43, clamp(uWeatherWetness, 0.0, 1.0));
+        float ghrPuddle = smoothstep(ghrThresh, ghrThresh + 0.11, ghrField) * uPuddleEnable;
+        float ghrPuddleRim = smoothstep(ghrThresh - 0.07, ghrThresh + 0.02, ghrField) * (1.0 - ghrPuddle) * uPuddleEnable;
+        float ghrDamp = clamp(uWeatherWetness * 0.54, 0.0, 0.54);
+        float ghrWet = max(ghrPuddle, ghrDamp);
         diffuseColor.rgb *= mix(0.92, 1.08, ghrPebble * 0.65 + ghrMicro * 0.35);
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.84, 0.78, 0.72), ghrRutMask * 0.34);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.24, 0.17, 0.11), ghrWet * 0.68);`)
+        // Damp gravel darkens moderately while preserving texture; puddles get crisp dark rim + reflective water body
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.66, 0.62, 0.58), ghrDamp);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.18, 0.14, 0.11), ghrPuddleRim * 0.62);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.09, 0.13, 0.17), ghrPuddle * 0.86);`)
       .replace('#include <tonemapping_fragment>', `
         vec3 _ghrVVec = cameraPosition - vGhrRoadWp;
         vec3 ghrV = _ghrVVec / max(length(_ghrVVec), 0.0001);
@@ -20189,9 +21733,20 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
         gl_FragColor.rgb += uSunSpec * ghrGlint;
         if (ghrWet > 0.02) {
           float ghrNdotV = clamp(dot(ghrN, ghrV), 0.0, 1.0);
-          float ghrFresnel = 0.06 + 0.94 * pow(max(1.0 - ghrNdotV, 0.0001), 3.6);
-          float ghrSpec = pow(max(dot(ghrN, ghrH), 0.0001), 84.0);
-          gl_FragColor.rgb += (uSkyReflect * ghrFresnel * 0.52 + uSunSpec * ghrSpec * 1.15) * ghrWet;
+          float ghrFresnel = 0.08 + 0.92 * pow(max(1.0 - ghrNdotV, 0.0001), 3.0);
+          float ghrSpec = pow(max(dot(ghrN, ghrH), 0.0001), 96.0);
+          // Subtle sheen on damp gravel
+          gl_FragColor.rgb += (uSkyReflect * ghrFresnel * 0.18 + uSunSpec * ghrSpec * 0.35) * ghrDamp * (1.0 - ghrPuddle);
+          // Mirror-like standing-water puddles with sky reflection & animated raindrop ripples
+          if (ghrPuddle > 0.02) {
+            vec3 ghrSkyWater = mix(vec3(0.18, 0.25, 0.32), uSkyReflect, 0.35 + 0.65 * ghrFresnel);
+            gl_FragColor.rgb = mix(gl_FragColor.rgb, ghrSkyWater, ghrPuddle * (0.42 + 0.44 * ghrFresnel));
+            gl_FragColor.rgb += uSunSpec * ghrSpec * 1.25 * ghrPuddle;
+            if (uRainIntensity > 0.05) {
+              float rip = ghrRainRipples(vGhrRoadWp.xz, uRainTime) + 0.65 * ghrRainRipples(vGhrRoadWp.xz * 1.63 + vec2(4.2, -7.8), uRainTime * 1.18);
+              gl_FragColor.rgb += vec3(0.68, 0.80, 0.92) * rip * ghrPuddle * min(1.0, uRainIntensity) * 0.42;
+            }
+          }
         }
         #include <tonemapping_fragment>`);
   };
@@ -21091,6 +22646,12 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
         u.uMidSky.value.set(p.midSky);
         u.uHorizon.value.set(p.horizon);
         u.uSunColor.value.set(p.sunColor);
+        skyDome.userData._baseSky = {
+          zenith: new THREE.Color(p.zenith),
+          midSky: new THREE.Color(p.midSky),
+          horizon: new THREE.Color(p.horizon),
+          sunColor: new THREE.Color(p.sunColor),
+        };
         u.uSunDir.value.set(p.sunDir[0], p.sunDir[1], p.sunDir[2]).normalize();
         if (u.uStarAmount) u.uStarAmount.value = p.starAmount;
         if (u.uCelBandMix) u.uCelBandMix.value = p.celBandMix;
@@ -21116,8 +22677,36 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
     sunflowerSpots,
     setWeatherState(wState) {
       if (!wState) return;
-      if (roadMat?.userData?.roadUniforms?.uWeatherWetness) {
-        roadMat.userData.roadUniforms.uWeatherWetness.value = Math.max(0, Math.min(1, wState.wetness || 0));
+      const ru = roadMat?.userData?.roadUniforms;
+      if (ru) {
+        if (ru.uWeatherWetness) ru.uWeatherWetness.value = Math.max(0, Math.min(1, wState.wetness || 0));
+        if (ru.uRainIntensity) ru.uRainIntensity.value = Math.max(0, Math.min(1, wState.rainIntensity || 0));
+      }
+      const su = skyDome?.userData?.uniforms;
+      if (su) {
+        if (!skyDome.userData._baseSky) {
+          skyDome.userData._baseSky = {
+            zenith: su.uZenith.value.clone(),
+            midSky: su.uMidSky.value.clone(),
+            horizon: su.uHorizon.value.clone(),
+            sunColor: su.uSunColor.value.clone(),
+          };
+        }
+        const bs = skyDome.userData._baseSky;
+        const dark = Math.max(0, Math.min(1, wState.cloudDarkness || 0));
+        const flash = Math.max(0, Math.min(1, wState.lightningFlash || 0));
+        if (!skyDome.userData._ovZ) {
+          skyDome.userData._ovZ = new THREE.Color(0x3a4d63);
+          skyDome.userData._ovM = new THREE.Color(0x607387);
+          skyDome.userData._ovH = new THREE.Color(0x8a99a8);
+          skyDome.userData._ovS = new THREE.Color(0xb8c6d4);
+          skyDome.userData._flC = new THREE.Color(0xdcecff);
+        }
+        const ovT = dark * 0.78;
+        su.uZenith.value.copy(bs.zenith).lerp(skyDome.userData._ovZ, ovT).lerp(skyDome.userData._flC, flash * 0.35);
+        su.uMidSky.value.copy(bs.midSky).lerp(skyDome.userData._ovM, ovT).lerp(skyDome.userData._flC, flash * 0.32);
+        su.uHorizon.value.copy(bs.horizon).lerp(skyDome.userData._ovH, ovT).lerp(skyDome.userData._flC, flash * 0.25);
+        su.uSunColor.value.copy(bs.sunColor).lerp(skyDome.userData._ovS, ovT);
       }
       if (cloudsGroup?.userData?.cloudMat) {
         const dark = Math.max(0, Math.min(1, wState.cloudDarkness || 0));
@@ -21142,6 +22731,9 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
       if (skyDome.userData?.uniforms) {
         skyDome.userData.uniforms.uTime.value = timeSec;
       }
+      if (roadMat?.userData?.roadUniforms?.uRainTime) {
+        roadMat.userData.roadUniforms.uRainTime.value = timeSec;
+      }
       if (cloudsGroup?.userData?.update) {
         cloudsGroup.userData.update(timeSec, playerPos);
       }
@@ -21154,7 +22746,7 @@ return { buildRallyTrackAsync, buildRallyTrack };
 })();
 
 // === js/physics/RallyCarPhysics.js ===
-const __m27 = (() => {
+const __m28 = (() => {
 /**
  * NEON RALLY 3D — RallyCarPhysics.js (Physics v10 — Pure SIM PRO)
  *
@@ -21283,6 +22875,43 @@ const CHASSIS_PROFILES = {
     fPowerLock: 0.25,
     rPowerLock: 0.85,      // Tight 2-way rear drift diff
   },
+  // Lancia Stratos HF Group 4 (1974-1978) — Real-formula Mid-Engine RWD (MR) Wedge
+  stratos: {
+    mass: 910,                // Homologated 880 kg Gr.4 + fluids/rally trim
+    wheelBase: 2.18,          // Exact Stratos HF ultra-short 2,180 mm wheelbase
+    halfTrackF: 0.78,         // Front Gr.4 track
+    halfTrackR: 0.85,         // Staggered wider Gr.4 rear track
+    hCg: 0.43,                // Low Bertone wedge CG height
+    izFactor: 0.82,           // Compact mid-engine polar inertia centralization
+    cgFrontBias: 0.57,        // b/L = 0.57 -> real 43% F / 57% R static weight!
+    weightShiftBase: 0.43,    // Match static front weight ratio for trail-braking
+    frontSplit: 0.0,          // Pure RWD
+    gearRatios: [3.143, 2.240, 1.762, 1.417, 1.154], // Exact Gr.4 Rally 5-speed
+    finalDrive: 4.92,         // ~203 km/h @ 8,000 RPM on 0.382m rally tire
+    powerScale: 1.04,         // Adapted 2.4L Ferrari Dino V6 output
+    torqueProfile: 'dino_v6_na',
+    turboScale: 0.0,          // Naturally aspirated V6 — zero turbo lag
+    redlineRpm: 8000,         // High-revving oversquare Dino V6 redline
+    aeroScale: 0.74,          // Roof-edge wing + rear ducktail
+    suspMul: 0.94,
+    alsFloor: 0.0,
+    engBrakeScale: 0.62,      // Smooth lift-off rotation without sudden snap-spin
+    maxLockDeg: 41,           // Extra lock to catch short-wheelbase MR slides
+    fPowerLock: 0.0,
+    rPowerLock: 0.54,         // Real ZF ~40% plate LSD feel
+    rCoastLock: 0.30,
+    frontGripMul: 1.00,
+    rearGripMul: 1.08,        // Staggered wide rear gravel tires
+    rMinLatFloor: 0.54,
+    rLongCoupling: 0.76,
+    yawDampMul: 1.12,         // Calm mobile touch control despite low Iz
+    flickScale: 0.78,
+    liftOffScale: 0.70,
+    spinGuardStartDeg: 20,
+    spinGuardHandsOffDeg: 12,
+    counterAssistMaxDeg: 32,
+    counterActiveGain: 0.56,
+  },
 };
 
 const SURFACE_PROFILES = {
@@ -21348,6 +22977,25 @@ function pacejkaNorm(slip, B, C, E) {
 
 function sampleEngineTorqueNm(rpm, powerScale, profile = 'turbo_grb') {
   let nm;
+  if (profile === 'dino_v6_na') {
+    // 2.4L 65-deg Ferrari Dino V6 NA curve: crisp low-end, flat 4500-6400 plateau, screaming 8000 RPM top-end
+    if (rpm < 3200) {
+      const t = THREE.MathUtils.clamp((rpm - 1200) / 2000, 0, 1);
+      nm = 235 + t * 90;
+    } else if (rpm < 4600) {
+      const t = (rpm - 3200) / 1400;
+      nm = 325 + t * 65;
+    } else if (rpm <= 6400) {
+      nm = 390;
+    } else if (rpm <= 8000) {
+      const t = (rpm - 6400) / 1600;
+      nm = 390 - t * 44; // holds strong 346 Nm all the way to 8000 RPM redline!
+    } else {
+      const t = THREE.MathUtils.clamp((rpm - 8000) / 600, 0, 1);
+      nm = 346 - t * 90;
+    }
+    return nm * powerScale;
+  }
   if (profile === 'classic_na') {
     if (rpm < 3200) {
       const t = THREE.MathUtils.clamp((rpm - 1200) / 2000, 0, 1);
@@ -21691,11 +23339,16 @@ class RallyCarPhysics {
 
     const mass = ch.mass;
     const L = ch.wheelBase;
-    const halfTrack = 0.86; // Exact match to Group B Rally 80s wheel track
+    const halfTrackF = ch.halfTrackF ?? 0.86;
+    const halfTrackR = ch.halfTrackR ?? 0.86;
+    const halfTrack = (halfTrackF + halfTrackR) * 0.5;
     const b = L * ch.cgFrontBias;
     const c = L - b;
-    const hCg = 0.49;
-    const Iz = 0.92 * mass * b * c;
+    const hCg = ch.hCg ?? 0.49;
+    const Iz = (ch.izFactor ?? 0.92) * mass * b * c;
+    const gearRatios = ch.gearRatios || GEAR_RATIOS;
+    const finalDrive = ch.finalDrive ?? FINAL_DRIVE;
+    if (this.gearIdx >= gearRatios.length) this.gearIdx = gearRatios.length - 1;
     const Ix = mass * 0.44;
     const Iy = mass * 1.48;
 
@@ -21927,7 +23580,7 @@ class RallyCarPhysics {
 
       for (let i = 0; i < 4; i++) {
         const ws = WHEEL_SIGNS[i];
-        const lx = ws.x * halfTrack;
+        const lx = ws.x * (ws.front ? halfTrackF : halfTrackR);
         const lz = ws.isFront ? b : -c;
 
         const wx = this.position.x + _right.x * lx + _fwd.x * lz;
@@ -22100,9 +23753,9 @@ class RallyCarPhysics {
         ? (this.wheelOmega[2] + this.wheelOmega[3]) * 0.5
         : (this.wheelOmega[0] + this.wheelOmega[1] + this.wheelOmega[2] + this.wheelOmega[3]) * 0.25;
       const shiftOmega = groundOmega * 0.78 + Math.abs(avgWheelOmega) * 0.22;
-      const gRatio = GEAR_RATIOS[this.gearIdx];
-      const rawRpm = (shiftOmega * gRatio * FINAL_DRIVE * 60) / (2 * Math.PI);
-      const wheelRpm = (Math.abs(avgWheelOmega) * gRatio * FINAL_DRIVE * 60) / (2 * Math.PI);
+      const gRatio = gearRatios[this.gearIdx];
+      const rawRpm = (shiftOmega * gRatio * finalDrive * 60) / (2 * Math.PI);
+      const wheelRpm = (Math.abs(avgWheelOmega) * gRatio * finalDrive * 60) / (2 * Math.PI);
       const effRedlineRpm = wantBoost ? redlineRpm * 1.06 : redlineRpm;
       const effectiveRpm = THREE.MathUtils.clamp(Math.max(rawRpm, throttle > 0.5 && totalSpeedSub < 5 ? 4600 : 1400), 1400, effRedlineRpm);
 
@@ -22114,7 +23767,7 @@ class RallyCarPhysics {
       const inActiveDrift = totalSpeedSub > 7.5 && Math.abs(vLat) > Math.abs(vFwd) * 0.24;
       const downshiftThresh = (inActiveDrift && throttle > 0.35) ? 2550 : 3200;
       if (vFwd >= -0.1 && this.shiftCooldown <= 0) {
-        if ((rawRpm > (effRedlineRpm - 850) || (this.gearIdx === 0 && wheelRpm > (effRedlineRpm - 450) && totalSpeedSub > 9)) && this.gearIdx < GEAR_RATIOS.length - 1 && !this.isAirborne && this.handbrakePressure < 0.2) {
+        if ((rawRpm > (effRedlineRpm - 850) || (this.gearIdx === 0 && wheelRpm > (effRedlineRpm - 450) && totalSpeedSub > 9)) && this.gearIdx < gearRatios.length - 1 && !this.isAirborne && this.handbrakePressure < 0.2) {
           this.gearIdx += 1;
           this.shiftCutTimer = 0.055;
           this.shiftCooldown = 0.30;
@@ -22127,8 +23780,8 @@ class RallyCarPhysics {
           if (totalSpeedSub > 12) this.backfireTimer = 0.10;
         }
       }
-      const curGRatio = GEAR_RATIOS[this.gearIdx];
-      const gearMaxWheelOmega = ((effRedlineRpm + 50) * 2 * Math.PI) / (60 * curGRatio * FINAL_DRIVE);
+      const curGRatio = gearRatios[this.gearIdx];
+      const gearMaxWheelOmega = ((effRedlineRpm + 50) * 2 * Math.PI) / (60 * curGRatio * finalDrive);
 
       const isBrakingReverseNow = vFwd < -0.25 && throttle > 0.05;
       let totalDriveTorque = 0;
@@ -22141,7 +23794,7 @@ class RallyCarPhysics {
           : 1.0) * revCutMul;
         const launchBoostMul = input.launchBoost ? 1.2 : 1.0;
         const engineNm = sampleEngineTorqueNm(effectiveRpm, ch.powerScale, ch.torqueProfile) * turboMul * (wantBoost ? 1.24 : 1.0) * launchBoostMul * (this.damageEngineMul ?? 1.0);
-        totalDriveTorque = engineNm * curGRatio * FINAL_DRIVE * DRIVETRAIN_EFF * throttle;
+        totalDriveTorque = engineNm * curGRatio * finalDrive * DRIVETRAIN_EFF * throttle;
       } else if (inReverseMode && brakeInput > 0.05 && vFwd > -7.8) {
         totalDriveTorque = -brakeInput * 1950;
       }
@@ -22179,7 +23832,7 @@ class RallyCarPhysics {
       const alsEbScale = (turboScale > 0.15 && effectiveRpm > 3600) ? 0.42 : 1.0;
       const engBrakeScale = ch.engBrakeScale ?? 1.0;
       const engBrakeTotal = (!onPower && !inReverseMode && vFwd > 1.0)
-        ? (22 + effectiveRpm * 0.006) * curGRatio * FINAL_DRIVE * (1 - throttle) * alsEbScale * engBrakeScale
+        ? (22 + effectiveRpm * 0.006) * curGRatio * finalDrive * (1 - throttle) * alsEbScale * engBrakeScale
         : ((inReverseMode && brakeInput < 0.05 && vFwd < -0.3) ? 420 : 0);
 
       // True mechanical LSD torque bias: lockRate=0 (open diff) caps both wheels at unloaded wheel's grip;
@@ -22222,7 +23875,7 @@ class RallyCarPhysics {
       for (let i = 0; i < 4; i++) {
         const ws = WHEEL_SIGNS[i];
         const isFront = ws.isFront;
-        const lx = ws.x * halfTrack;
+        const lx = ws.x * (ws.front ? halfTrackF : halfTrackR);
         const lz = isFront ? b : -c;
 
         // Physical Ackermann geometry
@@ -22259,8 +23912,9 @@ class RallyCarPhysics {
         const lowSpdFrontBite = isFront ? THREE.MathUtils.lerp(1.15, 1.0, smoothstep(7, 16, totalSpeedSub)) : 1.0;
         const surfGripLong = (wOff ? 0.72 : (1.0 + rut * 0.09 - edge * 0.16)) * (1.0 - hydroLoss);
         const surfGripLat = (wOff ? 0.62 : (1.0 + rut * 0.10 - edge * 0.19)) * (1.0 - hydroLoss) * lowSpdFrontBite;
-        const muLongI = surf.muLong * carGripScale * surfGripLong;
-        const muLatI = surf.muLat * carGripScale * surfGripLat;
+        const axleGripMul = isFront ? (ch.frontGripMul ?? 1.0) : (ch.rearGripMul ?? 1.0);
+        const muLongI = surf.muLong * carGripScale * surfGripLong * axleGripMul;
+        const muLatI = surf.muLat * carGripScale * surfGripLat * axleGripMul;
 
         const Fz = this.wheelLoadFz[i];
         const nomFz = isFront ? nomWheelLoadF : nomWheelLoadR;
@@ -22378,11 +24032,11 @@ class RallyCarPhysics {
           spinGuardTau = -Math.sign(this.angularVel) * excess * (2800 + Math.abs(this.angularVel) * 3800) * massScale;
         }
       }
-      const yawDampCoeff = this.isAirborne
+      const yawDampCoeff = (this.isAirborne
         ? 14
-        : (vFwd < -0.3 ? 320 : (38 + smoothstep(8, 36, Math.abs(vFwd)) * 42));
+        : (vFwd < -0.3 ? 320 : (38 + smoothstep(8, 36, Math.abs(vFwd)) * 42))) * (ch.yawDampMul ?? 1.0);
       // Active Weight Transfer (Trail-Braking Front Bite & Lift-Off Oversteer) + Scandinavian Flick Pendulum!
-      const weightShiftF = THREE.MathUtils.clamp((this.frontWeightRatio - 0.52) / 0.14, -1.0, 1.0);
+      const weightShiftF = THREE.MathUtils.clamp((this.frontWeightRatio - (ch.weightShiftBase ?? 0.52)) / 0.14, -1.0, 1.0);
       this.weightShiftFront = weightShiftF;
 
       let liftOffTau = 0;
@@ -22419,7 +24073,7 @@ class RallyCarPhysics {
         // Decay & apply active Scandinavian Flick pendulum yaw rotation (smoothly fades past 32 deg to stay catchable!)
         if (Math.abs(this._flickSnapEnergy) > 0.01) {
           const flickSlipCap = 1.0 - smoothstep(22, 34, subSlipDegAbs);
-          flickTau = this._flickSnapEnergy * flickSlipCap * 2350;
+          flickTau = this._flickSnapEnergy * flickSlipCap * 2350 * (ch.flickScale ?? 1.0);
           this._flickSnapEnergy *= Math.exp(-3.4 * subDt);
         } else {
           this._flickSnapEnergy = 0;
@@ -22435,7 +24089,7 @@ class RallyCarPhysics {
           const weightShift = Math.max(offThrottle * 0.68, trailBrake, noseDiveLoad * 0.85);
           if (weightShift > 0.05) {
             const slipFade = 1 - smoothstep(16, 27, subSlipDegAbs);
-            liftOffTau = -Math.sign(this.steerInputSmoothed) * steerWeight * weightShift * speedGate * slipFade * 1550;
+            liftOffTau = -Math.sign(this.steerInputSmoothed) * steerWeight * weightShift * speedGate * slipFade * 1550 * (ch.liftOffScale ?? 1.0);
           }
         }
       } else {
@@ -22624,7 +24278,7 @@ class RallyCarPhysics {
       const avgOm = isRwd
         ? (Math.abs(this.wheelOmega[2]) + Math.abs(this.wheelOmega[3])) * 0.5
         : (Math.abs(this.wheelOmega[0]) + Math.abs(this.wheelOmega[1]) + Math.abs(this.wheelOmega[2]) + Math.abs(this.wheelOmega[3])) * 0.25;
-      const calcRpm = (avgOm * GEAR_RATIOS[this.gearIdx] * FINAL_DRIVE * 60) / (2 * Math.PI);
+      const calcRpm = (avgOm * gearRatios[Math.min(this.gearIdx, gearRatios.length - 1)] * finalDrive * 60) / (2 * Math.PI);
       const lfbSpool = lfbActive ? 900 : 0;
       const launchSpool = launchControl
         ? (5250 + Math.sin(this.simTime * 48) * 190)
@@ -22689,7 +24343,7 @@ return { RallyCarPhysics };
 })();
 
 // === js/assets/textures/tex_garage_and_vfx.js ===
-const __m29 = (() => {
+const __m30 = (() => {
 /**
  * tex_garage_and_vfx.js — 6th & Final Procedural Texture Generator
  * Shared PBR textures for the Garage Showroom (#29–#33) and in-game VFX particles:
@@ -22898,7 +24552,7 @@ return { createGarageFloorTextures, createDiamondPlateTexture, createCorrugatedW
 })();
 
 // === js/vfx/RallyVFX.js ===
-const __m28 = (() => {
+const __m29 = (() => {
 /**
  * NEON RALLY 3D — RallyVFX.js (v25 — AAA Stylized Rally Particles & Dynamic Lighting)
  * Zero-allocation pooled particle, skidmark, ember & atmospheric system:
@@ -22911,7 +24565,7 @@ const __m28 = (() => {
  *   - Radial jump-landing dust & gravel shockwave burst
  */
 /* external three */
-const {  createSoftParticleTexture  } = __m29;
+const {  createSoftParticleTexture  } = __m30;
 const POOL_SIZE = 220;
 const ROCK_POOL = 96;
 const SPARK_POOL = 48;
@@ -25041,7 +26695,7 @@ return { RallyVFX };
 })();
 
 // === js/render/AdaptiveQuality.js ===
-const __m30 = (() => {
+const __m31 = (() => {
 const VFX_QUALITY_TIERS = Object.freeze({
   low: Object.freeze({
     tier: 'low',
@@ -25087,10 +26741,10 @@ class AdaptiveQualityController {
         (window.matchMedia?.('(pointer: coarse)')?.matches ||
           ('ontouchstart' in window && window.innerWidth <= 1024)));
 
-    const baseMaxDpr = options.maxDpr ?? (this.isMobile ? 1.25 : 1.75);
+    const baseMaxDpr = options.maxDpr ?? (this.isMobile ? 1.55 : 1.85);
     this.baseMaxDpr = baseMaxDpr;
     this.maxDpr = baseMaxDpr;
-    this.minDpr = options.minDpr ?? (this.isMobile ? 0.72 : 0.85);
+    this.minDpr = options.minDpr ?? (this.isMobile ? 1.0 : 0.95);
     this.targetLowFps = options.targetLowFps ?? 44;
     this.targetHighFps = options.targetHighFps ?? 56;
     this.enabled = options.enabled !== false;
@@ -25290,12 +26944,12 @@ const {  normalizeAtmoMood  } = __m9;
 const {  mergeStaticMeshesByMaterial  } = __m16;
 const {  optimizeCarMesh  } = __m17;
 const {  getVehicleById  } = __m18;
-const {  getStageById  } = __m20;
-const {  buildRallyTrack, buildRallyTrackAsync  } = __m21;
-const {  RallyCarPhysics  } = __m27;
-const {  RallyVFX  } = __m28;
-const {  createPuddleRippleVFX  } = __m23;
-const {  VFX_QUALITY_TIERS  } = __m30;
+const {  getStageById  } = __m21;
+const {  buildRallyTrack, buildRallyTrackAsync  } = __m22;
+const {  RallyCarPhysics  } = __m28;
+const {  RallyVFX  } = __m29;
+const {  createPuddleRippleVFX  } = __m24;
+const {  VFX_QUALITY_TIERS  } = __m31;
 const RACE_CAMERA_MODES = [
   { id: 'chase', label: 'Погоня' },
   { id: 'cockpit', label: 'Салон' },
@@ -26199,7 +27853,7 @@ class RallyRaceScene {
     this.playerPositionRank = 2;
     this.aiDifficulty = AI_DIFFICULTY_PRESETS[options.aiDifficulty] ? options.aiDifficulty : 'rally';
     this.soloMode = !!options.soloMode;
-    this.carClass = options.carClass === 'rwd' ? 'rwd' : '4wd';
+    this.carClass = getVehicleById(options.carClass || '4wd').id;
     this.physics = new RallyCarPhysics(getVehicleById(this.carId), getStageById(this.stageId));
     this.vfx = new RallyVFX(this.scene, this.stageId);
     this.skidmarks = new RallySkidmarks(this.scene, 480);
@@ -26533,7 +28187,7 @@ class RallyRaceScene {
     optimizeCarMesh(this.carMesh, mergeStaticMeshesByMaterial);
     this.scene.add(this.carMesh);
     if (this._cockpitHead) this._cockpitHead.lastMode = '';
-    this.cockpitMirror = new CockpitMirror(this.scene, this.carMesh);
+    this.cockpitMirror = new CockpitMirror(this.scene, this.carMesh, getVehicleById(this.carId)?.cockpitMirrorPos || null);
     this.physics.applyToCarMesh(this.carMesh, 0.016);
 
     // Spawn Blue #7 Rival Rally Car (reference-matched!)
@@ -26664,7 +28318,7 @@ class RallyRaceScene {
   }
 
   setCarClass(carClass) {
-    this.carClass = carClass === 'rwd' ? 'rwd' : '4wd';
+    this.carClass = getVehicleById(carClass || '4wd').id;
     this.carId = this.carClass;
     if (this.physics) {
       this.physics.setSpecs(getVehicleById(this.carClass), getStageById(this.stageId));
@@ -26924,6 +28578,7 @@ class RallyRaceScene {
         carPosition: this.physics?.position || null,
         carSpeedMs: this.physics?.speedMs || 0,
         groundY: this.physics?.position?.y || 0,
+        sampleGroundY: this.track?.sampleGroundHeight ? (x, z) => this.track.sampleGroundHeight(x, z, this.physics.lastSampleIdx) : null,
         isCockpit: this.isCockpitCamera(),
         wiperSweep: Math.abs(this.carMesh?.userData?.wiperPivots?.[0]?.rotation?.y || this.carMesh?.userData?.wiperSweep || 0),
         paused: false,
@@ -26942,7 +28597,11 @@ class RallyRaceScene {
       if (this.sunLight) this.sunLight.intensity = this._baseSunIntensity * stormDim + flashAdd;
       if (this.hemiLight) this.hemiLight.intensity = this._baseHemiIntensity * (1.0 - wState.cloudDarkness * 0.22) + flashAdd * 0.45;
       if (this.scene.fog) {
-        this.scene.fog.density = this._baseFogDensity * (1.0 + wState.rainIntensity * 0.75 + wState.stormIntensity * 0.35);
+        this.scene.fog.density = this._baseFogDensity * (1.0 + wState.rainIntensity * 0.85 + wState.stormIntensity * 0.40);
+        if (!this._baseFogColor) this._baseFogColor = this.scene.fog.color.clone();
+        if (!this._rainFogColor) this._rainFogColor = new THREE.Color(0x8899a8);
+        const fogWetT = THREE.MathUtils.clamp((wState.cloudDarkness || 0) * 0.65 + (wState.rainIntensity || 0) * 0.25, 0, 0.78);
+        this.scene.fog.color.copy(this._baseFogColor).lerp(this._rainFogColor, fogWetT);
       }
       const moodBase = this.atmoMood === 'twilight' ? 1.0 : (this.atmoMood === 'golden' ? 0.56 : 0.14);
       const weatherBoost = (wState.rainIntensity || 0) * 0.55 + (wState.stormIntensity || 0) * 0.30 + (wState.cloudDarkness || 0) * 0.25;
@@ -27317,6 +28976,18 @@ class RallyRaceScene {
           const camGroundY = this.track.sampleGroundHeight(camera.position.x, camera.position.z, this.physics.lastSampleIdx);
           if (camera.position.y < camGroundY + 0.65) camera.position.y = camGroundY + 0.65;
         }
+        // Prevent rival car directly behind player from clipping into the chase camera lens
+        if (!this.soloMode && this.rivalMesh?.visible) {
+          const rdx = camera.position.x - this.rivalMesh.position.x;
+          const rdz = camera.position.z - this.rivalMesh.position.z;
+          const rDist = Math.hypot(rdx, rdz);
+          if (rDist < 3.6) {
+            const pushT = 1.0 - rDist / 3.6;
+            camera.position.y += pushT * 1.05;
+            camera.position.x += _camFwd.x * pushT * 0.85;
+            camera.position.z += _camFwd.z * pushT * 0.85;
+          }
+        }
         camera.lookAt(this.camLookAtCurrent);
 
         // 6. Non-linear Dynamic Speed + Drift + Nitro FOV (54 -> 76+ deg with asymmetric attack/release)
@@ -27359,9 +29030,10 @@ class RallyRaceScene {
         const sh = this.cameraShake ? this.cameraShake.update(clampedDt, true) : null;
         const aspect = camera.aspect || 1.6;
         const isPortrait = aspect < 0.85;
-        const eyeRight = (isPortrait ? -0.34 : -0.38) + chHead.lat + (sh ? sh.ox : 0);
-        const eyeFwd = -0.22 + chHead.fwd + (sh ? sh.oz : 0);
-        const eyeUp = 1.20 + this.camLandingOffset * 0.16 + (sh ? sh.oy : 0);
+        const cEye = getVehicleById(this.carId)?.cockpitEye;
+        const eyeRight = (isPortrait ? (cEye?.eyeRightPortrait ?? -0.30) : (cEye?.eyeRight ?? -0.34)) + chHead.lat + (sh ? sh.ox : 0);
+        const eyeFwd = (cEye?.eyeFwd ?? -0.02) + chHead.fwd + (sh ? sh.oz : 0);
+        const eyeUp = (cEye?.eyeUp ?? 1.31) + this.camLandingOffset * 0.14 + (sh ? sh.oy : 0);
 
         // Local car frame has forward = -Z, right = +X, up = +Y
         chHead.eyeLocal.set(eyeRight, eyeUp, -eyeFwd).applyMatrix4(this.carMesh.matrixWorld);
@@ -27378,10 +29050,10 @@ class RallyRaceScene {
           + (this.physics.steerInputSmoothed || 0) * 1.25 * smoothstep(4, 14, this.physics.speedMs);
         this.camDriftLookOffset += (driftPeek - this.camDriftLookOffset) * (1 - Math.exp(-7.5 * clampedDt));
 
-        const lookPitch = chHead.pitchSmooth * 0.65 - longG * 0.015;
+        const lookPitch = chHead.pitchSmooth * 0.55 - longG * 0.012;
         _desiredLookAt.set(
           _desiredCamPos.x + mFwdX * 18 + mRightX * this.camDriftLookOffset,
-          _desiredCamPos.y - 0.17 + Math.sin(lookPitch) * 18.0,
+          _desiredCamPos.y - (cEye?.lookDrop ?? 1.05) + Math.sin(lookPitch) * 18.0,
           _desiredCamPos.z + mFwdZ * 18 + mRightZ * this.camDriftLookOffset
         );
 
@@ -27391,8 +29063,8 @@ class RallyRaceScene {
         camera.lookAt(_desiredLookAt);
         if (camera.near !== 0.08) camera.near = 0.08;
         const baseCockpitFov = aspect < 1.0
-          ? THREE.MathUtils.clamp(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(58) / 2) / aspect) * (180 / Math.PI), 62, 88)
-          : 62;
+          ? THREE.MathUtils.clamp(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(60) / 2) / aspect) * (180 / Math.PI), 66, 90)
+          : 66;
         const spdN = THREE.MathUtils.clamp(this.physics.speedMs / 48.0, 0, 1.1);
         const targetFov = THREE.MathUtils.clamp(baseCockpitFov + 9.0 * Math.pow(spdN, 1.2) + (this.physics.isBoosting ? 6.0 : 0), 62, 94);
         camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-7.5 * clampedDt));
@@ -27574,7 +29246,8 @@ class RallyRaceScene {
           speedKmh: this.physics?.speedKmh || 0,
           bump: bumpVal,
           forwardSign: 1,
-          skipMirrorRender: (this.vfxBudget?.tierIdx ?? 2) === 0,
+          skipMirrorRender: false,
+          renderStride: (this.vfxBudget?.tierIdx ?? 2) === 0 ? 4 : 2,
         });
       }
   }
@@ -27832,7 +29505,7 @@ return { RallyRaceScene, RACE_CAMERA_MODES, AI_DIFFICULTY_PRESETS };
 })();
 
 // === js/input/RallyInputController.js ===
-const __m31 = (() => {
+const __m32 = (() => {
 /**
  * GOLDEN HARVEST RALLY 3D — RallyInputController.js (v3)
  * Unified Desktop Keyboard + Fluid Mobile Multi-Touch + Analog Gamepad API (Xbox/PS/Wheel).
@@ -28311,7 +29984,7 @@ return { RallyInputController };
 })();
 
 // === js/audio/RallyAudio.js ===
-const __m32 = (() => {
+const __m33 = (() => {
 /**
  * NEON RALLY 3D — RallyAudio.js
  * Zero-dependency procedural Web Audio rally sound engine:
@@ -29036,7 +30709,7 @@ return { RallyAudio };
 })();
 
 // === js/audio/CoDriverVoice.js ===
-const __m33 = (() => {
+const __m34 = (() => {
 /**
  * GOLDEN HARVEST RALLY 3D — CoDriverVoice.js
  * Zero-dependency Web Speech API Russian rally co-driver pacenote announcer.
@@ -29398,7 +31071,7 @@ return { CoDriverVoice };
 })();
 
 // === js/vfx/WindshieldSplatter.js ===
-const __m34 = (() => {
+const __m35 = (() => {
 /**
  * GOLDEN HARVEST RALLY 3D — WindshieldSplatter.js (v7.2)
  * Zero-allocation screen-space 2D canvas overlay for:
@@ -29651,10 +31324,16 @@ class WindshieldSplatter {
       slot.r = type === 'mud' ? (5.5 + Math.random() * 6.5) : (4.5 + Math.random() * 5.0);
       slot.alpha = type === 'mud' ? (0.55 + Math.random() * 0.25) : (0.52 + Math.random() * 0.26);
     } else {
-      slot.x = 0.08 + Math.random() * 0.84;
-      slot.y = 0.12 + Math.random() * 0.72;
-      slot.r = type === 'mud' ? (7 + Math.random() * 11) : (5 + Math.random() * 8);
-      slot.alpha = type === 'mud' ? (0.72 + Math.random() * 0.24) : (0.68 + Math.random() * 0.25);
+      // Keep driver's central road sightline clean; bias splatters to edges & lower corners
+      let sx = 0.06 + Math.random() * 0.88;
+      let sy = 0.12 + Math.random() * 0.72;
+      if (sx > 0.26 && sx < 0.74 && sy > 0.20 && sy < 0.62) {
+        sx = sx < 0.5 ? (0.06 + Math.random() * 0.20) : (0.74 + Math.random() * 0.20);
+      }
+      slot.x = sx;
+      slot.y = sy;
+      slot.r = type === 'mud' ? (4.0 + Math.random() * 4.5) : (3.0 + Math.random() * 3.5);
+      slot.alpha = type === 'mud' ? (0.45 + Math.random() * 0.22) : (0.42 + Math.random() * 0.20);
     }
     slot.streakLen = 0;
     slot.seed = Math.random() * Math.PI * 2;
@@ -29779,7 +31458,7 @@ return { WindshieldSplatter };
 })();
 
 // === js/game/SeedRecords.js ===
-const __m35 = (() => {
+const __m36 = (() => {
 /**
  * GOLDEN HARVEST RALLY 3D — SeedRecords.js
  * Persists best stage/lap times and sector split times per (seed, mode)
@@ -29806,7 +31485,7 @@ class SeedRecords {
   _makeKey(seed, mode, carClass = null) {
     const normSeed = String(seed || 'HARVEST-84').trim().toUpperCase();
     const normMode = mode === 'stage' ? 'stage' : 'circuit';
-    const normClass = carClass === 'rwd' ? 'rwd' : (carClass === '4wd' ? '4wd' : '');
+    const normClass = (carClass === 'rwd' || carClass === '4wd' || carClass === 'stratos') ? carClass : '';
     const legacyKey = `${normSeed}::${normMode}`;
     const key = normClass ? `${legacyKey}::${normClass}` : legacyKey;
     return { key, legacyKey, normSeed, normMode, normClass };
@@ -29971,7 +31650,7 @@ return { SeedRecords };
 })();
 
 // === js/game/StartCountdown.js ===
-const __m36 = (() => {
+const __m37 = (() => {
 /**
  * GOLDEN HARVEST RALLY 3D — StartCountdown.js
  * Zero-dependency ES module implementing a 5-light rally start gantry countdown,
@@ -30513,7 +32192,7 @@ return { StartCountdown };
 })();
 
 // === js/game/MiniChampionship.js ===
-const __m37 = (() => {
+const __m38 = (() => {
 const PROFILE_KEY = 'ghr_pilot_profile_v1';
 
 const CHAMPIONSHIP_STAGES = Object.freeze([
@@ -30804,7 +32483,7 @@ return { PilotProfile, MiniChampionship };
 })();
 
 // === js/ui/MenuLoaderUpgrade.js ===
-const __m38 = (() => {
+const __m39 = (() => {
 /**
  * GOLDEN HARVEST RALLY 3D — js/ui/MenuLoaderUpgrade.js
  * Zero-dependency ES module for Start Menu & Loading Screen UX/Layout upgrades:
@@ -31225,24 +32904,24 @@ const __m0 = (() => {
 /* external addon three/addons/postprocessing/UnrealBloomPass.js */
 /* external addon three/addons/postprocessing/OutputPass.js */
 const {  RallyRaceScene  } = __m1;
-const {  RallyInputController  } = __m31;
+const {  RallyInputController  } = __m32;
 const {  VEHICLE_CATALOG  } = __m18;
-const {  RallyAudio  } = __m32;
-const {  CoDriverVoice  } = __m33;
-const {  WindshieldSplatter  } = __m34;
-const {  SeedRecords  } = __m35;
-const {  StartCountdown  } = __m36;
+const {  RallyAudio  } = __m33;
+const {  CoDriverVoice  } = __m34;
+const {  WindshieldSplatter  } = __m35;
+const {  SeedRecords  } = __m36;
+const {  StartCountdown  } = __m37;
 const {  RaceTelemetry  } = __m3;
-const {  PilotProfile, MiniChampionship  } = __m37;
-const {  AdaptiveQualityController  } = __m30;
+const {  PilotProfile, MiniChampionship  } = __m38;
+const {  AdaptiveQualityController  } = __m31;
 const { 
   pickLoadingTip,
   copySeedToClipboard,
   readSeedFromUrl,
   formatMenuPbBadge,
   injectMenuLoaderStyles,
- } = __m38;
-const {  generateTrackLayout, normalizeSeed, randomSeedCode  } = __m22;
+ } = __m39;
+const {  generateTrackLayout, normalizeSeed, randomSeedCode  } = __m23;
 function formatTime(sec) {
   const safe = Number.isFinite(sec) ? Math.max(0, sec) : 0;
   const m = Math.floor(safe / 60);
@@ -31292,7 +32971,7 @@ function bootTestDrive() {
   const wrap = document.getElementById('canvas-wrap');
   const canvas = document.createElement('canvas');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  const maxDpr = ('ontouchstart' in window) ? 1.25 : 2.0;
+  const maxDpr = ('ontouchstart' in window) ? 1.55 : 2.0;
   const getSafeSize = () => {
     const w = Math.max(1, Math.round((wrap && wrap.clientWidth) || window.innerWidth || 360));
     const h = Math.max(1, Math.round((wrap && wrap.clientHeight) || window.innerHeight || 640));
@@ -31670,8 +33349,8 @@ function bootTestDrive() {
   const SETTINGS_KEY = 'golden_rally_settings_v60';
   const isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
   const PRESETS = {
-    low:    { renderScale: 0.6,  shadows: 'off',    drawDist: 'near',   vfxDensity: 0.4,  bloom: false, carDirt: false },
-    medium: { renderScale: 0.75, shadows: 'low',    drawDist: 'medium', vfxDensity: 0.75, bloom: false, carDirt: true  },
+    low:    { renderScale: 0.75, shadows: 'off',    drawDist: 'near',   vfxDensity: 0.4,  bloom: false, carDirt: false },
+    medium: { renderScale: 0.95, shadows: 'low',    drawDist: 'medium', vfxDensity: 0.75, bloom: false, carDirt: true  },
     high:   { renderScale: 1.0,  shadows: 'medium', drawDist: 'medium', vfxDensity: 1.0,  bloom: true,  carDirt: true  },
     ultra:  { renderScale: 1.5,  shadows: 'high',   drawDist: 'far',    vfxDensity: 1.0,  bloom: true,  carDirt: true  },
   };
@@ -31813,7 +33492,7 @@ function bootTestDrive() {
 
   function applySettings(save = true) {
     const scale = Math.max(0.5, Math.min(2.0, Number(settings.renderScale) || 1.0));
-    const dpr = Math.min((window.devicePixelRatio || 1) * scale, isTouchDevice ? 1.35 : 2.25);
+    const dpr = Math.min((window.devicePixelRatio || 1) * scale, isTouchDevice ? 1.65 : 2.25);
     renderer.setPixelRatio(dpr);
     if (composer) composer.setPixelRatio(dpr);
     if (typeof adaptiveQuality !== 'undefined' && adaptiveQuality?.setMaxDpr) {
@@ -31955,7 +33634,7 @@ function bootTestDrive() {
         if (!sp.get('seed') && parsed.seed) seed = normalizeSeed(parsed.seed);
         if (!sp.get('mode') && (parsed.mode === 'stage' || parsed.mode === 'circuit')) mode = parsed.mode;
         if (VALID_RACE_MODES.includes(parsed.raceMode)) raceMode = parsed.raceMode;
-        if (parsed.carClass === '4wd' || parsed.carClass === 'rwd') carClass = parsed.carClass;
+        if (parsed.carClass === '4wd' || parsed.carClass === 'rwd' || parsed.carClass === 'stratos') carClass = parsed.carClass;
       }
     } catch (_) {}
     return { seed, mode, raceMode, carClass };
@@ -32427,11 +34106,12 @@ function bootTestDrive() {
     });
     const garBadge = document.getElementById('gh-garage-badge');
     if (garBadge) {
-      garBadge.textContent = `${selectedCarClass === 'rwd' ? 'RWD' : '4WD'} · ${selectedRaceMode === 'solo' ? 'TA' : (RACE_MODE_LABELS[selectedRaceMode] || 'Ралли')}`;
+      const clsShort = selectedCarClass === 'stratos' ? 'MR V6' : (selectedCarClass === 'rwd' ? 'RWD' : '4WD');
+      garBadge.textContent = `${clsShort} · ${selectedRaceMode === 'solo' ? 'TA' : (RACE_MODE_LABELS[selectedRaceMode] || 'Ралли')}`;
     }
     const loadPlayerChip = document.getElementById('loader-player-chip');
     if (loadPlayerChip) {
-      loadPlayerChip.textContent = selectedCarClass === 'rwd' ? 'ВЫ · CLASSIC RWD' : 'ВЫ · GROUP B 4WD';
+      loadPlayerChip.textContent = selectedCarClass === 'stratos' ? 'ВЫ · STRATOS MR V6' : (selectedCarClass === 'rwd' ? 'ВЫ · CLASSIC RWD' : 'ВЫ · GROUP B 4WD');
     }
     const loadChip = document.getElementById('loader-rival-chip');
     if (loadChip) {
@@ -32455,10 +34135,11 @@ function bootTestDrive() {
 
   document.querySelectorAll('[data-car-class]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const nextClass = btn.dataset.carClass === 'rwd' ? 'rwd' : '4wd';
+      const rawCls = btn.dataset.carClass;
+      const nextClass = (rawCls === 'rwd' || rawCls === 'stratos') ? rawCls : '4wd';
       selectedCarClass = nextClass;
       // Pair iconic livery automatically on class switch (player can still pick any livery afterwards)
-      if (nextClass === 'rwd' && liveryIdx !== 2) liveryIdx = 2;
+      if ((nextClass === 'rwd' || nextClass === 'stratos') && liveryIdx !== 2) liveryIdx = 2;
       else if (nextClass === '4wd' && liveryIdx === 2) liveryIdx = 0;
       saveTrackCfg(selectedSeed, selectedMode, selectedRaceMode, selectedCarClass);
       raceScene.setCarClass(selectedCarClass);
@@ -32868,7 +34549,7 @@ function bootTestDrive() {
         if (elFinTime) elFinTime.textContent = formatTime((raceScene.stageFinishTime || raceScene.raceTime) + (telemetry.falseStartPenaltySec || 0));
         const km = ((raceScene.track?.competitiveLength || 3000) / 1000).toFixed(1);
         if (elFinMeta) {
-          const clsLbl = selectedCarClass === 'rwd' ? 'RWD' : '4WD';
+          const clsLbl = selectedCarClass === 'stratos' ? 'STRATOS MR' : (selectedCarClass === 'rwd' ? 'RWD' : '4WD');
           if (activeSoloMode) {
             const deltaTxt = finRec.prevBest !== null ? `Δ ${seedRecords.formatDelta(finRec.deltaSec)}` : 'Первый PB';
             const pbTxt = finRec.bestTime ? formatTime(finRec.bestTime) : '--:--.--';

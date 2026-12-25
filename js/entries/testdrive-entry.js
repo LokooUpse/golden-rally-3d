@@ -77,7 +77,7 @@ export function bootTestDrive() {
   const wrap = document.getElementById('canvas-wrap');
   const canvas = document.createElement('canvas');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  const maxDpr = ('ontouchstart' in window) ? 1.25 : 2.0;
+  const maxDpr = ('ontouchstart' in window) ? 1.55 : 2.0;
   const getSafeSize = () => {
     const w = Math.max(1, Math.round((wrap && wrap.clientWidth) || window.innerWidth || 360));
     const h = Math.max(1, Math.round((wrap && wrap.clientHeight) || window.innerHeight || 640));
@@ -455,8 +455,8 @@ export function bootTestDrive() {
   const SETTINGS_KEY = 'golden_rally_settings_v60';
   const isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
   const PRESETS = {
-    low:    { renderScale: 0.6,  shadows: 'off',    drawDist: 'near',   vfxDensity: 0.4,  bloom: false, carDirt: false },
-    medium: { renderScale: 0.75, shadows: 'low',    drawDist: 'medium', vfxDensity: 0.75, bloom: false, carDirt: true  },
+    low:    { renderScale: 0.75, shadows: 'off',    drawDist: 'near',   vfxDensity: 0.4,  bloom: false, carDirt: false },
+    medium: { renderScale: 0.95, shadows: 'low',    drawDist: 'medium', vfxDensity: 0.75, bloom: false, carDirt: true  },
     high:   { renderScale: 1.0,  shadows: 'medium', drawDist: 'medium', vfxDensity: 1.0,  bloom: true,  carDirt: true  },
     ultra:  { renderScale: 1.5,  shadows: 'high',   drawDist: 'far',    vfxDensity: 1.0,  bloom: true,  carDirt: true  },
   };
@@ -598,7 +598,7 @@ export function bootTestDrive() {
 
   function applySettings(save = true) {
     const scale = Math.max(0.5, Math.min(2.0, Number(settings.renderScale) || 1.0));
-    const dpr = Math.min((window.devicePixelRatio || 1) * scale, isTouchDevice ? 1.35 : 2.25);
+    const dpr = Math.min((window.devicePixelRatio || 1) * scale, isTouchDevice ? 1.65 : 2.25);
     renderer.setPixelRatio(dpr);
     if (composer) composer.setPixelRatio(dpr);
     if (typeof adaptiveQuality !== 'undefined' && adaptiveQuality?.setMaxDpr) {
@@ -740,7 +740,7 @@ export function bootTestDrive() {
         if (!sp.get('seed') && parsed.seed) seed = normalizeSeed(parsed.seed);
         if (!sp.get('mode') && (parsed.mode === 'stage' || parsed.mode === 'circuit')) mode = parsed.mode;
         if (VALID_RACE_MODES.includes(parsed.raceMode)) raceMode = parsed.raceMode;
-        if (parsed.carClass === '4wd' || parsed.carClass === 'rwd') carClass = parsed.carClass;
+        if (parsed.carClass === '4wd' || parsed.carClass === 'rwd' || parsed.carClass === 'stratos') carClass = parsed.carClass;
       }
     } catch (_) {}
     return { seed, mode, raceMode, carClass };
@@ -1212,11 +1212,12 @@ export function bootTestDrive() {
     });
     const garBadge = document.getElementById('gh-garage-badge');
     if (garBadge) {
-      garBadge.textContent = `${selectedCarClass === 'rwd' ? 'RWD' : '4WD'} · ${selectedRaceMode === 'solo' ? 'TA' : (RACE_MODE_LABELS[selectedRaceMode] || 'Ралли')}`;
+      const clsShort = selectedCarClass === 'stratos' ? 'MR V6' : (selectedCarClass === 'rwd' ? 'RWD' : '4WD');
+      garBadge.textContent = `${clsShort} · ${selectedRaceMode === 'solo' ? 'TA' : (RACE_MODE_LABELS[selectedRaceMode] || 'Ралли')}`;
     }
     const loadPlayerChip = document.getElementById('loader-player-chip');
     if (loadPlayerChip) {
-      loadPlayerChip.textContent = selectedCarClass === 'rwd' ? 'ВЫ · CLASSIC RWD' : 'ВЫ · GROUP B 4WD';
+      loadPlayerChip.textContent = selectedCarClass === 'stratos' ? 'ВЫ · STRATOS MR V6' : (selectedCarClass === 'rwd' ? 'ВЫ · CLASSIC RWD' : 'ВЫ · GROUP B 4WD');
     }
     const loadChip = document.getElementById('loader-rival-chip');
     if (loadChip) {
@@ -1240,10 +1241,11 @@ export function bootTestDrive() {
 
   document.querySelectorAll('[data-car-class]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const nextClass = btn.dataset.carClass === 'rwd' ? 'rwd' : '4wd';
+      const rawCls = btn.dataset.carClass;
+      const nextClass = (rawCls === 'rwd' || rawCls === 'stratos') ? rawCls : '4wd';
       selectedCarClass = nextClass;
       // Pair iconic livery automatically on class switch (player can still pick any livery afterwards)
-      if (nextClass === 'rwd' && liveryIdx !== 2) liveryIdx = 2;
+      if ((nextClass === 'rwd' || nextClass === 'stratos') && liveryIdx !== 2) liveryIdx = 2;
       else if (nextClass === '4wd' && liveryIdx === 2) liveryIdx = 0;
       saveTrackCfg(selectedSeed, selectedMode, selectedRaceMode, selectedCarClass);
       raceScene.setCarClass(selectedCarClass);
@@ -1653,7 +1655,7 @@ export function bootTestDrive() {
         if (elFinTime) elFinTime.textContent = formatTime((raceScene.stageFinishTime || raceScene.raceTime) + (telemetry.falseStartPenaltySec || 0));
         const km = ((raceScene.track?.competitiveLength || 3000) / 1000).toFixed(1);
         if (elFinMeta) {
-          const clsLbl = selectedCarClass === 'rwd' ? 'RWD' : '4WD';
+          const clsLbl = selectedCarClass === 'stratos' ? 'STRATOS MR' : (selectedCarClass === 'rwd' ? 'RWD' : '4WD');
           if (activeSoloMode) {
             const deltaTxt = finRec.prevBest !== null ? `Δ ${seedRecords.formatDelta(finRec.deltaSec)}` : 'Первый PB';
             const pbTxt = finRec.bestTime ? formatTime(finRec.bestTime) : '--:--.--';

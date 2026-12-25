@@ -250,10 +250,16 @@ export class WindshieldSplatter {
       slot.r = type === 'mud' ? (5.5 + Math.random() * 6.5) : (4.5 + Math.random() * 5.0);
       slot.alpha = type === 'mud' ? (0.55 + Math.random() * 0.25) : (0.52 + Math.random() * 0.26);
     } else {
-      slot.x = 0.08 + Math.random() * 0.84;
-      slot.y = 0.12 + Math.random() * 0.72;
-      slot.r = type === 'mud' ? (7 + Math.random() * 11) : (5 + Math.random() * 8);
-      slot.alpha = type === 'mud' ? (0.72 + Math.random() * 0.24) : (0.68 + Math.random() * 0.25);
+      // Keep driver's central road sightline clean; bias splatters to edges & lower corners
+      let sx = 0.06 + Math.random() * 0.88;
+      let sy = 0.12 + Math.random() * 0.72;
+      if (sx > 0.26 && sx < 0.74 && sy > 0.20 && sy < 0.62) {
+        sx = sx < 0.5 ? (0.06 + Math.random() * 0.20) : (0.74 + Math.random() * 0.20);
+      }
+      slot.x = sx;
+      slot.y = sy;
+      slot.r = type === 'mud' ? (4.0 + Math.random() * 4.5) : (3.0 + Math.random() * 3.5);
+      slot.alpha = type === 'mud' ? (0.45 + Math.random() * 0.22) : (0.42 + Math.random() * 0.20);
     }
     slot.streakLen = 0;
     slot.seed = Math.random() * Math.PI * 2;

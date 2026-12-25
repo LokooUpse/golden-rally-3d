@@ -930,7 +930,7 @@ export class RallyRaceScene {
     this.playerPositionRank = 2;
     this.aiDifficulty = AI_DIFFICULTY_PRESETS[options.aiDifficulty] ? options.aiDifficulty : 'rally';
     this.soloMode = !!options.soloMode;
-    this.carClass = options.carClass === 'rwd' ? 'rwd' : '4wd';
+    this.carClass = getVehicleById(options.carClass || '4wd').id;
     this.physics = new RallyCarPhysics(getVehicleById(this.carId), getStageById(this.stageId));
     this.vfx = new RallyVFX(this.scene, this.stageId);
     this.skidmarks = new RallySkidmarks(this.scene, 480);
@@ -1264,7 +1264,7 @@ export class RallyRaceScene {
     optimizeCarMesh(this.carMesh, mergeStaticMeshesByMaterial);
     this.scene.add(this.carMesh);
     if (this._cockpitHead) this._cockpitHead.lastMode = '';
-    this.cockpitMirror = new CockpitMirror(this.scene, this.carMesh);
+    this.cockpitMirror = new CockpitMirror(this.scene, this.carMesh, getVehicleById(this.carId)?.cockpitMirrorPos || null);
     this.physics.applyToCarMesh(this.carMesh, 0.016);
 
     // Spawn Blue #7 Rival Rally Car (reference-matched!)
@@ -1395,7 +1395,7 @@ export class RallyRaceScene {
   }
 
   setCarClass(carClass) {
-    this.carClass = carClass === 'rwd' ? 'rwd' : '4wd';
+    this.carClass = getVehicleById(carClass || '4wd').id;
     this.carId = this.carClass;
     if (this.physics) {
       this.physics.setSpecs(getVehicleById(this.carClass), getStageById(this.stageId));
@@ -1655,6 +1655,7 @@ export class RallyRaceScene {
         carPosition: this.physics?.position || null,
         carSpeedMs: this.physics?.speedMs || 0,
         groundY: this.physics?.position?.y || 0,
+        sampleGroundY: this.track?.sampleGroundHeight ? (x, z) => this.track.sampleGroundHeight(x, z, this.physics.lastSampleIdx) : null,
         isCockpit: this.isCockpitCamera(),
         wiperSweep: Math.abs(this.carMesh?.userData?.wiperPivots?.[0]?.rotation?.y || this.carMesh?.userData?.wiperSweep || 0),
         paused: false,
@@ -1673,7 +1674,11 @@ export class RallyRaceScene {
       if (this.sunLight) this.sunLight.intensity = this._baseSunIntensity * stormDim + flashAdd;
       if (this.hemiLight) this.hemiLight.intensity = this._baseHemiIntensity * (1.0 - wState.cloudDarkness * 0.22) + flashAdd * 0.45;
       if (this.scene.fog) {
-        this.scene.fog.density = this._baseFogDensity * (1.0 + wState.rainIntensity * 0.75 + wState.stormIntensity * 0.35);
+        this.scene.fog.density = this._baseFogDensity * (1.0 + wState.rainIntensity * 0.85 + wState.stormIntensity * 0.40);
+        if (!this._baseFogColor) this._baseFogColor = this.scene.fog.color.clone();
+        if (!this._rainFogColor) this._rainFogColor = new THREE.Color(0x8899a8);
+        const fogWetT = THREE.MathUtils.clamp((wState.cloudDarkness || 0) * 0.65 + (wState.rainIntensity || 0) * 0.25, 0, 0.78);
+        this.scene.fog.color.copy(this._baseFogColor).lerp(this._rainFogColor, fogWetT);
       }
       const moodBase = this.atmoMood === 'twilight' ? 1.0 : (this.atmoMood === 'golden' ? 0.56 : 0.14);
       const weatherBoost = (wState.rainIntensity || 0) * 0.55 + (wState.stormIntensity || 0) * 0.30 + (wState.cloudDarkness || 0) * 0.25;
@@ -2048,6 +2053,18 @@ export class RallyRaceScene {
           const camGroundY = this.track.sampleGroundHeight(camera.position.x, camera.position.z, this.physics.lastSampleIdx);
           if (camera.position.y < camGroundY + 0.65) camera.position.y = camGroundY + 0.65;
         }
+        // Prevent rival car directly behind player from clipping into the chase camera lens
+        if (!this.soloMode && this.rivalMesh?.visible) {
+          const rdx = camera.position.x - this.rivalMesh.position.x;
+          const rdz = camera.position.z - this.rivalMesh.position.z;
+          const rDist = Math.hypot(rdx, rdz);
+          if (rDist < 3.6) {
+            const pushT = 1.0 - rDist / 3.6;
+            camera.position.y += pushT * 1.05;
+            camera.position.x += _camFwd.x * pushT * 0.85;
+            camera.position.z += _camFwd.z * pushT * 0.85;
+          }
+        }
         camera.lookAt(this.camLookAtCurrent);
 
         // 6. Non-linear Dynamic Speed + Drift + Nitro FOV (54 -> 76+ deg with asymmetric attack/release)
@@ -2090,9 +2107,10 @@ export class RallyRaceScene {
         const sh = this.cameraShake ? this.cameraShake.update(clampedDt, true) : null;
         const aspect = camera.aspect || 1.6;
         const isPortrait = aspect < 0.85;
-        const eyeRight = (isPortrait ? -0.34 : -0.38) + chHead.lat + (sh ? sh.ox : 0);
-        const eyeFwd = -0.22 + chHead.fwd + (sh ? sh.oz : 0);
-        const eyeUp = 1.20 + this.camLandingOffset * 0.16 + (sh ? sh.oy : 0);
+        const cEye = getVehicleById(this.carId)?.cockpitEye;
+        const eyeRight = (isPortrait ? (cEye?.eyeRightPortrait ?? -0.30) : (cEye?.eyeRight ?? -0.34)) + chHead.lat + (sh ? sh.ox : 0);
+        const eyeFwd = (cEye?.eyeFwd ?? -0.02) + chHead.fwd + (sh ? sh.oz : 0);
+        const eyeUp = (cEye?.eyeUp ?? 1.31) + this.camLandingOffset * 0.14 + (sh ? sh.oy : 0);
 
         // Local car frame has forward = -Z, right = +X, up = +Y
         chHead.eyeLocal.set(eyeRight, eyeUp, -eyeFwd).applyMatrix4(this.carMesh.matrixWorld);
@@ -2109,10 +2127,10 @@ export class RallyRaceScene {
           + (this.physics.steerInputSmoothed || 0) * 1.25 * smoothstep(4, 14, this.physics.speedMs);
         this.camDriftLookOffset += (driftPeek - this.camDriftLookOffset) * (1 - Math.exp(-7.5 * clampedDt));
 
-        const lookPitch = chHead.pitchSmooth * 0.65 - longG * 0.015;
+        const lookPitch = chHead.pitchSmooth * 0.55 - longG * 0.012;
         _desiredLookAt.set(
           _desiredCamPos.x + mFwdX * 18 + mRightX * this.camDriftLookOffset,
-          _desiredCamPos.y - 0.17 + Math.sin(lookPitch) * 18.0,
+          _desiredCamPos.y - (cEye?.lookDrop ?? 1.05) + Math.sin(lookPitch) * 18.0,
           _desiredCamPos.z + mFwdZ * 18 + mRightZ * this.camDriftLookOffset
         );
 
@@ -2122,8 +2140,8 @@ export class RallyRaceScene {
         camera.lookAt(_desiredLookAt);
         if (camera.near !== 0.08) camera.near = 0.08;
         const baseCockpitFov = aspect < 1.0
-          ? THREE.MathUtils.clamp(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(58) / 2) / aspect) * (180 / Math.PI), 62, 88)
-          : 62;
+          ? THREE.MathUtils.clamp(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(60) / 2) / aspect) * (180 / Math.PI), 66, 90)
+          : 66;
         const spdN = THREE.MathUtils.clamp(this.physics.speedMs / 48.0, 0, 1.1);
         const targetFov = THREE.MathUtils.clamp(baseCockpitFov + 9.0 * Math.pow(spdN, 1.2) + (this.physics.isBoosting ? 6.0 : 0), 62, 94);
         camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-7.5 * clampedDt));
@@ -2305,7 +2323,8 @@ export class RallyRaceScene {
           speedKmh: this.physics?.speedKmh || 0,
           bump: bumpVal,
           forwardSign: 1,
-          skipMirrorRender: (this.vfxBudget?.tierIdx ?? 2) === 0,
+          skipMirrorRender: false,
+          renderStride: (this.vfxBudget?.tierIdx ?? 2) === 0 ? 4 : 2,
         });
       }
   }

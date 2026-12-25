@@ -25,9 +25,9 @@ const PHASE_TOASTS = {
   clear: '☀️ Небо прояснилось, грунт подсыхает',
 };
 
-const RAIN_COUNT = 180;
-const SPLASH_COUNT = 44;
-const SCREEN_DROP_COUNT = 34;
+const RAIN_COUNT = 220;
+const SPLASH_COUNT = 36;
+const SCREEN_DROP_COUNT = 26;
 
 const RAINBOW_VERT = [
   'varying vec2 vUv;',
@@ -104,11 +104,11 @@ export class CartoonWeatherSystem {
 
   _initRainStreaks() {
     const THREE = this.THREE;
-    const geo = new THREE.BoxGeometry(0.034, 1.65, 0.034);
+    const geo = new THREE.BoxGeometry(0.011, 1.35, 0.011);
     const mat = new THREE.MeshBasicMaterial({
-      color: 0xdff6ff,
+      color: 0xd8eeff,
       transparent: true,
-      opacity: 0.62,
+      opacity: 0.44,
       depthWrite: false,
     });
     this._rainMat = mat;
@@ -135,7 +135,7 @@ export class CartoonWeatherSystem {
 
   _initGroundSplashes() {
     const THREE = this.THREE;
-    const geo = new THREE.RingGeometry(0.16, 0.27, 10);
+    const geo = new THREE.RingGeometry(0.07, 0.13, 10);
     geo.rotateX(-Math.PI * 0.5);
     const mat = new THREE.MeshBasicMaterial({
       color: 0xe6f8ff,
@@ -466,13 +466,14 @@ export class CartoonWeatherSystem {
           s.age = 0;
           s.life = 0.20 + Math.random() * 0.18;
           const ang = Math.random() * Math.PI * 2;
-          const rad = 2.2 + Math.random() * 16.5;
+          const rad = 1.8 + Math.random() * (typeof opts.sampleGroundY === 'function' ? 11.0 : 5.5);
           s.x = carPos.x + Math.cos(ang) * rad;
           s.z = carPos.z + Math.sin(ang) * rad;
-          s.y = groundY + 0.06;
+          const sampledY = typeof opts.sampleGroundY === 'function' ? opts.sampleGroundY(s.x, s.z) : groundY;
+          s.y = (Number.isFinite(sampledY) ? sampledY : groundY) + 0.04;
         }
         const t = s.age / s.life;
-        const sc = 0.35 + t * 1.45;
+        const sc = 0.35 + t * 1.15;
         this._tmpPos.set(s.x, s.y, s.z);
         this._tmpScale.set(sc, 1, sc);
         this._tmpMat.compose(this._tmpPos, this._tmpQuat, this._tmpScale);
@@ -514,7 +515,12 @@ export class CartoonWeatherSystem {
     this._overlayDirty = true;
     ctx.clearRect(0, 0, w, h);
 
-    // Subtle cartoon lightning screen edge flash
+    // Subtle cool overcast atmosphere wash during rain/storm
+    if (this.rainIntensity > 0.08) {
+      ctx.fillStyle = `rgba(28, 44, 66, ${(Math.min(0.11, this.rainIntensity * 0.09)).toFixed(3)})`;
+      ctx.fillRect(0, 0, w, h);
+    }
+    // Subtle lightning screen flash
     if (this.lightningFlash > 0.05) {
       ctx.fillStyle = `rgba(220, 240, 255, ${(this.lightningFlash * 0.22).toFixed(3)})`;
       ctx.fillRect(0, 0, w, h);
@@ -523,25 +529,34 @@ export class CartoonWeatherSystem {
     if (this.rainIntensity < 0.04) return;
 
     const safeDropScale = Number.isFinite(dropScale) ? dropScale : 1.0;
-    const targetDrops = Math.floor(SCREEN_DROP_COUNT * this.rainIntensity * (isCockpit ? 1.0 : 0.48) * Math.max(0.35, Math.min(1.2, safeDropScale)));
+    const targetDrops = Math.floor(SCREEN_DROP_COUNT * this.rainIntensity * (isCockpit ? 0.9 : 0.42) * Math.max(0.35, Math.min(1.2, safeDropScale)));
     for (let i = 0; i < SCREEN_DROP_COUNT; i++) {
       const d = this._screenDrops[i];
       if (i < targetDrops) {
         if (!d.active) {
           d.active = true;
-          d.x = isCockpit ? (0.06 + Math.random() * 0.88) : (Math.random() < 0.5 ? Math.random() * 0.22 : 0.78 + Math.random() * 0.22);
-          d.y = Math.random() * 0.75;
-          d.r = (isCockpit ? 6 : 4.5) + Math.random() * (isCockpit ? 8 : 5);
-          d.alpha = 0.65 + Math.random() * 0.28;
+          // Bias droplets toward screen/windshield edges so central road sightline stays clear
+          if (isCockpit && Math.random() < 0.72) {
+            d.x = Math.random() < 0.5 ? (0.04 + Math.random() * 0.24) : (0.72 + Math.random() * 0.24);
+            d.y = 0.05 + Math.random() * 0.65;
+          } else if (isCockpit) {
+            d.x = 0.22 + Math.random() * 0.56;
+            d.y = 0.04 + Math.random() * 0.26;
+          } else {
+            d.x = Math.random() < 0.5 ? Math.random() * 0.18 : 0.82 + Math.random() * 0.18;
+            d.y = Math.random() * 0.65;
+          }
+          d.r = (isCockpit ? 2.2 : 1.8) + Math.random() * (isCockpit ? 2.8 : 2.2);
+          d.alpha = 0.45 + Math.random() * 0.30;
         }
-        d.y += d.vy * (0.6 + this.rainIntensity * 1.1) * dt;
-        d.x += (this.windStrength - 0.3) * 0.03 * dt;
+        d.y += d.vy * (0.75 + this.rainIntensity * 1.25) * dt;
+        d.x += (this.windStrength - 0.3) * 0.025 * dt;
 
-        // Windshield wipers physically clear drops in lower-center windshield zone!
-        if (isCockpit && wiperSweep > 0.28 && d.y > 0.28 && d.x > 0.16 && d.x < 0.84) {
-          d.alpha -= dt * 7.5;
+        // Windshield wipers physically clear drops in lower-center windshield zone
+        if (isCockpit && wiperSweep > 0.22 && d.y > 0.22 && d.x > 0.14 && d.x < 0.86) {
+          d.alpha -= dt * 8.5;
         } else {
-          d.alpha -= dt * 0.18;
+          d.alpha -= dt * 0.24;
         }
 
         if (d.y > 1.05 || d.alpha <= 0.04) {
@@ -552,22 +567,29 @@ export class CartoonWeatherSystem {
         const dprScale = this._dpr || 1;
         const px = d.x * w;
         const py = d.y * h;
-        const rx = d.r * 0.85 * dprScale;
-        const ry = d.r * 1.25 * dprScale;
+        const rx = d.r * 0.72 * dprScale;
+        const ry = d.r * 1.55 * dprScale;
 
-        // Chunky cartoon raindrop with crisp ink outline + bright specular dot
-        ctx.globalAlpha = Math.max(0, Math.min(0.82, d.alpha * this.rainIntensity));
-        ctx.fillStyle = 'rgba(186, 236, 255, 0.42)';
-        ctx.strokeStyle = 'rgba(26, 40, 66, 0.52)';
-        ctx.lineWidth = 1.6 * dprScale;
+        // Sleek translucent glass raindrop with faint tail trail & soft specular glint (no heavy dark bubble outline)
+        ctx.globalAlpha = Math.max(0, Math.min(0.58, d.alpha * this.rainIntensity));
+        ctx.strokeStyle = 'rgba(215, 240, 255, 0.22)';
+        ctx.lineWidth = Math.max(1, rx * 0.65);
+        ctx.beginPath();
+        ctx.moveTo(px, py - ry * 2.4);
+        ctx.lineTo(px, py);
+        ctx.stroke();
+
+        ctx.fillStyle = 'rgba(205, 236, 255, 0.34)';
+        ctx.strokeStyle = 'rgba(235, 248, 255, 0.38)';
+        ctx.lineWidth = 0.85 * dprScale;
         ctx.beginPath();
         ctx.ellipse(px, py, rx, ry, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
 
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
         ctx.beginPath();
-        ctx.arc(px - rx * 0.28, py - ry * 0.28, Math.max(1.4, rx * 0.26), 0, Math.PI * 2);
+        ctx.arc(px - rx * 0.22, py - ry * 0.25, Math.max(0.9, rx * 0.32), 0, Math.PI * 2);
         ctx.fill();
       } else {
         d.active = false;

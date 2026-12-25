@@ -559,6 +559,8 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
     uSunSpec: { value: new THREE.Color(0xfff4d4) },
     uPuddleEnable: { value: 1.0 },
     uWeatherWetness: { value: 0.0 },
+    uRainIntensity: { value: 0.0 },
+    uRainTime: { value: 0.0 },
   };
   const roadMat = new THREE.MeshToonMaterial({
     map: roadTex.map,
@@ -570,7 +572,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
     polygonOffsetUnits: -3,
   });
   roadMat.userData.roadUniforms = roadShaderUniforms;
-  roadMat.customProgramCacheKey = () => 'ghr-gravel-puddle-v3';
+  roadMat.customProgramCacheKey = () => 'ghr-gravel-puddle-v5';
   roadMat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, roadShaderUniforms);
     shader.vertexShader = shader.vertexShader
@@ -593,6 +595,8 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
         uniform vec3 uSunSpec;
         uniform float uPuddleEnable;
         uniform float uWeatherWetness;
+        uniform float uRainIntensity;
+        uniform float uRainTime;
 
         float ghrHash21(vec2 p) {
           p = fract(p * vec2(123.34, 456.21));
@@ -609,14 +613,27 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
           float d = ghrHash21(i + vec2(1.0, 1.0));
           return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
         }
-        float ghrPuddleMask(vec2 uv) {
-          if (uv.x < 0.08 || uv.x > 0.92) return 0.0;
-          float n = ghrNoise(uv * vec2(1.6, 0.085)) * 0.68
-                  + ghrNoise(uv * vec2(1.6 * 2.13, 0.085 * 2.13) + vec2(7.1, 3.4)) * 0.32;
-          float r1 = 1.0 - smoothstep(0.0, 0.14, abs(uv.x - 0.32));
-          float r2 = 1.0 - smoothstep(0.0, 0.14, abs(uv.x - 0.68));
-          float rutBias = max(r1, r2) * 0.14;
-          return smoothstep(0.66, 0.80, n + rutBias);
+        float ghrPuddleField(vec2 uv, vec2 wp) {
+          float edgeMask = smoothstep(0.06, 0.16, uv.x) * (1.0 - smoothstep(0.84, 0.94, uv.x));
+          if (edgeMask <= 0.001) return 0.0;
+          vec2 warp = vec2(ghrNoise(wp * 0.19 + vec2(3.1, 7.4)), ghrNoise(wp * 0.19 + vec2(14.2, 2.8))) * 1.45;
+          float n = ghrNoise((wp + warp) * 0.145) * 0.66
+                  + ghrNoise((wp - warp * 0.6) * 0.31 + vec2(9.3, 4.7)) * 0.34;
+          float r1 = 1.0 - smoothstep(0.0, 0.17, abs(uv.x - 0.32));
+          float r2 = 1.0 - smoothstep(0.0, 0.17, abs(uv.x - 0.68));
+          float rutBias = max(r1, r2) * 0.18;
+          return (n + rutBias) * edgeMask;
+        }
+        float ghrRainRipples(vec2 wp, float t) {
+          vec2 cell = floor(wp * 0.95);
+          vec2 f = fract(wp * 0.95) - vec2(0.5);
+          float rnd = ghrHash21(cell);
+          float phase = fract(t * (1.15 + rnd * 0.75) + rnd * 6.283);
+          vec2 center = (vec2(ghrHash21(cell + vec2(11.3, 4.7)), ghrHash21(cell + vec2(3.1, 19.2))) - vec2(0.5)) * 0.55;
+          float d = length(f - center);
+          float radius = phase * 0.44;
+          float ring = smoothstep(0.055, 0.0, abs(d - radius)) * (1.0 - phase);
+          return ring;
         }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         float ghrPebble = ghrNoise(vGhrRoadUv * vec2(78.0, 11.5));
@@ -624,10 +641,18 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
         float ghrRut1 = 1.0 - smoothstep(0.04, 0.13, abs(vGhrRoadUv.x - 0.32));
         float ghrRut2 = 1.0 - smoothstep(0.04, 0.13, abs(vGhrRoadUv.x - 0.68));
         float ghrRutMask = max(ghrRut1, ghrRut2);
-        float ghrWet = clamp(ghrPuddleMask(vGhrRoadUv) * vGhrPuddleSeam * uPuddleEnable + uWeatherWetness * 0.78, 0.0, 1.0);
+        float ghrField = ghrPuddleField(vGhrRoadUv, vGhrRoadWp.xz);
+        float ghrThresh = mix(0.67, 0.43, clamp(uWeatherWetness, 0.0, 1.0));
+        float ghrPuddle = smoothstep(ghrThresh, ghrThresh + 0.11, ghrField) * uPuddleEnable;
+        float ghrPuddleRim = smoothstep(ghrThresh - 0.07, ghrThresh + 0.02, ghrField) * (1.0 - ghrPuddle) * uPuddleEnable;
+        float ghrDamp = clamp(uWeatherWetness * 0.54, 0.0, 0.54);
+        float ghrWet = max(ghrPuddle, ghrDamp);
         diffuseColor.rgb *= mix(0.92, 1.08, ghrPebble * 0.65 + ghrMicro * 0.35);
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.84, 0.78, 0.72), ghrRutMask * 0.34);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.24, 0.17, 0.11), ghrWet * 0.68);`)
+        // Damp gravel darkens moderately while preserving texture; puddles get crisp dark rim + reflective water body
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.66, 0.62, 0.58), ghrDamp);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.18, 0.14, 0.11), ghrPuddleRim * 0.62);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.09, 0.13, 0.17), ghrPuddle * 0.86);`)
       .replace('#include <tonemapping_fragment>', `
         vec3 _ghrVVec = cameraPosition - vGhrRoadWp;
         vec3 ghrV = _ghrVVec / max(length(_ghrVVec), 0.0001);
@@ -638,9 +663,20 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
         gl_FragColor.rgb += uSunSpec * ghrGlint;
         if (ghrWet > 0.02) {
           float ghrNdotV = clamp(dot(ghrN, ghrV), 0.0, 1.0);
-          float ghrFresnel = 0.06 + 0.94 * pow(max(1.0 - ghrNdotV, 0.0001), 3.6);
-          float ghrSpec = pow(max(dot(ghrN, ghrH), 0.0001), 84.0);
-          gl_FragColor.rgb += (uSkyReflect * ghrFresnel * 0.52 + uSunSpec * ghrSpec * 1.15) * ghrWet;
+          float ghrFresnel = 0.08 + 0.92 * pow(max(1.0 - ghrNdotV, 0.0001), 3.0);
+          float ghrSpec = pow(max(dot(ghrN, ghrH), 0.0001), 96.0);
+          // Subtle sheen on damp gravel
+          gl_FragColor.rgb += (uSkyReflect * ghrFresnel * 0.18 + uSunSpec * ghrSpec * 0.35) * ghrDamp * (1.0 - ghrPuddle);
+          // Mirror-like standing-water puddles with sky reflection & animated raindrop ripples
+          if (ghrPuddle > 0.02) {
+            vec3 ghrSkyWater = mix(vec3(0.18, 0.25, 0.32), uSkyReflect, 0.35 + 0.65 * ghrFresnel);
+            gl_FragColor.rgb = mix(gl_FragColor.rgb, ghrSkyWater, ghrPuddle * (0.42 + 0.44 * ghrFresnel));
+            gl_FragColor.rgb += uSunSpec * ghrSpec * 1.25 * ghrPuddle;
+            if (uRainIntensity > 0.05) {
+              float rip = ghrRainRipples(vGhrRoadWp.xz, uRainTime) + 0.65 * ghrRainRipples(vGhrRoadWp.xz * 1.63 + vec2(4.2, -7.8), uRainTime * 1.18);
+              gl_FragColor.rgb += vec3(0.68, 0.80, 0.92) * rip * ghrPuddle * min(1.0, uRainIntensity) * 0.42;
+            }
+          }
         }
         #include <tonemapping_fragment>`);
   };
@@ -1540,6 +1576,12 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
         u.uMidSky.value.set(p.midSky);
         u.uHorizon.value.set(p.horizon);
         u.uSunColor.value.set(p.sunColor);
+        skyDome.userData._baseSky = {
+          zenith: new THREE.Color(p.zenith),
+          midSky: new THREE.Color(p.midSky),
+          horizon: new THREE.Color(p.horizon),
+          sunColor: new THREE.Color(p.sunColor),
+        };
         u.uSunDir.value.set(p.sunDir[0], p.sunDir[1], p.sunDir[2]).normalize();
         if (u.uStarAmount) u.uStarAmount.value = p.starAmount;
         if (u.uCelBandMix) u.uCelBandMix.value = p.celBandMix;
@@ -1565,8 +1607,36 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
     sunflowerSpots,
     setWeatherState(wState) {
       if (!wState) return;
-      if (roadMat?.userData?.roadUniforms?.uWeatherWetness) {
-        roadMat.userData.roadUniforms.uWeatherWetness.value = Math.max(0, Math.min(1, wState.wetness || 0));
+      const ru = roadMat?.userData?.roadUniforms;
+      if (ru) {
+        if (ru.uWeatherWetness) ru.uWeatherWetness.value = Math.max(0, Math.min(1, wState.wetness || 0));
+        if (ru.uRainIntensity) ru.uRainIntensity.value = Math.max(0, Math.min(1, wState.rainIntensity || 0));
+      }
+      const su = skyDome?.userData?.uniforms;
+      if (su) {
+        if (!skyDome.userData._baseSky) {
+          skyDome.userData._baseSky = {
+            zenith: su.uZenith.value.clone(),
+            midSky: su.uMidSky.value.clone(),
+            horizon: su.uHorizon.value.clone(),
+            sunColor: su.uSunColor.value.clone(),
+          };
+        }
+        const bs = skyDome.userData._baseSky;
+        const dark = Math.max(0, Math.min(1, wState.cloudDarkness || 0));
+        const flash = Math.max(0, Math.min(1, wState.lightningFlash || 0));
+        if (!skyDome.userData._ovZ) {
+          skyDome.userData._ovZ = new THREE.Color(0x3a4d63);
+          skyDome.userData._ovM = new THREE.Color(0x607387);
+          skyDome.userData._ovH = new THREE.Color(0x8a99a8);
+          skyDome.userData._ovS = new THREE.Color(0xb8c6d4);
+          skyDome.userData._flC = new THREE.Color(0xdcecff);
+        }
+        const ovT = dark * 0.78;
+        su.uZenith.value.copy(bs.zenith).lerp(skyDome.userData._ovZ, ovT).lerp(skyDome.userData._flC, flash * 0.35);
+        su.uMidSky.value.copy(bs.midSky).lerp(skyDome.userData._ovM, ovT).lerp(skyDome.userData._flC, flash * 0.32);
+        su.uHorizon.value.copy(bs.horizon).lerp(skyDome.userData._ovH, ovT).lerp(skyDome.userData._flC, flash * 0.25);
+        su.uSunColor.value.copy(bs.sunColor).lerp(skyDome.userData._ovS, ovT);
       }
       if (cloudsGroup?.userData?.cloudMat) {
         const dark = Math.max(0, Math.min(1, wState.cloudDarkness || 0));
@@ -1590,6 +1660,9 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
       }
       if (skyDome.userData?.uniforms) {
         skyDome.userData.uniforms.uTime.value = timeSec;
+      }
+      if (roadMat?.userData?.roadUniforms?.uRainTime) {
+        roadMat.userData.roadUniforms.uRainTime.value = timeSec;
       }
       if (cloudsGroup?.userData?.update) {
         cloudsGroup.userData.update(timeSec, playerPos);

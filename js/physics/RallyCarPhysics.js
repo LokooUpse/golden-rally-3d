@@ -127,6 +127,43 @@ const CHASSIS_PROFILES = {
     fPowerLock: 0.25,
     rPowerLock: 0.85,      // Tight 2-way rear drift diff
   },
+  // Lancia Stratos HF Group 4 (1974-1978) — Real-formula Mid-Engine RWD (MR) Wedge
+  stratos: {
+    mass: 910,                // Homologated 880 kg Gr.4 + fluids/rally trim
+    wheelBase: 2.18,          // Exact Stratos HF ultra-short 2,180 mm wheelbase
+    halfTrackF: 0.78,         // Front Gr.4 track
+    halfTrackR: 0.85,         // Staggered wider Gr.4 rear track
+    hCg: 0.43,                // Low Bertone wedge CG height
+    izFactor: 0.82,           // Compact mid-engine polar inertia centralization
+    cgFrontBias: 0.57,        // b/L = 0.57 -> real 43% F / 57% R static weight!
+    weightShiftBase: 0.43,    // Match static front weight ratio for trail-braking
+    frontSplit: 0.0,          // Pure RWD
+    gearRatios: [3.143, 2.240, 1.762, 1.417, 1.154], // Exact Gr.4 Rally 5-speed
+    finalDrive: 4.92,         // ~203 km/h @ 8,000 RPM on 0.382m rally tire
+    powerScale: 1.04,         // Adapted 2.4L Ferrari Dino V6 output
+    torqueProfile: 'dino_v6_na',
+    turboScale: 0.0,          // Naturally aspirated V6 — zero turbo lag
+    redlineRpm: 8000,         // High-revving oversquare Dino V6 redline
+    aeroScale: 0.74,          // Roof-edge wing + rear ducktail
+    suspMul: 0.94,
+    alsFloor: 0.0,
+    engBrakeScale: 0.62,      // Smooth lift-off rotation without sudden snap-spin
+    maxLockDeg: 41,           // Extra lock to catch short-wheelbase MR slides
+    fPowerLock: 0.0,
+    rPowerLock: 0.54,         // Real ZF ~40% plate LSD feel
+    rCoastLock: 0.30,
+    frontGripMul: 1.00,
+    rearGripMul: 1.08,        // Staggered wide rear gravel tires
+    rMinLatFloor: 0.54,
+    rLongCoupling: 0.76,
+    yawDampMul: 1.12,         // Calm mobile touch control despite low Iz
+    flickScale: 0.78,
+    liftOffScale: 0.70,
+    spinGuardStartDeg: 20,
+    spinGuardHandsOffDeg: 12,
+    counterAssistMaxDeg: 32,
+    counterActiveGain: 0.56,
+  },
 };
 
 const SURFACE_PROFILES = {
@@ -192,6 +229,25 @@ function pacejkaNorm(slip, B, C, E) {
 
 function sampleEngineTorqueNm(rpm, powerScale, profile = 'turbo_grb') {
   let nm;
+  if (profile === 'dino_v6_na') {
+    // 2.4L 65-deg Ferrari Dino V6 NA curve: crisp low-end, flat 4500-6400 plateau, screaming 8000 RPM top-end
+    if (rpm < 3200) {
+      const t = THREE.MathUtils.clamp((rpm - 1200) / 2000, 0, 1);
+      nm = 235 + t * 90;
+    } else if (rpm < 4600) {
+      const t = (rpm - 3200) / 1400;
+      nm = 325 + t * 65;
+    } else if (rpm <= 6400) {
+      nm = 390;
+    } else if (rpm <= 8000) {
+      const t = (rpm - 6400) / 1600;
+      nm = 390 - t * 44; // holds strong 346 Nm all the way to 8000 RPM redline!
+    } else {
+      const t = THREE.MathUtils.clamp((rpm - 8000) / 600, 0, 1);
+      nm = 346 - t * 90;
+    }
+    return nm * powerScale;
+  }
   if (profile === 'classic_na') {
     if (rpm < 3200) {
       const t = THREE.MathUtils.clamp((rpm - 1200) / 2000, 0, 1);
@@ -535,11 +591,16 @@ export class RallyCarPhysics {
 
     const mass = ch.mass;
     const L = ch.wheelBase;
-    const halfTrack = 0.86; // Exact match to Group B Rally 80s wheel track
+    const halfTrackF = ch.halfTrackF ?? 0.86;
+    const halfTrackR = ch.halfTrackR ?? 0.86;
+    const halfTrack = (halfTrackF + halfTrackR) * 0.5;
     const b = L * ch.cgFrontBias;
     const c = L - b;
-    const hCg = 0.49;
-    const Iz = 0.92 * mass * b * c;
+    const hCg = ch.hCg ?? 0.49;
+    const Iz = (ch.izFactor ?? 0.92) * mass * b * c;
+    const gearRatios = ch.gearRatios || GEAR_RATIOS;
+    const finalDrive = ch.finalDrive ?? FINAL_DRIVE;
+    if (this.gearIdx >= gearRatios.length) this.gearIdx = gearRatios.length - 1;
     const Ix = mass * 0.44;
     const Iy = mass * 1.48;
 
@@ -771,7 +832,7 @@ export class RallyCarPhysics {
 
       for (let i = 0; i < 4; i++) {
         const ws = WHEEL_SIGNS[i];
-        const lx = ws.x * halfTrack;
+        const lx = ws.x * (ws.front ? halfTrackF : halfTrackR);
         const lz = ws.isFront ? b : -c;
 
         const wx = this.position.x + _right.x * lx + _fwd.x * lz;
@@ -944,9 +1005,9 @@ export class RallyCarPhysics {
         ? (this.wheelOmega[2] + this.wheelOmega[3]) * 0.5
         : (this.wheelOmega[0] + this.wheelOmega[1] + this.wheelOmega[2] + this.wheelOmega[3]) * 0.25;
       const shiftOmega = groundOmega * 0.78 + Math.abs(avgWheelOmega) * 0.22;
-      const gRatio = GEAR_RATIOS[this.gearIdx];
-      const rawRpm = (shiftOmega * gRatio * FINAL_DRIVE * 60) / (2 * Math.PI);
-      const wheelRpm = (Math.abs(avgWheelOmega) * gRatio * FINAL_DRIVE * 60) / (2 * Math.PI);
+      const gRatio = gearRatios[this.gearIdx];
+      const rawRpm = (shiftOmega * gRatio * finalDrive * 60) / (2 * Math.PI);
+      const wheelRpm = (Math.abs(avgWheelOmega) * gRatio * finalDrive * 60) / (2 * Math.PI);
       const effRedlineRpm = wantBoost ? redlineRpm * 1.06 : redlineRpm;
       const effectiveRpm = THREE.MathUtils.clamp(Math.max(rawRpm, throttle > 0.5 && totalSpeedSub < 5 ? 4600 : 1400), 1400, effRedlineRpm);
 
@@ -958,7 +1019,7 @@ export class RallyCarPhysics {
       const inActiveDrift = totalSpeedSub > 7.5 && Math.abs(vLat) > Math.abs(vFwd) * 0.24;
       const downshiftThresh = (inActiveDrift && throttle > 0.35) ? 2550 : 3200;
       if (vFwd >= -0.1 && this.shiftCooldown <= 0) {
-        if ((rawRpm > (effRedlineRpm - 850) || (this.gearIdx === 0 && wheelRpm > (effRedlineRpm - 450) && totalSpeedSub > 9)) && this.gearIdx < GEAR_RATIOS.length - 1 && !this.isAirborne && this.handbrakePressure < 0.2) {
+        if ((rawRpm > (effRedlineRpm - 850) || (this.gearIdx === 0 && wheelRpm > (effRedlineRpm - 450) && totalSpeedSub > 9)) && this.gearIdx < gearRatios.length - 1 && !this.isAirborne && this.handbrakePressure < 0.2) {
           this.gearIdx += 1;
           this.shiftCutTimer = 0.055;
           this.shiftCooldown = 0.30;
@@ -971,8 +1032,8 @@ export class RallyCarPhysics {
           if (totalSpeedSub > 12) this.backfireTimer = 0.10;
         }
       }
-      const curGRatio = GEAR_RATIOS[this.gearIdx];
-      const gearMaxWheelOmega = ((effRedlineRpm + 50) * 2 * Math.PI) / (60 * curGRatio * FINAL_DRIVE);
+      const curGRatio = gearRatios[this.gearIdx];
+      const gearMaxWheelOmega = ((effRedlineRpm + 50) * 2 * Math.PI) / (60 * curGRatio * finalDrive);
 
       const isBrakingReverseNow = vFwd < -0.25 && throttle > 0.05;
       let totalDriveTorque = 0;
@@ -985,7 +1046,7 @@ export class RallyCarPhysics {
           : 1.0) * revCutMul;
         const launchBoostMul = input.launchBoost ? 1.2 : 1.0;
         const engineNm = sampleEngineTorqueNm(effectiveRpm, ch.powerScale, ch.torqueProfile) * turboMul * (wantBoost ? 1.24 : 1.0) * launchBoostMul * (this.damageEngineMul ?? 1.0);
-        totalDriveTorque = engineNm * curGRatio * FINAL_DRIVE * DRIVETRAIN_EFF * throttle;
+        totalDriveTorque = engineNm * curGRatio * finalDrive * DRIVETRAIN_EFF * throttle;
       } else if (inReverseMode && brakeInput > 0.05 && vFwd > -7.8) {
         totalDriveTorque = -brakeInput * 1950;
       }
@@ -1023,7 +1084,7 @@ export class RallyCarPhysics {
       const alsEbScale = (turboScale > 0.15 && effectiveRpm > 3600) ? 0.42 : 1.0;
       const engBrakeScale = ch.engBrakeScale ?? 1.0;
       const engBrakeTotal = (!onPower && !inReverseMode && vFwd > 1.0)
-        ? (22 + effectiveRpm * 0.006) * curGRatio * FINAL_DRIVE * (1 - throttle) * alsEbScale * engBrakeScale
+        ? (22 + effectiveRpm * 0.006) * curGRatio * finalDrive * (1 - throttle) * alsEbScale * engBrakeScale
         : ((inReverseMode && brakeInput < 0.05 && vFwd < -0.3) ? 420 : 0);
 
       // True mechanical LSD torque bias: lockRate=0 (open diff) caps both wheels at unloaded wheel's grip;
@@ -1066,7 +1127,7 @@ export class RallyCarPhysics {
       for (let i = 0; i < 4; i++) {
         const ws = WHEEL_SIGNS[i];
         const isFront = ws.isFront;
-        const lx = ws.x * halfTrack;
+        const lx = ws.x * (ws.front ? halfTrackF : halfTrackR);
         const lz = isFront ? b : -c;
 
         // Physical Ackermann geometry
@@ -1103,8 +1164,9 @@ export class RallyCarPhysics {
         const lowSpdFrontBite = isFront ? THREE.MathUtils.lerp(1.15, 1.0, smoothstep(7, 16, totalSpeedSub)) : 1.0;
         const surfGripLong = (wOff ? 0.72 : (1.0 + rut * 0.09 - edge * 0.16)) * (1.0 - hydroLoss);
         const surfGripLat = (wOff ? 0.62 : (1.0 + rut * 0.10 - edge * 0.19)) * (1.0 - hydroLoss) * lowSpdFrontBite;
-        const muLongI = surf.muLong * carGripScale * surfGripLong;
-        const muLatI = surf.muLat * carGripScale * surfGripLat;
+        const axleGripMul = isFront ? (ch.frontGripMul ?? 1.0) : (ch.rearGripMul ?? 1.0);
+        const muLongI = surf.muLong * carGripScale * surfGripLong * axleGripMul;
+        const muLatI = surf.muLat * carGripScale * surfGripLat * axleGripMul;
 
         const Fz = this.wheelLoadFz[i];
         const nomFz = isFront ? nomWheelLoadF : nomWheelLoadR;
@@ -1222,11 +1284,11 @@ export class RallyCarPhysics {
           spinGuardTau = -Math.sign(this.angularVel) * excess * (2800 + Math.abs(this.angularVel) * 3800) * massScale;
         }
       }
-      const yawDampCoeff = this.isAirborne
+      const yawDampCoeff = (this.isAirborne
         ? 14
-        : (vFwd < -0.3 ? 320 : (38 + smoothstep(8, 36, Math.abs(vFwd)) * 42));
+        : (vFwd < -0.3 ? 320 : (38 + smoothstep(8, 36, Math.abs(vFwd)) * 42))) * (ch.yawDampMul ?? 1.0);
       // Active Weight Transfer (Trail-Braking Front Bite & Lift-Off Oversteer) + Scandinavian Flick Pendulum!
-      const weightShiftF = THREE.MathUtils.clamp((this.frontWeightRatio - 0.52) / 0.14, -1.0, 1.0);
+      const weightShiftF = THREE.MathUtils.clamp((this.frontWeightRatio - (ch.weightShiftBase ?? 0.52)) / 0.14, -1.0, 1.0);
       this.weightShiftFront = weightShiftF;
 
       let liftOffTau = 0;
@@ -1263,7 +1325,7 @@ export class RallyCarPhysics {
         // Decay & apply active Scandinavian Flick pendulum yaw rotation (smoothly fades past 32 deg to stay catchable!)
         if (Math.abs(this._flickSnapEnergy) > 0.01) {
           const flickSlipCap = 1.0 - smoothstep(22, 34, subSlipDegAbs);
-          flickTau = this._flickSnapEnergy * flickSlipCap * 2350;
+          flickTau = this._flickSnapEnergy * flickSlipCap * 2350 * (ch.flickScale ?? 1.0);
           this._flickSnapEnergy *= Math.exp(-3.4 * subDt);
         } else {
           this._flickSnapEnergy = 0;
@@ -1279,7 +1341,7 @@ export class RallyCarPhysics {
           const weightShift = Math.max(offThrottle * 0.68, trailBrake, noseDiveLoad * 0.85);
           if (weightShift > 0.05) {
             const slipFade = 1 - smoothstep(16, 27, subSlipDegAbs);
-            liftOffTau = -Math.sign(this.steerInputSmoothed) * steerWeight * weightShift * speedGate * slipFade * 1550;
+            liftOffTau = -Math.sign(this.steerInputSmoothed) * steerWeight * weightShift * speedGate * slipFade * 1550 * (ch.liftOffScale ?? 1.0);
           }
         }
       } else {
@@ -1468,7 +1530,7 @@ export class RallyCarPhysics {
       const avgOm = isRwd
         ? (Math.abs(this.wheelOmega[2]) + Math.abs(this.wheelOmega[3])) * 0.5
         : (Math.abs(this.wheelOmega[0]) + Math.abs(this.wheelOmega[1]) + Math.abs(this.wheelOmega[2]) + Math.abs(this.wheelOmega[3])) * 0.25;
-      const calcRpm = (avgOm * GEAR_RATIOS[this.gearIdx] * FINAL_DRIVE * 60) / (2 * Math.PI);
+      const calcRpm = (avgOm * gearRatios[Math.min(this.gearIdx, gearRatios.length - 1)] * finalDrive * 60) / (2 * Math.PI);
       const lfbSpool = lfbActive ? 900 : 0;
       const launchSpool = launchControl
         ? (5250 + Math.sin(this.simTime * 48) * 190)
