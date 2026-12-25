@@ -22,12 +22,17 @@ function normalizeRel(absPath) {
   return path.relative(projectRoot, absPath).split(path.sep).join('/');
 }
 
-const IMPORT_STMT_RE = /^import\s+([\s\S]*?)\s+from\s+['"]([^'"]+)['"];?\s*$/gm;
-const SIDE_EFFECT_IMPORT_RE = /^import\s+['"]([^'"]+)['"];?\s*$/gm;
+const SIDE_EFFECT_IMPORT_RE = /^import\s+['"]([^'"]+)['"];?(?:\s*\/\/[^\n]*)?\s*$/gm;
+const IMPORT_STMT_RE = /^import\s+([^;'"]+?)\s+from\s+['"]([^'"]+)['"];?(?:\s*\/\/[^\n]*)?\s*$/gm;
+const visiting = new Set();
 
 function collect(absPath) {
   const rel = normalizeRel(absPath);
+  if (visiting.has(rel)) {
+    throw new Error(`Circular ES module import detected involving: ${rel}`);
+  }
   if (modules.has(rel)) return modules.get(rel).id;
+  visiting.add(rel);
   const id = `__m${nextId++}`;
   const rec = { id, rel, code: '', deps: [] };
   modules.set(rel, rec);
@@ -36,11 +41,11 @@ function collect(absPath) {
   const dir = path.dirname(absPath);
 
   const deps = [];
-  raw.replace(IMPORT_STMT_RE, (_, clause, spec) => {
+  const strippedSideEffects = raw.replace(SIDE_EFFECT_IMPORT_RE, (_, spec) => {
     if (spec.startsWith('.')) deps.push(path.resolve(dir, spec));
     return '';
   });
-  raw.replace(SIDE_EFFECT_IMPORT_RE, (_, spec) => {
+  strippedSideEffects.replace(IMPORT_STMT_RE, (_, clause, spec) => {
     if (spec.startsWith('.')) deps.push(path.resolve(dir, spec));
     return '';
   });
@@ -50,6 +55,7 @@ function collect(absPath) {
   }
 
   rec.code = transformModule(raw, dir);
+  visiting.delete(rel);
   order.push(rec);
   return id;
 }
@@ -57,8 +63,13 @@ function collect(absPath) {
 function transformModule(code, dir) {
   const exportedNames = new Set();
 
-  // 1. Rewrite imports
-  let out = code.replace(IMPORT_STMT_RE, (full, clause, spec) => {
+  // 1. Rewrite side-effect imports first so IMPORT_STMT_RE cannot swallow across them
+  let out = code.replace(SIDE_EFFECT_IMPORT_RE, (full, spec) => {
+    if (!spec.startsWith('.')) return full;
+    return `/* side-effect import resolved */`;
+  });
+
+  out = out.replace(IMPORT_STMT_RE, (full, clause, spec) => {
     if (spec === 'three') {
       return `/* external three */`;
     }
@@ -69,7 +80,9 @@ function transformModule(code, dir) {
       return full;
     }
     const depRel = normalizeRel(path.resolve(dir, spec));
-    const depId = modules.get(depRel).id;
+    const depRec = modules.get(depRel);
+    if (!depRec) throw new Error(`Unresolved module import: ${spec} (resolved: ${depRel})`);
+    const depId = depRec.id;
     const trimmed = clause.trim();
     if (trimmed.startsWith('* as ')) {
       const alias = trimmed.slice(5).trim();
@@ -80,13 +93,14 @@ function transformModule(code, dir) {
       const inner = trimmed.slice(1, -1).replace(/\b(\w+)\s+as\s+(\w+)\b/g, '$1: $2');
       return `const { ${inner} } = ${depId};`;
     }
+    const comboMatch = trimmed.match(/^(\w+)\s*,\s*\{([\s\S]*)\}$/);
+    if (comboMatch) {
+      const defName = comboMatch[1];
+      const inner = comboMatch[2].replace(/\b(\w+)\s+as\s+(\w+)\b/g, '$1: $2');
+      return `const ${defName} = ${depId}.default ?? ${depId}; const { ${inner} } = ${depId};`;
+    }
     // Default import
     return `const ${trimmed} = ${depId}.default ?? ${depId};`;
-  });
-
-  out = out.replace(SIDE_EFFECT_IMPORT_RE, (full, spec) => {
-    if (!spec.startsWith('.')) return full;
-    return `/* side-effect import resolved */`;
   });
 
   // 2. Rewrite exports -> plain declarations + collect exported names
@@ -118,18 +132,19 @@ function transformModule(code, dir) {
     exportedNames.add(`default: ${name}`);
     return `class ${name}`;
   });
-  out = out.replace(/^export\s+default\s+function\s+(\w+)/gm, (_, name) => {
+  out = out.replace(/^export\s+default\s+(async\s+)?function\s+(\w+)/gm, (_, asyncKw, name) => {
     exportedNames.add(`default: ${name}`);
-    return `function ${name}`;
+    return `${asyncKw || ''}function ${name}`;
   });
   out = out.replace(/^export\s+default\s+([^;\n]+);?/gm, (_, expr) => {
-    const clean = expr.trim();
+    const clean = expr.replace(/\/\/[^\n]*$/, '').trim();
     if (/^\w+$/.test(clean)) {
       exportedNames.add(`default: ${clean}`);
       return '';
     }
     exportedNames.add('default: __defaultExport');
-    return `const __defaultExport = ${clean};`;
+    const needsSemi = !/[{(\[]$/.test(clean);
+    return `const __defaultExport = ${clean}${needsSemi ? ';' : ''}`;
   });
 
   const exportObj = Array.from(exportedNames).join(', ');
@@ -166,7 +181,7 @@ const importsMap = {
 const template = fs.readFileSync(templateHtmlPath, 'utf8');
 const out = template
   .replace('/*__IMPORTMAP_JSON__*/', JSON.stringify(importsMap, null, 2))
-  .replace("import '/*__ENTRY_SPEC__*/';", bundleJs);
+  .replace("import '/*__ENTRY_SPEC__*/';", () => bundleJs);
 
 fs.mkdirSync(path.dirname(outHtmlPath), { recursive: true });
 fs.writeFileSync(outHtmlPath, out, 'utf8');

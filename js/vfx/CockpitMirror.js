@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-const MIRROR_POS = { x: 0, y: 1.29, z: 0.36 };
+const MIRROR_POS = { x: 0, y: 1.29, z: -0.36 };
 const TARGET_W = 256;
 const TARGET_H = 96;
 const MIRROR_FRAME_SIZE = [0.28, 0.085, 0.018];
@@ -69,14 +69,18 @@ export class CockpitMirror {
     this._geometries.push(stemGeo);
 
     const planeGeo = new THREE.PlaneGeometry(...MIRROR_GLASS_SIZE);
-    planeGeo.scale(-1, 1, 1);
+    const uvAttr = planeGeo.attributes.uv;
+    if (uvAttr) {
+      for (let i = 0; i < uvAttr.count; i++) uvAttr.setX(i, 1 - uvAttr.getX(i));
+      uvAttr.needsUpdate = true;
+    }
     const planeMat = new THREE.MeshBasicMaterial({
       map: this.renderTarget.texture,
       toneMapped: false,
-      side: THREE.DoubleSide,
+      side: THREE.FrontSide,
     });
     this.mirrorSurface = new THREE.Mesh(planeGeo, planeMat);
-    this.mirrorSurface.position.set(0, 0, -0.0105);
+    this.mirrorSurface.position.set(0, 0, 0.0105);
     this.mirrorGroup.add(this.mirrorSurface);
     this._geometries.push(planeGeo);
     this._materials.push(planeMat);
@@ -88,7 +92,7 @@ export class CockpitMirror {
 
     const barGeo = new THREE.BoxGeometry(0.24, 0.018, 0.012);
     const barMesh = new THREE.Mesh(barGeo, frameMat);
-    barMesh.position.set(0, ledBarY, -0.002);
+    barMesh.position.set(0, ledBarY, 0.002);
     this.mirrorGroup.add(barMesh);
     this._geometries.push(barGeo);
 
@@ -100,7 +104,7 @@ export class CockpitMirror {
       });
       const led = new THREE.Mesh(ledGeo, mat);
       const offsetX = (i - (LED_COUNT - 1) * 0.5) * ledSpacing;
-      led.position.set(offsetX, ledBarY, -0.0085);
+      led.position.set(offsetX, ledBarY, 0.0085);
       this.mirrorGroup.add(led);
       this._leds.push(led);
       this._materials.push(mat);
@@ -110,7 +114,7 @@ export class CockpitMirror {
       52,
       TARGET_W / TARGET_H,
       0.4,
-      150,
+      620,
     );
 
     if (this._carMesh) {
@@ -122,8 +126,9 @@ export class CockpitMirror {
     const r = Math.max(0, Math.min(1, Number.isFinite(rpmRatio) ? rpmRatio : 0));
     const isRedline = r > REDLINE_RATIO;
 
+    const safeDt = Number.isFinite(dt) && dt > 0 ? Math.min(dt, 0.05) : 0;
     if (isRedline) {
-      this._blinkTime += dt;
+      this._blinkTime += safeDt;
     } else {
       this._blinkTime = 0;
     }
@@ -143,9 +148,11 @@ export class CockpitMirror {
   }
 
   _updateVibration(dt, speedKmh, bump) {
-    const clampedDt = Math.min(Math.max(dt, 0), 0.05);
-    const speedFactor = Math.min(Math.abs(speedKmh) / 140, 1);
-    const bumpStrength = Math.max(0, Math.min(bump, 2));
+    const clampedDt = Number.isFinite(dt) ? Math.min(Math.max(dt, 0), 0.05) : 0;
+    const safeSpd = Number.isFinite(speedKmh) ? Math.abs(speedKmh) : 0;
+    const safeBump = Number.isFinite(bump) ? bump : 0;
+    const speedFactor = Math.min(safeSpd / 140, 1);
+    const bumpStrength = Math.max(0, Math.min(safeBump, 2));
 
     this._shakeTime += clampedDt * (18 + speedFactor * 28);
 
@@ -174,6 +181,7 @@ export class CockpitMirror {
       speedKmh = 0,
       bump = 0,
       forwardSign = 1,
+      skipMirrorRender = false,
     } = options;
 
     const active = !!isCockpit;
@@ -182,6 +190,7 @@ export class CockpitMirror {
 
     this._updateLeds(dt, rpmRatio);
     this._updateVibration(dt, speedKmh, bump);
+    if (skipMirrorRender) return;
 
     this._frameCounter += 1;
     if (this._frameCounter % 2 !== 0) return;
@@ -199,8 +208,8 @@ export class CockpitMirror {
     const dir = forwardSign >= 0 ? 1 : -1;
     carMesh.updateMatrixWorld(true);
 
-    this._tmpCamLocal.set(0, 1.38, -0.35 * dir);
-    this._tmpTargetLocal.set(0, 1.15, -LOOK_BACK_DIST * dir);
+    this._tmpCamLocal.set(0, 1.38, 0.35 * dir);
+    this._tmpTargetLocal.set(0, 1.15, LOOK_BACK_DIST * dir);
     carMesh.localToWorld(this._tmpCamLocal);
     carMesh.localToWorld(this._tmpTargetLocal);
 
@@ -217,13 +226,21 @@ export class CockpitMirror {
         ? renderer.getRenderTarget()
         : null;
     const prevCarVisible = carMesh.visible;
+    const prevShadowAutoUpdate = renderer.shadowMap ? renderer.shadowMap.autoUpdate : null;
 
     carMesh.visible = false;
-    renderer.setRenderTarget(this.renderTarget);
-    renderer.clear?.();
-    renderer.render(scene, this.mirrorCamera);
-    renderer.setRenderTarget(prevTarget);
-    carMesh.visible = prevCarVisible;
+    if (renderer.shadowMap) renderer.shadowMap.autoUpdate = false;
+    try {
+      renderer.setRenderTarget(this.renderTarget);
+      renderer.clear?.();
+      renderer.render(scene, this.mirrorCamera);
+    } finally {
+      renderer.setRenderTarget(prevTarget);
+      carMesh.visible = prevCarVisible;
+      if (renderer.shadowMap && prevShadowAutoUpdate !== null) {
+        renderer.shadowMap.autoUpdate = prevShadowAutoUpdate;
+      }
+    }
   }
 
   dispose() {

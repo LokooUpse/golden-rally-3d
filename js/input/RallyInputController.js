@@ -25,6 +25,7 @@ export class RallyInputController {
     this._steerLeftEl = null;
     this._steerRightEl = null;
     this._holdButtonEls = [];
+    this._domUnbindFns = [];
 
     this.analogSteer = true;
     this.autoGas = false;
@@ -40,8 +41,12 @@ export class RallyInputController {
       if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target && e.target.isContentEditable)) return;
       if (PREVENT_KEYS.has(e.code)) e.preventDefault();
       this.keys.add(e.code);
-      if (e.code === 'KeyC' && this.onCameraToggle) this.onCameraToggle();
-      if (e.code === 'KeyR' && this.onResetTrack) this.onResetTrack();
+      if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (e.code === 'KeyC' && !e.repeat && this.onCameraToggle) this.onCameraToggle();
+        if (e.code === 'KeyR' && !e.repeat && this.onResetTrack) this.onResetTrack();
+        if (e.code === 'KeyM' && !e.repeat && this.onMuteToggle) this.onMuteToggle();
+        if ((e.code === 'Escape' || e.code === 'KeyP') && !e.repeat && this.onPauseToggle) this.onPauseToggle();
+      }
     };
     this._onKeyUp = (e) => {
       this.keys.delete(e.code);
@@ -49,11 +54,23 @@ export class RallyInputController {
     this._onBlur = () => {
       this.resetInputs();
     };
+    this._onVisibilityChange = () => {
+      if (typeof document !== 'undefined' && document.hidden) this.resetInputs();
+    };
+    this._onResize = () => {
+      this._steerZoneRect = null;
+    };
+    this._steerZoneRect = null;
 
     if (typeof window !== 'undefined') {
       window.addEventListener('keydown', this._onKeyDown, { passive: false });
       window.addEventListener('keyup', this._onKeyUp);
       window.addEventListener('blur', this._onBlur);
+      window.addEventListener('resize', this._onResize);
+      window.addEventListener('orientationchange', this._onResize);
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this._onVisibilityChange);
     }
 
     this.state = {
@@ -106,7 +123,7 @@ export class RallyInputController {
     this._steerRightEl = rightEl;
 
     const applyFromX = (clientX) => {
-      const rect = containerEl.getBoundingClientRect();
+      const rect = this._steerZoneRect || (this._steerZoneRect = containerEl.getBoundingClientRect());
       const halfW = Math.max(1, rect.width * 0.5);
       const midX = rect.left + halfW;
       // 7% center deadzone + smooth progressive ^1.45 curve for fine straight-line control
@@ -132,7 +149,7 @@ export class RallyInputController {
       leftEl.classList.remove('pressed');
       rightEl.classList.remove('pressed');
     };
-    containerEl.addEventListener('pointerdown', (e) => {
+    const onDown = (e) => {
       e.preventDefault();
       // Ignore secondary accidental touches while a primary steering thumb is active
       if (this._steerZonePointerId !== null && this._steerZonePointerId !== e.pointerId) return;
@@ -140,22 +157,45 @@ export class RallyInputController {
       if (containerEl.setPointerCapture) {
         try { containerEl.setPointerCapture(e.pointerId); } catch (_) {}
       }
+      this._steerZoneRect = containerEl.getBoundingClientRect();
       if (typeof navigator !== 'undefined' && navigator.vibrate) { try { navigator.vibrate(8); } catch (_) {} }
       applyFromX(e.clientX);
-    });
-    containerEl.addEventListener('pointermove', (e) => {
+    };
+    const onMove = (e) => {
       if (this._steerZonePointerId !== e.pointerId) return;
       e.preventDefault();
       applyFromX(e.clientX);
-    });
+    };
     const end = (e) => {
       if (this._steerZonePointerId !== e.pointerId) return;
       e.preventDefault();
       clearSteer();
     };
+    const onLostCapture = (e) => {
+      if (this._steerZonePointerId === null) return;
+      if (e && e.pointerId !== undefined && this._steerZonePointerId !== e.pointerId) return;
+      clearSteer();
+    };
+    if (this._unbindSteerZone) {
+      this._unbindSteerZone();
+      const prevIdx = this._domUnbindFns.indexOf(this._unbindSteerZone);
+      if (prevIdx !== -1) this._domUnbindFns.splice(prevIdx, 1);
+      this._unbindSteerZone = null;
+    }
+    containerEl.addEventListener('pointerdown', onDown);
+    containerEl.addEventListener('pointermove', onMove);
     containerEl.addEventListener('pointerup', end);
     containerEl.addEventListener('pointercancel', end);
-    containerEl.addEventListener('lostpointercapture', clearSteer);
+    containerEl.addEventListener('lostpointercapture', onLostCapture);
+    const unbind = () => {
+      containerEl.removeEventListener('pointerdown', onDown);
+      containerEl.removeEventListener('pointermove', onMove);
+      containerEl.removeEventListener('pointerup', end);
+      containerEl.removeEventListener('pointercancel', end);
+      containerEl.removeEventListener('lostpointercapture', onLostCapture);
+    };
+    this._unbindSteerZone = unbind;
+    this._domUnbindFns.push(unbind);
   }
 
   bindHoldButton(el, actionKey) {
@@ -171,7 +211,7 @@ export class RallyInputController {
       activePointerId = null;
       setActive(false);
     });
-    el.addEventListener('pointerdown', (e) => {
+    const onBtnDown = (e) => {
       e.preventDefault();
       if (activePointerId !== null && activePointerId !== e.pointerId) return;
       activePointerId = e.pointerId;
@@ -180,18 +220,29 @@ export class RallyInputController {
       }
       if (typeof navigator !== 'undefined' && navigator.vibrate) { try { navigator.vibrate(10); } catch (_) {} }
       setActive(true);
-    });
+    };
     const release = (e) => {
-      if (activePointerId !== null && e.pointerId !== undefined && activePointerId !== e.pointerId) return;
+      if (activePointerId === null) return;
+      if (e.pointerId !== undefined && activePointerId !== e.pointerId) return;
       e.preventDefault();
       activePointerId = null;
       setActive(false);
     };
-    el.addEventListener('pointerup', release);
-    el.addEventListener('pointercancel', release);
-    el.addEventListener('lostpointercapture', () => {
+    const onLostCapture = (e) => {
+      if (activePointerId === null) return;
+      if (e && e.pointerId !== undefined && activePointerId !== e.pointerId) return;
       activePointerId = null;
       setActive(false);
+    };
+    el.addEventListener('pointerdown', onBtnDown);
+    el.addEventListener('pointerup', release);
+    el.addEventListener('pointercancel', release);
+    el.addEventListener('lostpointercapture', onLostCapture);
+    this._domUnbindFns.push(() => {
+      el.removeEventListener('pointerdown', onBtnDown);
+      el.removeEventListener('pointerup', release);
+      el.removeEventListener('pointercancel', release);
+      el.removeEventListener('lostpointercapture', onLostCapture);
     });
   }
 
@@ -200,16 +251,30 @@ export class RallyInputController {
     let pads;
     try { pads = navigator.getGamepads(); } catch (_) { return null; }
     if (!pads) return null;
+    let chosen = null;
     for (let i = 0; i < pads.length; i++) {
       const gp = pads[i];
       if (!gp || !gp.connected) continue;
-      const rawX = gp.axes[0] || 0;
+      if (!chosen || gp.mapping === 'standard') {
+        chosen = gp;
+        if (gp.mapping === 'standard') break;
+      }
+    }
+    if (chosen) {
+      const axes = chosen.axes || [];
+      const btns = chosen.buttons || [];
+      const rawAxis = axes.length > 0 && Number.isFinite(axes[0]) ? axes[0] : 0;
+      const rawX = Math.max(-1, Math.min(1, rawAxis));
       const absX = Math.abs(rawX);
       const steer = absX > 0.08 ? Math.sign(rawX) * Math.pow((absX - 0.08) / 0.92, 1.35) : 0;
-      const rt = gp.buttons[7] ? gp.buttons[7].value : 0;
-      const lt = gp.buttons[6] ? gp.buttons[6].value : 0;
-      const hb = !!(gp.buttons[0]?.pressed || gp.buttons[1]?.pressed || gp.buttons[4]?.pressed);
-      const ni = !!(gp.buttons[2]?.pressed || gp.buttons[5]?.pressed);
+      const trig = (v) => {
+        const clamped = Math.max(0, Math.min(1, Number.isFinite(v) ? v : 0));
+        return clamped > 0.04 ? (clamped - 0.04) / 0.96 : 0;
+      };
+      const rt = trig(btns.length > 7 && btns[7] ? btns[7].value : 0);
+      const lt = trig(btns.length > 6 && btns[6] ? btns[6].value : 0);
+      const hb = !!((btns[0] && btns[0].pressed) || (btns[1] && btns[1].pressed) || (btns[4] && btns[4].pressed));
+      const ni = !!((btns[2] && btns[2].pressed) || (btns[5] && btns[5].pressed));
       return { steer, throttle: rt, brake: lt, handbrake: hb, nitro: ni };
     }
     return null;
@@ -283,10 +348,28 @@ export class RallyInputController {
   }
 
   dispose() {
+    this.resetInputs();
     if (typeof window !== 'undefined') {
       window.removeEventListener('keydown', this._onKeyDown);
       window.removeEventListener('keyup', this._onKeyUp);
       window.removeEventListener('blur', this._onBlur);
+      window.removeEventListener('resize', this._onResize);
+      window.removeEventListener('orientationchange', this._onResize);
     }
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this._onVisibilityChange);
+    }
+    if (this._domUnbindFns) {
+      for (let i = 0; i < this._domUnbindFns.length; i++) {
+        this._domUnbindFns[i]();
+      }
+      this._domUnbindFns.length = 0;
+    }
+    this._steerZoneEl = null;
+    this._steerLeftEl = null;
+    this._steerRightEl = null;
+    this._holdButtonEls.length = 0;
+    if (this._holdResetFns) this._holdResetFns.length = 0;
+    this._unbindSteerZone = null;
   }
 }

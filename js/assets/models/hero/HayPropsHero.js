@@ -22,6 +22,7 @@ function getHayExtras(THREE, helpers) {
     hayBright: new THREE.MeshToonMaterial({ color: 0xf7cf5c, gradientMap: gradMap }),
     hayShadow: new THREE.MeshToonMaterial({ color: 0xc9932c, gradientMap: gradMap }),
   };
+  Object.values(cached).forEach((m) => { if (m && m.userData) m.userData.shared = true; });
   _extraMatCache.set(helpers, cached);
   return cached;
 }

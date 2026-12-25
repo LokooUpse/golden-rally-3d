@@ -78,6 +78,7 @@ import {
   buildTurnChevron,
   buildDist100Sign,
   buildTireWall,
+  resetCanyonCartoonAnimations,
 } from '../assets/models/CanyonCartoonPack.js';
 
 function mulberry32(seed) {
@@ -248,13 +249,22 @@ function mergeStaticScenery(sceneryGroup, targetRoot) {
     }
   }
 
+  const keepGeos = new Set();
+  for (const obj of keepStandalone) {
+    if (obj && obj.geometry) keepGeos.add(obj.geometry);
+  }
+  const mergedSrcGeos = new Set();
+
   for (const [mat, meshes] of buckets.entries()) {
     const posChunks = [];
     const normChunks = [];
     const uvChunks = [];
+    const colorChunks = [];
+    let anyHasColor = false;
     let totalVerts = 0;
 
     for (const m of meshes) {
+      if (m.geometry && !m.geometry.userData?._shared && !m.geometry.userData?.shared) mergedSrcGeos.add(m.geometry);
       const src = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
       src.applyMatrix4(m.matrixWorld);
       if (!src.attributes.normal) src.computeVertexNormals();
@@ -270,6 +280,15 @@ function mergeStaticScenery(sceneryGroup, targetRoot) {
       } else {
         uvChunks.push(new Float32Array(count * 2));
       }
+      const colAttr = src.attributes.color;
+      if (colAttr && colAttr.itemSize === 3) {
+        anyHasColor = true;
+        colorChunks.push(new Float32Array(colAttr.array.buffer, colAttr.array.byteOffset, count * 3));
+      } else {
+        const white = new Float32Array(count * 3);
+        white.fill(1);
+        colorChunks.push(white);
+      }
       totalVerts += count;
       src.dispose();
     }
@@ -278,11 +297,13 @@ function mergeStaticScenery(sceneryGroup, targetRoot) {
     const mergedPos = new Float32Array(totalVerts * 3);
     const mergedNorm = new Float32Array(totalVerts * 3);
     const mergedUv = new Float32Array(totalVerts * 2);
+    const mergedCol = anyHasColor ? new Float32Array(totalVerts * 3) : null;
     let off3 = 0, off2 = 0;
     for (let i = 0; i < posChunks.length; i++) {
       mergedPos.set(posChunks[i], off3);
       mergedNorm.set(normChunks[i], off3);
       mergedUv.set(uvChunks[i], off2);
+      if (mergedCol) mergedCol.set(colorChunks[i], off3);
       off3 += posChunks[i].length;
       off2 += uvChunks[i].length;
     }
@@ -291,6 +312,7 @@ function mergeStaticScenery(sceneryGroup, targetRoot) {
     mergedGeo.setAttribute('position', new THREE.BufferAttribute(mergedPos, 3));
     mergedGeo.setAttribute('normal', new THREE.BufferAttribute(mergedNorm, 3));
     mergedGeo.setAttribute('uv', new THREE.BufferAttribute(mergedUv, 2));
+    if (mergedCol) mergedGeo.setAttribute('color', new THREE.BufferAttribute(mergedCol, 3));
     mergedGeo.computeBoundingSphere();
 
     const batchMesh = new THREE.Mesh(mergedGeo, mat);
@@ -299,6 +321,12 @@ function mergeStaticScenery(sceneryGroup, targetRoot) {
     batchMesh.castShadow = !isInkOutline && anyCast;
     batchMesh.receiveShadow = !isInkOutline;
     targetRoot.add(batchMesh);
+  }
+
+  for (const geo of mergedSrcGeos) {
+    if (!keepGeos.has(geo) && typeof geo.dispose === 'function') {
+      geo.dispose();
+    }
   }
 }
 
@@ -334,6 +362,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
   const finishIdx = layout.finishIdx;
   const rng = createSeededRng(seed, `scenery:${mode}`);
   resetGoldenHarvestAnimations();
+  resetCanyonCartoonAnimations();
 
   const root = new THREE.Group();
   root.name = `Track_GoldenHarvest_${stage.id}_${seed}_${mode}`;
@@ -405,7 +434,9 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
     } else {
       bankFade = Math.min(1.0, Math.min(i, SAMPLE_COUNT - i) / 16.0);
     }
-    s.camberAngle = rawCamber * bankFade * (Math.sin(s.progress * Math.PI * 12) > -0.50 ? 1.0 : -0.45);
+    const camberWave = Math.sin(s.progress * Math.PI * 12);
+    const camberBlend = THREE.MathUtils.smoothstep(camberWave, -0.65, -0.35);
+    s.camberAngle = rawCamber * bankFade * THREE.MathUtils.lerp(-0.45, 1.0, camberBlend);
   }
 
   // 2. Country Dirt Rally Road & Lush Grassy Shoulders
@@ -438,9 +469,14 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
   const _bankNorm = new THREE.Vector3();
   const _colPt = new THREE.Vector3();
   const roadRowMax = closed ? SAMPLE_COUNT : SAMPLE_COUNT - 1;
+  const roadPuddleSeam = [];
   for (let i = 0; i <= roadRowMax; i++) {
     const s = samples[closed ? (i % SAMPLE_COUNT) : i];
-    const vCoord = (closed && i === SAMPLE_COUNT ? totalLength + 5 : s.dist) * vScale;
+    const vCoord = (closed && i === SAMPLE_COUNT ? totalLength : s.dist) * vScale;
+    const seamProg = closed && i === SAMPLE_COUNT ? 1.0 : s.progress;
+    const seamFade = closed
+      ? Math.min(1, Math.min(seamProg, 1 - seamProg) / 0.02)
+      : 1.0;
     const sinC = Math.sin(s.camberAngle);
     const visualHalfW = roadHalfW + 0.85;
     _bankNorm.copy(s.normal).addScaledVector(s.right, -sinC).normalize();
@@ -461,6 +497,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
       const nl = Math.hypot(nx, ny, nz) || 1;
       roadNormals.push(nx / nl, ny / nl, nz / nl);
       roadUvs.push((f + 1.0) * 0.5, vCoord);
+      roadPuddleSeam.push(seamFade);
     }
 
     // 11-column exact-matched sculpted grass shoulder (same inner X stations as roadMesh, strictly 6.5cm below — ZERO green slivers!)
@@ -503,6 +540,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
   roadGeo.setAttribute('position', new THREE.Float32BufferAttribute(roadPositions, 3));
   roadGeo.setAttribute('normal', new THREE.Float32BufferAttribute(roadNormals, 3));
   roadGeo.setAttribute('uv', new THREE.Float32BufferAttribute(roadUvs, 2));
+  roadGeo.setAttribute('aPuddleSeam', new THREE.Float32BufferAttribute(roadPuddleSeam, 1));
   roadGeo.setIndex(roadIndices);
 
   const shoulderGeo = new THREE.BufferGeometry();
@@ -532,20 +570,24 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
     polygonOffsetUnits: -3,
   });
   roadMat.userData.roadUniforms = roadShaderUniforms;
-  roadMat.customProgramCacheKey = () => 'ghr-gravel-puddle-v2';
+  roadMat.customProgramCacheKey = () => 'ghr-gravel-puddle-v3';
   roadMat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, roadShaderUniforms);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vGhrRoadUv;\nvarying vec3 vGhrRoadWp;\nvarying vec3 vGhrRoadWn;')
+      .replace('#include <common>', '#include <common>\nattribute float aPuddleSeam;\nvarying vec2 vGhrRoadUv;\nvarying vec3 vGhrRoadWp;\nvarying vec3 vGhrRoadWn;\nvarying float vGhrPuddleSeam;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vGhrRoadUv = uv;
         vGhrRoadWp = (modelMatrix * vec4(transformed, 1.0)).xyz;
-        vGhrRoadWn = normalize(mat3(modelMatrix) * objectNormal);`);
+        vec3 _ghrRawN = mat3(modelMatrix) * objectNormal;
+        float _ghrNLen = length(_ghrRawN);
+        vGhrRoadWn = _ghrNLen > 0.0001 ? _ghrRawN / _ghrNLen : vec3(0.0, 1.0, 0.0);
+        vGhrPuddleSeam = aPuddleSeam;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec2 vGhrRoadUv;
         varying vec3 vGhrRoadWp;
         varying vec3 vGhrRoadWn;
+        varying float vGhrPuddleSeam;
         uniform vec3 uSunDir;
         uniform vec3 uSkyReflect;
         uniform vec3 uSunSpec;
@@ -582,23 +624,25 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
         float ghrRut1 = 1.0 - smoothstep(0.04, 0.13, abs(vGhrRoadUv.x - 0.32));
         float ghrRut2 = 1.0 - smoothstep(0.04, 0.13, abs(vGhrRoadUv.x - 0.68));
         float ghrRutMask = max(ghrRut1, ghrRut2);
-        float ghrWet = clamp(ghrPuddleMask(vGhrRoadUv) * uPuddleEnable + uWeatherWetness * 0.78, 0.0, 1.0);
+        float ghrWet = clamp(ghrPuddleMask(vGhrRoadUv) * vGhrPuddleSeam * uPuddleEnable + uWeatherWetness * 0.78, 0.0, 1.0);
         diffuseColor.rgb *= mix(0.92, 1.08, ghrPebble * 0.65 + ghrMicro * 0.35);
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.84, 0.78, 0.72), ghrRutMask * 0.34);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.24, 0.17, 0.11), ghrWet * 0.68);`)
-      .replace('#include <dithering_fragment>', `
-        vec3 ghrV = normalize(cameraPosition - vGhrRoadWp);
-        vec3 ghrN = normalize(vGhrRoadWn);
-        vec3 ghrH = normalize(uSunDir + ghrV);
-        float ghrGlint = pow(max(dot(ghrN, ghrH), 0.0), 22.0) * (0.06 + 0.10 * ghrMicro) * (1.0 - ghrWet);
+      .replace('#include <tonemapping_fragment>', `
+        vec3 _ghrVVec = cameraPosition - vGhrRoadWp;
+        vec3 ghrV = _ghrVVec / max(length(_ghrVVec), 0.0001);
+        vec3 ghrN = vGhrRoadWn / max(length(vGhrRoadWn), 0.0001);
+        vec3 _ghrHVec = uSunDir + ghrV;
+        vec3 ghrH = _ghrHVec / max(length(_ghrHVec), 0.0001);
+        float ghrGlint = pow(max(dot(ghrN, ghrH), 0.0001), 22.0) * (0.06 + 0.10 * ghrMicro) * (1.0 - ghrWet);
         gl_FragColor.rgb += uSunSpec * ghrGlint;
         if (ghrWet > 0.02) {
-          float ghrNdotV = max(dot(ghrN, ghrV), 0.0);
-          float ghrFresnel = 0.06 + 0.94 * pow(1.0 - ghrNdotV, 3.6);
-          float ghrSpec = pow(max(dot(ghrN, ghrH), 0.0), 84.0);
+          float ghrNdotV = clamp(dot(ghrN, ghrV), 0.0, 1.0);
+          float ghrFresnel = 0.06 + 0.94 * pow(max(1.0 - ghrNdotV, 0.0001), 3.6);
+          float ghrSpec = pow(max(dot(ghrN, ghrH), 0.0001), 84.0);
           gl_FragColor.rgb += (uSkyReflect * ghrFresnel * 0.52 + uSunSpec * ghrSpec * 1.15) * ghrWet;
         }
-        #include <dithering_fragment>`);
+        #include <tonemapping_fragment>`);
   };
   const shoulderMat = new THREE.MeshToonMaterial({
     map: grassTex,
@@ -728,11 +772,10 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
     finArch.rotation.y = Math.atan2(sFin.tangent.x, sFin.tangent.z);
     sceneryGroup.add(finArch);
     for (const side of [-1, 1]) {
-      registerZone(
-        sFin.point.x + sFin.right.x * side * (roadHalfW + 1.4),
-        sFin.point.z + sFin.right.z * side * (roadHalfW + 1.4),
-        2.6, 'arch'
-      );
+      const pxArch = sFin.point.x + sFin.right.x * side * (roadHalfW + 1.4);
+      const pzArch = sFin.point.z + sFin.right.z * side * (roadHalfW + 1.4);
+      registerZone(pxArch, pzArch, 2.6, 'arch');
+      obstacleGrid.addCircle(pxArch, pzArch, 0.75, 'arch');
       for (let f = -1; f <= 1; f += 2) {
         const fIdx = THREE.MathUtils.clamp(finishIdx + f * 3, 0, SAMPLE_COUNT - 1);
         const sff = samples[fIdx];
@@ -755,6 +798,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
     stopWall.position.copy(sStop.point).addScaledVector(sStop.tangent, 3.0);
     stopWall.rotation.y = Math.atan2(sStop.tangent.x, sStop.tangent.z) + Math.PI * 0.5;
     sceneryGroup.add(stopWall);
+    obstacleGrid.addBox(stopWall.position.x, stopWall.position.z, 3.0, 0.85, stopWall.rotation.y, 'tirewall');
   }
 
   // Reactive Rally Flags along key corners & crests + 14 Fence-Perched Bird Flocks!
@@ -1094,14 +1138,24 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
   root.add(buildScenicMountainBackdrop(trackCx, trackCz, maxTrackR + 65));
   root.add(buildCountrysideBirds(trackCx, trackCz));
 
-  // 6 Iconic Hilltop Horizon Windmills strictly outside the track loop!
+  // 6 Iconic Hilltop Horizon Windmills strictly outside the track loop (grounded on sculpted hill mounds)!
+  const hillMoundMat = new THREE.MeshToonMaterial({ color: 0x6b9a3c, gradientMap: toonGrad });
   for (let hm = 0; hm < 6; hm++) {
     const ang = (hm / 6) * Math.PI * 2 + 0.35;
     const rad = maxTrackR + 115 + (hm % 2) * 32;
     const mx = trackCx + Math.cos(ang) * rad;
     const mz = trackCz + Math.sin(ang) * rad;
+    const hillY = 16 + (hm % 2) * 6;
+    const moundTopR = 14 + (hm % 2) * 3;
+    const moundBotR = 36 + (hm % 2) * 8;
+    const mound = new THREE.Mesh(
+      new THREE.CylinderGeometry(moundTopR, moundBotR, hillY + 0.35, 14),
+      hillMoundMat
+    );
+    mound.position.set(mx, (hillY + 0.35) * 0.5 - 0.15, mz);
+    sceneryGroup.add(mound);
     const hillMill = buildFarmWindmill(2.6);
-    hillMill.position.set(mx, 16 + (hm % 2) * 6, mz);
+    hillMill.position.set(mx, hillY, mz);
     hillMill.rotation.y = ang + Math.PI;
     sceneryGroup.add(hillMill);
   }
@@ -1189,7 +1243,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
         if (dSq < bestDistSq) { bestDistSq = dSq; bestIdx = idx; }
       }
     }
-    if (bestDistSq > 900) {
+    if (bestDistSq > 196) {
       for (let i = 0; i < SAMPLE_COUNT; i++) {
         const sp = samples[i].point;
         const dx = wx - sp.x;
@@ -1255,7 +1309,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
     return _projOut;
   }
 
-  function sampleNearest(worldPos, hintIdx = -1) {
+  function sampleNearest(worldPos, hintIdx = -1, out = queryOut) {
     const pr = _projectOntoTrack(worldPos.x, worldPos.z, hintIdx, 20);
     const s0 = samples[pr.i0];
     const s1 = samples[pr.i1];
@@ -1267,26 +1321,33 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
     const dyDt = _catmullRomDeriv(sm1.point.y, s0.point.y, s1.point.y, sp2.point.y, frac);
     const slopePitch = Math.atan2(dyDt, pr.segLen);
 
-    queryOut.point.set(
+    out.point.set(
       THREE.MathUtils.lerp(s0.point.x, s1.point.x, frac),
       interpY,
       THREE.MathUtils.lerp(s0.point.z, s1.point.z, frac)
     );
-    queryOut.tangent.lerpVectors(s0.tangent, s1.tangent, frac).normalize();
-    queryOut.right.lerpVectors(s0.right, s1.right, frac).normalize();
-    queryOut.normal.lerpVectors(s0.normal, s1.normal, frac).normalize();
-    queryOut.lateralOffset = pr.lat;
-    queryOut.absLateral = Math.abs(pr.lat);
-    queryOut.offRoad = queryOut.absLateral > roadHalfW;
-    queryOut.sampleIdx = pr.bestIdx;
-    queryOut.progress = THREE.MathUtils.lerp(s0.progress, s1.progress >= s0.progress ? s1.progress : s0.progress, frac);
-    queryOut.surfaceHeight = interpY + 0.03;
-    queryOut.slopePitch = slopePitch;
+    out.tangent.lerpVectors(s0.tangent, s1.tangent, frac).normalize();
+    out.right.lerpVectors(s0.right, s1.right, frac).normalize();
+    out.normal.lerpVectors(s0.normal, s1.normal, frac).normalize();
+    out.lateralOffset = pr.lat;
+    out.absLateral = Math.abs(pr.lat);
+    out.offRoad = out.absLateral > roadHalfW;
+    out.sampleIdx = pr.bestIdx;
+    const p1 = (closed && s1.progress < s0.progress) ? 1.0 : s1.progress;
+    const rawProg = THREE.MathUtils.lerp(s0.progress, p1, frac);
+    out.progress = closed ? (rawProg % 1.0) : Math.min(1.0, Math.max(0.0, rawProg));
+    out.surfaceHeight = interpY + 0.03;
+    out.slopePitch = slopePitch;
     const roadU = (pr.lat / (roadHalfW + 0.85) + 1.0) * 0.5;
     const roadV = (s0.dist + pr.segLen * frac) * vScale;
-    queryOut.puddleWetness = queryOut.offRoad ? 0 : samplePuddleWetness(roadU, roadV);
-    queryOut.isBermEdge = !queryOut.offRoad && queryOut.absLateral > roadHalfW * 0.62;
-    return queryOut;
+    const seamFade = closed
+      ? Math.min(1, Math.min(out.progress, 1 - out.progress) / 0.02)
+      : 1.0;
+    out.puddleWetness = out.offRoad
+      ? 0
+      : Math.min(1, samplePuddleWetness(roadU, roadV) * seamFade);
+    out.isBermEdge = !out.offRoad && out.absLateral > roadHalfW * 0.62;
+    return out;
   }
 
   function sampleWheelGround(wx, wz, hintIdx = -1, bumpScale = 1.0, out = {}) {
@@ -1306,10 +1367,11 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
     const offRoad = absLat > roadHalfW;
     const edgeFactor = THREE.MathUtils.clamp((absNorm - 0.68) / 0.36, 0, 1);
     const rutFactor = offRoad ? 0.0 : evalRoadRutFactor(absNorm);
-    const profileY = offRoad ? -0.028 : evalRoadCrossProfileY(absNorm);
+    const offBlend = THREE.MathUtils.clamp((absNorm - 0.96) / 0.12, 0, 1);
+    const profileY = THREE.MathUtils.lerp(evalRoadCrossProfileY(Math.min(1.0, absNorm)), -0.028, offBlend);
     const bankOffsetY = lat * Math.sin(camberAngle);
     // Smooth rolling gravel undulation (no high-frequency 3.8m washboard buzz)
-    const baseAmp = offRoad ? 0.045 : (0.011 + edgeFactor * 0.018 - rutFactor * 0.004) * bumpScale;
+    const baseAmp = THREE.MathUtils.lerp((0.011 + edgeFactor * 0.018 - rutFactor * 0.004) * bumpScale, 0.045 * bumpScale, offBlend);
     const bump =
       (Math.sin(wx * 0.24 + wz * 0.21) * 0.65 +
         Math.cos(wx * 0.52 - wz * 0.45) * 0.35) * baseAmp;
@@ -1340,33 +1402,23 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
     let crestOffset = -1;
     let crestType = 0;
 
-    if (!closed) {
-      const distToFin = (finishIdx - sampleIdx) * stepM;
-      if (distToFin >= -10 && distToFin <= 175) {
-        return {
-          grade: 6,
-          isHairpin: false,
-          isCrest: false,
-          isBigJump: false,
-          isDoubleCrest: false,
-          isBlindCorner: false,
-          isFinish: true,
-          dir: 0,
-          distM: Math.max(10, Math.round(Math.max(0, distToFin) / 10) * 10),
-        };
-      }
-    }
+    const distToFin = !closed ? (finishIdx - sampleIdx) * stepM : Infinity;
+    const curveStep = Math.max(2, Math.round(20 / stepM));
+    const spanSteps = Math.max(1, maxSteps - minSteps);
+    let peakScore = 0;
     for (let off = minSteps; off <= maxSteps; off += 2) {
-      if (!closed && sampleIdx + off + 8 >= finishIdx) break;
+      if (!closed && sampleIdx + off + curveStep >= finishIdx) break;
       const i0 = closed ? ((sampleIdx + off) % SAMPLE_COUNT) : Math.min(SAMPLE_COUNT - 1, sampleIdx + off);
-      const i2 = closed ? ((sampleIdx + off + 8) % SAMPLE_COUNT) : Math.min(SAMPLE_COUNT - 1, sampleIdx + off + 8);
+      const i2 = closed ? ((sampleIdx + off + curveStep) % SAMPLE_COUNT) : Math.min(SAMPLE_COUNT - 1, sampleIdx + off + curveStep);
       const t0 = samples[i0].tangent;
       const t2 = samples[i2].tangent;
 
       const crossY = t0.z * t2.x - t0.x * t2.z;
       const dotXZ = t0.x * t2.x + t0.z * t2.z;
       const ang = Math.abs(Math.atan2(crossY, dotXZ));
-      if (ang > peakAngle) {
+      const score = ang * (1.0 - 0.35 * ((off - minSteps) / spanSteps));
+      if (score > peakScore) {
+        peakScore = score;
         peakAngle = ang;
         peakOffset = off;
         peakSign = crossY >= 0 ? -1 : 1;
@@ -1381,6 +1433,20 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
     }
 
     const deg = THREE.MathUtils.radToDeg(peakAngle);
+    if (!closed && distToFin >= -10 && (distToFin <= 60 || (distToFin <= 175 && deg < 13 && !crestFound))) {
+      return {
+        grade: 6,
+        isHairpin: false,
+        isCrest: false,
+        isBigJump: false,
+        isDoubleCrest: false,
+        isBlindCorner: false,
+        isFinish: true,
+        dir: 0,
+        distM: Math.max(10, Math.round(Math.max(0, distToFin) / 10) * 10),
+        sampleBucket: finishIdx,
+      };
+    }
     const useCrestDist = crestFound && (deg < 13 || crestOffset < peakOffset - 2);
     const distM = Math.max(10, Math.round(((useCrestDist ? crestOffset : peakOffset) * stepM) / 10) * 10);
 
@@ -1394,6 +1460,9 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
     else if (deg >= 13) grade = 5;
 
     const isBlindCorner = crestFound && (crestType === 4 || (deg >= 22 && peakOffset > crestOffset && peakOffset - crestOffset <= 12));
+    const targetOffset = useCrestDist ? crestOffset : peakOffset;
+    const targetIdx = closed ? ((sampleIdx + targetOffset) % SAMPLE_COUNT) : Math.min(SAMPLE_COUNT - 1, sampleIdx + targetOffset);
+    const sampleBucket = Math.floor(targetIdx / Math.max(4, Math.round(35 / stepM)));
 
     return {
       grade,
@@ -1405,6 +1474,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
       dir: deg >= 10 ? peakSign : 0,
       distM,
       crestDistM: crestFound ? Math.max(10, Math.round((crestOffset * stepM) / 10) * 10) : 0,
+      sampleBucket,
     };
   }
 
@@ -1474,6 +1544,9 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
         if (u.uStarAmount) u.uStarAmount.value = p.starAmount;
         if (u.uCelBandMix) u.uCelBandMix.value = p.celBandMix;
       }
+      if (cloudsGroup?.userData) {
+        cloudsGroup.userData.baseCloudColor = new THREE.Color(p.cloudTop);
+      }
       if (cloudsGroup?.userData?.setMoodColors) {
         cloudsGroup.userData.setMoodColors(p.cloudTop, p.cloudBottom, p.cloudInk);
       } else if (cloudsGroup?.userData?.cloudMat) {
@@ -1499,7 +1572,13 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
         const dark = Math.max(0, Math.min(1, wState.cloudDarkness || 0));
         const flash = Math.max(0, Math.min(1, wState.lightningFlash || 0));
         const lum = Math.min(1.25, (1.0 - dark * 0.56) + flash * 0.65);
-        cloudsGroup.userData.cloudMat.color.setRGB(lum * (1 - dark * 0.08), lum * (1 - dark * 0.04), lum);
+        const bc = cloudsGroup.userData.baseCloudColor;
+        const br = bc ? bc.r : 1.0, bg = bc ? bc.g : 1.0, bb = bc ? bc.b : 1.0;
+        cloudsGroup.userData.cloudMat.color.setRGB(
+          br * lum * (1 - dark * 0.08) + flash * 0.25,
+          bg * lum * (1 - dark * 0.04) + flash * 0.25,
+          bb * lum + flash * 0.28
+        );
       }
     },
     resetReactiveWorld() {

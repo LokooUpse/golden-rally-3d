@@ -50,6 +50,7 @@ function getHeroTractorMats(THREE, helpers) {
     }),
     seatBlack: toon(0x1e1f22),
   };
+  Object.values(_cachedMats).forEach((m) => { if (m && m.userData) m.userData.shared = true; });
   return _cachedMats;
 }
 

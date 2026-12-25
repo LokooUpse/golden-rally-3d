@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+const _optScaleVec = new THREE.Vector3();
 
 const PROTECTED_KEYWORDS = [
   'wheel', 'tire', 'rim', 'hub', 'steer', 'needle', 'gauge',
@@ -142,6 +143,7 @@ export function optimizeCarMesh(carMesh, mergeStaticMeshesByMaterial = null) {
     }
   });
 
+  carMesh.updateMatrixWorld(true);
   carMesh.traverse((obj) => {
     if (!obj.isMesh || !obj.castShadow) return;
 
@@ -154,7 +156,8 @@ export function optimizeCarMesh(carMesh, mergeStaticMeshesByMaterial = null) {
     if (!geo) return;
     if (!geo.boundingBox) geo.computeBoundingBox();
     if (geo.boundingBox) {
-      const diagonal = geo.boundingBox.getSize(sizeVec).length();
+      obj.getWorldScale(_optScaleVec);
+      const diagonal = geo.boundingBox.getSize(sizeVec).multiply(_optScaleVec).length();
       if (diagonal < MIN_SHADOW_DIAGONAL) {
         obj.castShadow = false;
       }
@@ -163,15 +166,7 @@ export function optimizeCarMesh(carMesh, mergeStaticMeshesByMaterial = null) {
 
   if (typeof mergeStaticMeshesByMaterial === 'function') {
     try {
-      const batchTargets = [carMesh];
-      carMesh.traverse((obj) => {
-        if (obj !== carMesh && obj.isGroup && obj.children.length > 16 && !hasKeyword(obj.name, PROTECTED_KEYWORDS)) {
-          batchTargets.push(obj);
-        }
-      });
-      for (const tgt of batchTargets) {
-        mergeStaticMeshesByMaterial(tgt, (obj) => protectedSet.has(obj));
-      }
+      mergeStaticMeshesByMaterial(carMesh, (obj) => protectedSet.has(obj));
     } catch (err) {
       console.warn('[CarMeshOptimizer] Static batching skipped:', err);
     }

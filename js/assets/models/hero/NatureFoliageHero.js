@@ -108,6 +108,7 @@ function getHeroMats(helpers) {
     })),
   };
 
+  Object.values(cached).forEach((m) => { if (m && m.userData) m.userData.shared = true; });
   _fallbackMatCache.set(key, cached);
   return cached;
 }
@@ -708,7 +709,12 @@ export function buildCountrysideInstancedFoliageHero(
     const stemInst = new THREE.InstancedMesh(stemGeo, M.stemGreen, sunflowerSpots.length);
     const petalInst = new THREE.InstancedMesh(petalGeo, M.sunflowerPetal, sunflowerSpots.length);
     const coreInst = new THREE.InstancedMesh(coreGeo, M.sunflowerCore, sunflowerSpots.length);
-    const coreOutInst = new THREE.InstancedMesh(coreOutGeo, M.ink, sunflowerSpots.length);
+    const coreOutMat = M.ink.clone();
+    if (typeof M.sunflowerCore?.onBeforeCompile === 'function' && M.sunflowerCore.customProgramCacheKey) {
+      coreOutMat.onBeforeCompile = M.sunflowerCore.onBeforeCompile;
+      coreOutMat.customProgramCacheKey = () => `ink-${M.sunflowerCore.customProgramCacheKey()}`;
+    }
+    const coreOutInst = new THREE.InstancedMesh(coreOutGeo, coreOutMat, sunflowerSpots.length);
     stemInst.receiveShadow = true;
     petalInst.receiveShadow = true;
 
@@ -748,7 +754,12 @@ export function buildCountrysideInstancedFoliageHero(
   if (wheatSpots && wheatSpots.length > 0) {
     const wheatGeo = buildWheatSheafHeroGeo();
     const wheatMat = M.wheatGold.clone();
-    if (helpers && helpers.windUniform) {
+    const hasSlipstream = typeof M.wheatGold.customProgramCacheKey === 'function'
+      && String(M.wheatGold.customProgramCacheKey()).startsWith('gh-slipstream-');
+    if (hasSlipstream && typeof M.wheatGold.onBeforeCompile === 'function') {
+      wheatMat.onBeforeCompile = M.wheatGold.onBeforeCompile;
+      wheatMat.customProgramCacheKey = M.wheatGold.customProgramCacheKey;
+    } else if (!hasSlipstream && helpers && helpers.windUniform) {
       wheatMat.customProgramCacheKey = () => 'gh-hero-wheat-v3';
       wheatMat.onBeforeCompile = (shader) => {
         shader.uniforms.uWindTime = helpers.windUniform;
@@ -895,7 +906,6 @@ export function buildRoadsideGrassTuftsHero(tuftSpots = [], helpers = null) {
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geo.setIndex(indices);
-  geo.computeVertexNormals();
 
   const mat = new THREE.MeshToonMaterial({
     color: 0xffffff,

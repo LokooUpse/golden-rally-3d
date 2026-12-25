@@ -30,7 +30,7 @@ export class RallySkidmarks {
     const vertCount = this.maxQuads * 4;
     const positions = new Float32Array(vertCount * 3);
     const colors = new Float32Array(vertCount * 3);
-    const indices = new Uint16Array(this.maxQuads * 6);
+    const indices = vertCount > 65535 ? new Uint32Array(this.maxQuads * 6) : new Uint16Array(this.maxQuads * 6);
 
     for (let i = 0; i < this.maxQuads; i++) {
       const v = i * 4;
@@ -106,7 +106,7 @@ export class RallySkidmarks {
 
     for (let i = 0; i < wheelCount; i++) {
       const curr = wheelPositions[i];
-      if (!curr) {
+      if (!curr || !Number.isFinite(curr.x) || !Number.isFinite(curr.y) || !Number.isFinite(curr.z)) {
         this.prevActive[i] = 0;
         continue;
       }
@@ -138,21 +138,25 @@ export class RallySkidmarks {
 
       const base = this.head * 12;
 
-      posArr[base] = prev.x - _vSide.x;
-      posArr[base + 1] = prev.y - _vSide.y + yLift;
-      posArr[base + 2] = prev.z - _vSide.z;
+      const lx = _vUp.x * yLift;
+      const ly = _vUp.y * yLift;
+      const lz = _vUp.z * yLift;
 
-      posArr[base + 3] = prev.x + _vSide.x;
-      posArr[base + 4] = prev.y + _vSide.y + yLift;
-      posArr[base + 5] = prev.z + _vSide.z;
+      posArr[base] = prev.x - _vSide.x + lx;
+      posArr[base + 1] = prev.y - _vSide.y + ly;
+      posArr[base + 2] = prev.z - _vSide.z + lz;
 
-      posArr[base + 6] = curr.x - _vSide.x;
-      posArr[base + 7] = curr.y - _vSide.y + yLift;
-      posArr[base + 8] = curr.z - _vSide.z;
+      posArr[base + 3] = prev.x + _vSide.x + lx;
+      posArr[base + 4] = prev.y + _vSide.y + ly;
+      posArr[base + 5] = prev.z + _vSide.z + lz;
 
-      posArr[base + 9] = curr.x + _vSide.x;
-      posArr[base + 10] = curr.y + _vSide.y + yLift;
-      posArr[base + 11] = curr.z + _vSide.z;
+      posArr[base + 6] = curr.x - _vSide.x + lx;
+      posArr[base + 7] = curr.y - _vSide.y + ly;
+      posArr[base + 8] = curr.z - _vSide.z + lz;
+
+      posArr[base + 9] = curr.x + _vSide.x + lx;
+      posArr[base + 10] = curr.y + _vSide.y + ly;
+      posArr[base + 11] = curr.z + _vSide.z + lz;
 
       for (let v = 0; v < 4; v++) {
         const c = base + v * 3;
@@ -195,9 +199,9 @@ export class ImpactSparks {
     this.cursor = 0;
 
     this.densityScale = 1.0;
-    const sparkGeo = new THREE.ConeGeometry(0.032, 0.42, 4);
+    const sparkGeo = new THREE.CylinderGeometry(0.004, 0.019, 0.36, 7);
     sparkGeo.rotateX(Math.PI * 0.5);
-    sparkGeo.translate(0, 0, -0.08);
+    sparkGeo.translate(0, 0, -0.06);
     this.geometry = sparkGeo;
     this.material = new THREE.MeshBasicMaterial({
       color: 0xffffff,
@@ -234,7 +238,7 @@ export class ImpactSparks {
   }
 
   emit(worldPos, normal, intensity = 1.0) {
-    if (!worldPos) return;
+    if (!worldPos || (this.densityScale ?? 1.0) <= 0) return;
 
     const k = Math.max(0, Math.min(2, intensity));
     const count = Math.max(3, Math.round((8 + Math.min(1, k) * 14) * (this.densityScale ?? 1.0)));
@@ -276,7 +280,8 @@ export class ImpactSparks {
   }
 
   update(dt, groundY = 0) {
-    if (dt <= 0) return;
+    if (!Number.isFinite(dt) || dt <= 0) return;
+    const step = Math.min(dt, 0.05);
 
     const gravity = -19;
     const bounceRestitution = Math.sqrt(0.45);
@@ -287,7 +292,7 @@ export class ImpactSparks {
       if (!p.active) continue;
 
       dirty = true;
-      p.life -= dt;
+      p.life -= step;
 
       if (p.life <= 0) {
         p.active = false;
@@ -296,8 +301,8 @@ export class ImpactSparks {
         continue;
       }
 
-      p.vel.y += gravity * dt;
-      p.pos.addScaledVector(p.vel, dt);
+      p.vel.y += gravity * step;
+      p.pos.addScaledVector(p.vel, step);
 
       if (p.pos.y < groundY) {
         p.pos.y = groundY;
@@ -313,9 +318,11 @@ export class ImpactSparks {
       const length = Math.max(0.25, t * (0.65 + p.vel.length() * 0.04));
       _vScale.set(thickness, thickness, length);
 
-      if (p.vel.lengthSq() > 1e-6) {
+      const velLenSq = p.vel.lengthSq();
+      if (velLenSq > 1e-6) {
         _vTarget.copy(p.pos).add(p.vel);
-        _mRot.lookAt(_vTarget, p.pos, _worldUp);
+        const upAxis = (Math.abs(p.vel.y) / Math.sqrt(velLenSq) > 0.98) ? _altAxis : _worldUp;
+        _mRot.lookAt(_vTarget, p.pos, upAxis);
         _quat.setFromRotationMatrix(_mRot);
       } else {
         _quat.identity();
@@ -328,6 +335,16 @@ export class ImpactSparks {
     if (dirty) {
       this.mesh.instanceMatrix.needsUpdate = true;
     }
+  }
+
+  clear() {
+    _mInst.makeScale(0.0001, 0.0001, 0.0001);
+    for (let i = 0; i < this.poolSize; i++) {
+      this.particles[i].active = false;
+      this.particles[i].life = 0;
+      this.mesh.setMatrixAt(i, _mInst);
+    }
+    this.mesh.instanceMatrix.needsUpdate = true;
   }
 
   dispose() {

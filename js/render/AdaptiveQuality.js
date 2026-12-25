@@ -38,7 +38,10 @@ export class AdaptiveQualityController {
   constructor(renderer, options = {}) {
     this.renderer = renderer ?? null;
     this.isMobile =
-      options.isMobile ?? (typeof window !== 'undefined' && 'ontouchstart' in window);
+      options.isMobile ??
+      (typeof window !== 'undefined' &&
+        (window.matchMedia?.('(pointer: coarse)')?.matches ||
+          ('ontouchstart' in window && window.innerWidth <= 1024)));
 
     const baseMaxDpr = options.maxDpr ?? (this.isMobile ? 1.25 : 1.75);
     this.baseMaxDpr = baseMaxDpr;
@@ -126,7 +129,7 @@ export class AdaptiveQualityController {
             }
           }
           if (didChange) {
-            this.cooldownSec = 1.6;
+            this.cooldownSec = 2.8;
             this.lowHoldSec = 0;
             adjusted = true;
           }
@@ -136,13 +139,15 @@ export class AdaptiveQualityController {
         this.lowHoldSec = 0;
 
         if (this.highHoldSec >= 4.0) {
+          const nativeDpr = (typeof window !== 'undefined' && window.devicePixelRatio) ? window.devicePixelRatio : 1;
+          const effectiveMaxDpr = Math.min(this.maxDpr, nativeDpr);
           let didChange = false;
-          if (this.currentDpr < this.maxDpr - 0.01) {
-            this.currentDpr = Math.min(this.maxDpr, +(this.currentDpr + 0.08).toFixed(2));
+          if (this.currentDpr < effectiveMaxDpr - 0.01) {
+            this.currentDpr = Math.min(effectiveMaxDpr, +(this.currentDpr + 0.08).toFixed(2));
             this._applyPixelRatio(this.currentDpr);
             didChange = true;
           }
-          if (!this._manualTier && this.currentDpr >= this.maxDpr - 0.12) {
+          if (!this._manualTier && this.currentDpr >= effectiveMaxDpr - 0.12) {
             const maxAutoTier = this.isMobile ? 'medium' : 'high';
             const nextTier = this.vfxTier === 'low' ? 'medium' : maxAutoTier;
             if (nextTier !== this.vfxTier) {
@@ -152,7 +157,7 @@ export class AdaptiveQualityController {
             }
           }
           if (didChange) {
-            this.cooldownSec = 2.5;
+            this.cooldownSec = 2.8;
             this.highHoldSec = 0;
             adjusted = true;
           }
@@ -167,7 +172,7 @@ export class AdaptiveQualityController {
     if (this.badgeTimer >= 0.35) {
       this.badgeTimer = 0;
       if (fpsBadgeEl && 'textContent' in fpsBadgeEl) {
-        fpsBadgeEl.textContent = `${Math.round(this.emaFps)} FPS · ${this.currentDpr.toFixed(2)}x`;
+        fpsBadgeEl.textContent = `${Math.round(this.emaFps)} FPS · ${this.currentDpr.toFixed(2)}x · ${this.vfxTier.toUpperCase()}`;
       }
     }
 
@@ -190,8 +195,10 @@ export class AdaptiveQualityController {
   setMaxDpr(maxDpr) {
     if (!Number.isFinite(maxDpr) || maxDpr <= 0) return;
     this.maxDpr = Math.max(this.minDpr, +maxDpr.toFixed(2));
-    if (this.currentDpr > this.maxDpr) {
-      this.currentDpr = this.maxDpr;
+    const deviceDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+    const targetDpr = Math.min(this.maxDpr, deviceDpr);
+    if (Math.abs(this.currentDpr - targetDpr) > 0.01) {
+      this.currentDpr = +targetDpr.toFixed(2);
       this._applyPixelRatio(this.currentDpr);
     }
   }

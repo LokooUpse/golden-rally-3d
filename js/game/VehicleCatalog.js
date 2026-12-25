@@ -30,15 +30,18 @@ function createWrappedRallyCar80s(opts = {}) {
   car.setBrakes(!!opts.brakeLightsOn);
 
   // Cache wheel pivots in physics order: [0=FL, 1=FR, 2=RL, 3=RR]
-  const wheelPivots = car.wheels.map((w) => w.parent);
+  const wheelPivots = car.wheels.map((w) => (w ? w.parent : null));
   const wheelBaseY = wheelPivots.map((p) => (p ? p.position.y : 0.39));
 
   wrapper.userData.car80s = car;
+  wrapper.userData.wiperPivots = car.wiperPivots || null;
+  wrapper.userData.exhaustPivot = car.exhaustPivot || null;
+  wrapper.userData.wiperSweep = 0;
   wrapper.userData.setSteerAngle = (rad) => {
     car.setSteer(rad);
   };
-  wrapper.userData.setLights = (headlightsOn, brakeLightsOn) => {
-    car.setLights(!!headlightsOn);
+  wrapper.userData.setLights = (headlightsOn, brakeLightsOn, brokenL = false, brokenR = false) => {
+    car.setLights(!!headlightsOn, !!brokenL, !!brokenR);
     car.setBrakes(!!brakeLightsOn);
   };
   wrapper.userData.applyPhysicsWheels = (visualOffsetsY, wheelOmegas, dt) => {
@@ -52,6 +55,9 @@ function createWrappedRallyCar80s(opts = {}) {
   };
   wrapper.userData.updateDynamicBody = (dt, state) => {
     if (car.updateDynamicBody) car.updateDynamicBody(dt, state);
+    if (car.root && car.root.userData) {
+      wrapper.userData.wiperSweep = car.root.userData.wiperSweep || 0;
+    }
   };
   wrapper.userData.updateCockpit = (dt, state) => {
     if (car.updateCockpit) car.updateCockpit(dt, state);

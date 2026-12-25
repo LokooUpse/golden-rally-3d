@@ -20,6 +20,7 @@ let _canyonInkMat = null;
 function addOutlinedCanyon(parent, geo, mat, scaleOut = 1.038, castShadow = false) {
   if (!_canyonInkMat) {
     _canyonInkMat = new THREE.MeshBasicMaterial({ color: 0x1e140c, side: THREE.BackSide });
+    _canyonInkMat.userData.shared = true;
   }
   const m = new THREE.Mesh(geo, mat);
   m.castShadow = castShadow;
@@ -39,13 +40,15 @@ function makeTex(w, h, drawFn, repeatX = 1, repeatY = 1) {
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
-  drawFn(c.getContext('2d'), w, h);
+  const ctx = c.getContext('2d');
+  if (ctx) drawFn(ctx, w, h);
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = repeatX > 1 ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
   tex.wrapT = repeatY > 1 ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
   tex.repeat.set(repeatX, repeatY);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
+  tex.userData.shared = true;
   return tex;
 }
 
@@ -412,6 +415,7 @@ function getAssets() {
     outlineLine: new THREE.LineBasicMaterial({ color: '#261009', transparent: true, opacity: 0.72 }),
   };
 
+  Object.values(MAT).forEach((m) => { if (m && m.userData) m.userData.shared = true; });
   _assets = { MAT, spinRotors: [], flutterFlags: [] };
   return _assets;
 }
@@ -767,32 +771,7 @@ export function buildSpectatorZone() {
   ]), true);
   dSign.position.set(0.85, 0.80, 1.44); g.add(dSign);
 
-  const fanSpecs = [
-    [-2.4, 0.55, MAT.hiVisYellow, MAT.steelDark, true],
-    [-1.0, 0.50, MAT.redRally, MAT.yellowRally, false],
-    [0.5, 0.58, MAT.blueRally, MAT.whiteRally, true],
-    [1.9, 0.48, MAT.greenRally, MAT.redRally, false],
-  ];
-  fanSpecs.forEach(([fx, fz, jMat, hMat, hasFlag], idx) => {
-    const f = new THREE.Group();
-    f.position.set(fx, 0, fz);
-    const legs = fin(new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.16, 0.72, 6), MAT.denim), false);
-    legs.position.y = 0.36; f.add(legs);
-    const torso = fin(new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.20, 0.64, 8), jMat), true);
-    torso.position.y = 1.04; f.add(torso);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.20, 8, 6), MAT.skin);
-    head.position.y = 1.54; f.add(head);
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.21, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.52), hMat);
-    cap.position.y = 1.56; f.add(cap);
-    if (hasFlag) {
-      const fp = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.4, 6), MAT.steelLight);
-      fp.position.set(0.36, 2.05, 0.15); f.add(fp);
-      const fl = fin(new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.46, 0.04), idx === 0 ? MAT.yellowRally : MAT.checker), true);
-      fl.position.set(0.74, 2.48, 0.15); f.add(fl);
-      /* anim */ fl.userData.noMerge = true; flutterFlags.push({ mesh: fl, phase: fx });
-    }
-    g.add(f);
-  });
+  // Unoccupied safety zone (strictly no human figures/spectators)
 
   // Shade umbrella + cooler
   const uPole = fin(new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 2.65, 6), MAT.steelLight), false);

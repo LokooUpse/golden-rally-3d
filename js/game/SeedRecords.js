@@ -21,10 +21,13 @@ export class SeedRecords {
     this._load();
   }
 
-  _makeKey(seed, mode) {
+  _makeKey(seed, mode, carClass = null) {
     const normSeed = String(seed || 'HARVEST-84').trim().toUpperCase();
     const normMode = mode === 'stage' ? 'stage' : 'circuit';
-    return { key: `${normSeed}::${normMode}`, normSeed, normMode };
+    const normClass = carClass === 'rwd' ? 'rwd' : (carClass === '4wd' ? '4wd' : '');
+    const legacyKey = `${normSeed}::${normMode}`;
+    const key = normClass ? `${legacyKey}::${normClass}` : legacyKey;
+    return { key, legacyKey, normSeed, normMode, normClass };
   }
 
   _load() {
@@ -65,14 +68,15 @@ export class SeedRecords {
    * @param {string} seed
    * @param {'circuit'|'stage'} mode
    */
-  getRecord(seed, mode) {
-    const { key } = this._makeKey(seed, mode);
-    const rec = this._store[key];
-    if (!rec || !Number.isFinite(rec.bestTime)) return null;
+  getRecord(seed, mode, carClass = '4wd') {
+    const { key, legacyKey, normClass } = this._makeKey(seed, mode, carClass);
+    const rec = this._store[key] || (normClass === '4wd' ? this._store[legacyKey] : null);
+    if (!rec || !Number.isFinite(rec.bestTime) || rec.bestTime <= 0) return null;
     rec.lastAccessed = Date.now();
     return {
       seed: rec.seed,
       mode: rec.mode,
+      carClass: rec.carClass || normClass || '4wd',
       bestTime: rec.bestTime,
       sectorTimes: Array.isArray(rec.sectorTimes) ? rec.sectorTimes.slice() : [],
       attempts: rec.attempts || 1,
@@ -88,9 +92,9 @@ export class SeedRecords {
    * @param {number} elapsedSec Elapsed time in seconds at this sector.
    * @returns {{ deltaSec: number|null, hasBest: boolean }}
    */
-  recordSector(seed, mode, sectorIdx, elapsedSec) {
-    const { key } = this._makeKey(seed, mode);
-    const rec = this._store[key];
+  recordSector(seed, mode, sectorIdx, elapsedSec, carClass = '4wd') {
+    const { key, legacyKey, normClass } = this._makeKey(seed, mode, carClass);
+    const rec = this._store[key] || (normClass === '4wd' ? this._store[legacyKey] : null);
     const t = Number(elapsedSec);
     if (!rec || !Array.isArray(rec.sectorTimes) || !Number.isFinite(t)) {
       return { deltaSec: null, hasBest: false };
@@ -115,16 +119,16 @@ export class SeedRecords {
    * @param {number[]} [sectorTimes=[]] Optional array of cumulative sector split times.
    * @returns {{ isNewRecord: boolean, prevBest: number|null, bestTime: number, deltaSec: number|null }}
    */
-  submitFinish(seed, mode, totalSec, sectorTimes = []) {
+  submitFinish(seed, mode, totalSec, sectorTimes = [], carClass = '4wd') {
     const t = Number(totalSec);
     if (!Number.isFinite(t) || t <= 0) {
       return { isNewRecord: false, prevBest: null, bestTime: 0, deltaSec: null };
     }
 
-    const { key, normSeed, normMode } = this._makeKey(seed, mode);
+    const { key, legacyKey, normSeed, normMode, normClass } = this._makeKey(seed, mode, carClass);
     const now = Date.now();
-    const existing = this._store[key];
-    const prevBest = existing && Number.isFinite(existing.bestTime) ? existing.bestTime : null;
+    const existing = this._store[key] || (normClass === '4wd' ? this._store[legacyKey] : null);
+    const prevBest = existing && Number.isFinite(existing.bestTime) && existing.bestTime > 0 ? existing.bestTime : null;
     const isNewRecord = prevBest === null || t < prevBest;
     const deltaSec = prevBest === null ? null : (t - prevBest);
 
@@ -136,6 +140,7 @@ export class SeedRecords {
       this._store[key] = {
         seed: normSeed,
         mode: normMode,
+        carClass: normClass || '4wd',
         bestTime: t,
         sectorTimes: cleanSectors,
         attempts: (existing?.attempts || 0) + 1,
@@ -143,8 +148,14 @@ export class SeedRecords {
         lastAccessed: now,
       };
     } else {
-      existing.attempts = (existing.attempts || 0) + 1;
-      existing.lastAccessed = now;
+      if (!this._store[key] && existing) {
+        this._store[key] = { ...existing, carClass: normClass || '4wd' };
+      }
+      this._store[key].attempts = (this._store[key].attempts || 0) + 1;
+      this._store[key].lastAccessed = now;
+    }
+    if (normClass === '4wd' && key !== legacyKey && this._store[legacyKey]) {
+      delete this._store[legacyKey];
     }
 
     this._evictLRU();
@@ -167,8 +178,9 @@ export class SeedRecords {
     if (deltaSec === null || deltaSec === undefined || !Number.isFinite(Number(deltaSec))) {
       return '';
     }
-    const v = Number(deltaSec);
+    const raw = Number(deltaSec);
+    const v = Math.abs(raw) < 0.005 ? 0 : raw;
     const sign = v >= 0 ? '+' : '';
-    return `${sign}${v.toFixed(2)}s`;
+    return `${sign}${v.toFixed(2)}с`;
   }
 }

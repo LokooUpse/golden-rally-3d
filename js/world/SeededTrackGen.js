@@ -142,6 +142,7 @@ function validatePolylineClearance(pts, closed, minClearM, skipAdjacent) {
   const n = pts.length;
   const segCount = closed ? n : n - 1;
   const minSq = minClearM * minClearM;
+  let minFoundSq = Infinity;
   for (let i = 0; i < segCount; i++) {
     const a = pts[i];
     const b = pts[(i + 1) % n];
@@ -151,12 +152,11 @@ function validatePolylineClearance(pts, closed, minClearM, skipAdjacent) {
       if (sep <= skipAdjacent) continue;
       const c = pts[j];
       const d = pts[(j + 1) % n];
-      if (segSegDistSq(a.x, a.z, b.x, b.z, c.x, c.z, d.x, d.z) < minSq) {
-        return false;
-      }
+      const dSq = segSegDistSq(a.x, a.z, b.x, b.z, c.x, c.z, d.x, d.z);
+      if (dSq < minFoundSq) minFoundSq = dSq;
     }
   }
-  return true;
+  return { ok: minFoundSq >= minSq, minClearSq: minFoundSq };
 }
 
 // ---------- Mode 1: Closed-Loop Circuit Generator (Maciel + Rally Relaxation) ----------
@@ -188,10 +188,11 @@ function generateCircuitWaypoints(rng) {
           const dx = arr[j].x - arr[i].x;
           const dz = arr[j].z - arr[i].z;
           const dSq = dx * dx + dz * dz;
-          if (dSq < minSq && dSq > 1e-6) {
-            const d = Math.sqrt(dSq);
+          if (dSq < minSq) {
+            const d = dSq > 1e-6 ? Math.sqrt(dSq) : 1e-3;
             const push = (minDist - d) * 0.52;
-            const nx = dx / d, nz = dz / d;
+            const nx = dSq > 1e-6 ? dx / d : 1;
+            const nz = dSq > 1e-6 ? dz / d : 0;
             arr[i].x -= nx * push; arr[i].z -= nz * push;
             arr[j].x += nx * push; arr[j].z += nz * push;
           }
@@ -611,6 +612,29 @@ function applySeededElevation(spacedPoints, closed, rng, startIdx, finishIdx) {
       if (dy > maxDy) spacedPoints[i].y = spacedPoints[i - 1].y + maxDy;
       else if (dy < -maxDy) spacedPoints[i].y = spacedPoints[i - 1].y - maxDy;
     }
+    for (let i = N - 2; i >= 0; i--) {
+      const ds = Math.max(1.0, Math.hypot(
+        spacedPoints[i + 1].x - spacedPoints[i].x,
+        spacedPoints[i + 1].z - spacedPoints[i].z
+      ));
+      const maxDy = ds * maxJumpGrade;
+      const dy = spacedPoints[i].y - spacedPoints[i + 1].y;
+      if (dy > maxDy) spacedPoints[i].y = spacedPoints[i + 1].y + maxDy;
+      else if (dy < -maxDy) spacedPoints[i].y = spacedPoints[i + 1].y - maxDy;
+    }
+  }
+
+  // Close vertical seam on closed circuits so spacedPoints[N - 1].y smoothly meets spacedPoints[0].y
+  if (closed && N > 2) {
+    const seamDiff = spacedPoints[0].y - spacedPoints[N - 1].y;
+    if (Math.abs(seamDiff) > 1e-4) {
+      const blendSpan = Math.min(28, Math.floor(N * 0.12));
+      for (let k = 0; k < blendSpan; k++) {
+        const idx = N - 1 - k;
+        const t = (blendSpan - k) / blendSpan;
+        spacedPoints[idx].y += seamDiff * (t * t * (3 - 2 * t));
+      }
+    }
   }
 
   return { jumpCrests, whoopsZones, jumpCrestFlags, jumpCrestTypes };
@@ -629,6 +653,7 @@ export function generateTrackLayout(rawSeed = 'HARVEST-84', mode = 'circuit') {
   let bestPts2D = null;
   let bestCurve = null;
   let spacedPoints = null;
+  let bestMinClearSq = -1;
 
   // Try up to 14 deterministic sub-attempts to guarantee zero self-intersections & generous clearance
   for (let attempt = 0; attempt < 14; attempt++) {
@@ -667,17 +692,20 @@ export function generateTrackLayout(rawSeed = 'HARVEST-84', mode = 'circuit') {
       }
     }
 
-    // Coarse check polyline (65 pts) for non-adjacent clearance >= 46 m
+    // Higher-density check polyline (~140 pts) with scaled skipAdjacent=8 for hairpin-safe clearance check
     const checkPts = [];
-    const stride = Math.max(1, Math.floor(SAMPLE_COUNT / 72));
+    const stride = Math.max(1, Math.floor(SAMPLE_COUNT / 140));
     for (let i = 0; i < SAMPLE_COUNT; i += stride) {
       checkPts.push({ x: sampled[i].x, z: sampled[i].z });
     }
     const minClear = attempt < 8 ? 50 : 36;
-    const ok = validatePolylineClearance(checkPts, closed, minClear, 4);
-    bestPts2D = wp;
-    bestCurve = curve;
-    spacedPoints = sampled;
+    const { ok, minClearSq } = validatePolylineClearance(checkPts, closed, minClear, 8);
+    if (ok || minClearSq > bestMinClearSq) {
+      bestMinClearSq = minClearSq;
+      bestPts2D = wp;
+      bestCurve = curve;
+      spacedPoints = sampled;
+    }
     if (ok) break;
   }
 

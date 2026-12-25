@@ -55,7 +55,7 @@ function valueNoise(px, py) {
  * Returns 0 on outer grass shoulders (u < 0.08 || u > 0.92).
  */
 export function samplePuddleWetness(u, v) {
-  if (u < 0.08 || u > 0.92) return 0;
+  if (!Number.isFinite(u) || !Number.isFinite(v) || u < 0.08 || u > 0.92) return 0;
   const n =
     valueNoise(u * PUDDLE_CONFIG.freqU, v * PUDDLE_CONFIG.freqV) * 0.68 +
     valueNoise(u * PUDDLE_CONFIG.freqU * 2.13 + 7.1, v * PUDDLE_CONFIG.freqV * 2.13 + 3.4) * 0.32;
@@ -68,10 +68,10 @@ export function samplePuddleWetness(u, v) {
 /**
  * Sample deterministic puddle wetness at world (x, z) using track.sampleNearest.
  */
-export function sampleTrackPuddleWetness(track, worldX, worldZ, out = null) {
+export function sampleTrackPuddleWetness(track, worldX, worldZ, hintIdx = -1) {
   if (!track || typeof track.sampleNearest !== 'function') return 0;
-  const res = track.sampleNearest(worldX, worldZ, out);
-  return res && !res.offRoad ? (res.puddleWetness || 0) : 0;
+  const res = track.sampleNearest({ x: worldX, z: worldZ }, hintIdx);
+  return res && !res.offRoad && Number.isFinite(res.puddleWetness) ? res.puddleWetness : 0;
 }
 
 /**
@@ -82,22 +82,50 @@ export function createPuddleRippleVFX(THREE, scene, options = {}) {
   const CROWN_MAX = options.crownMax || 18;
   const RIPPLE_MAX = options.rippleMax || 28;
 
-  // 1) Jagged cartoon splash crown collar
-  const crownGeo = new THREE.CylinderGeometry(0.68, 0.30, 0.58, 10, 1, true);
-  crownGeo.translate(0, 0.29, 0);
+  // 1) Painted foamy cartoon splash crown collar (18 smooth segments + organic spray-finger texture)
+  const crownGeo = new THREE.CylinderGeometry(0.66, 0.28, 0.56, 18, 2, true);
+  crownGeo.translate(0, 0.28, 0);
   const cPos = crownGeo.attributes.position;
   for (let i = 0; i < cPos.count; i++) {
-    const y = cPos.getY(i);
-    if (y > 0.35) {
-      const spike = (i % 2 === 0) ? 1.28 : 0.72;
-      cPos.setY(i, y * spike);
+    const x = cPos.getX(i), y = cPos.getY(i), z = cPos.getZ(i);
+    if (y > 0.32) {
+      const ang = Math.atan2(z, x);
+      const wave = 1.0 + 0.22 * Math.sin(ang * 7.0) + 0.12 * Math.cos(ang * 11.0);
+      cPos.setY(i, y * wave);
     }
   }
   crownGeo.computeVertexNormals();
+  let crownTex = null;
+  if (typeof document !== 'undefined') {
+    const cc = document.createElement('canvas');
+    cc.width = 128; cc.height = 128;
+    const cg = cc.getContext('2d');
+    if (cg) {
+    const cGrad = cg.createLinearGradient(0, 0, 0, 128);
+    cGrad.addColorStop(0.00, 'rgba(255, 255, 255, 0.00)');
+    cGrad.addColorStop(0.24, 'rgba(240, 252, 255, 0.88)');
+    cGrad.addColorStop(0.62, 'rgba(182, 238, 252, 0.62)');
+    cGrad.addColorStop(1.00, 'rgba(140, 214, 240, 0.00)');
+    cg.fillStyle = cGrad;
+    cg.fillRect(0, 0, 128, 128);
+    // Painted foamy splash crests & airborne droplets along the top rim
+    for (let i = 0; i < 28; i++) {
+      const fx = (i / 28) * 128;
+      const fy = 16 + (i % 4) * 9;
+      cg.fillStyle = 'rgba(255, 255, 255, 0.82)';
+      cg.beginPath();
+      cg.arc(fx, fy, 3 + (i % 3) * 2.2, 0, Math.PI * 2);
+      cg.fill();
+    }
+    crownTex = new THREE.CanvasTexture(cc);
+    crownTex.wrapS = THREE.RepeatWrapping;
+    }
+  }
   const crownMat = new THREE.MeshBasicMaterial({
+    map: crownTex,
     color: 0xe6fbff,
     transparent: true,
-    opacity: 0.84,
+    opacity: 0.86,
     side: THREE.DoubleSide,
     depthWrite: false,
   });
@@ -105,41 +133,33 @@ export function createPuddleRippleVFX(THREE, scene, options = {}) {
   crownMesh.frustumCulled = false;
   crownMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
 
-  // 2) Merged double concentric white-ink ripple ring
-  const buildDoubleRingGeo = () => {
-    const segs = 14;
-    const rings = [
-      [0.18, 0.25],
-      [0.34, 0.44],
-    ];
-    const verts = [];
-    const indices = [];
-    let vOff = 0;
-    for (let r = 0; r < rings.length; r++) {
-      const [rIn, rOut] = rings[r];
-      for (let s = 0; s <= segs; s++) {
-        const a = (s / segs) * Math.PI * 2;
-        const ca = Math.cos(a);
-        const sa = Math.sin(a);
-        verts.push(ca * rIn, 0, sa * rIn);
-        verts.push(ca * rOut, 0, sa * rOut);
-      }
-      for (let s = 0; s < segs; s++) {
-        const i0 = vOff + s * 2;
-        indices.push(i0, i0 + 1, i0 + 2, i0 + 1, i0 + 3, i0 + 2);
-      }
-      vOff += (segs + 1) * 2;
+  // 2) Soft painted double concentric water-foam ripple disc
+  let rippleTex = null;
+  if (typeof document !== 'undefined') {
+    const rc = document.createElement('canvas');
+    rc.width = rc.height = 128;
+    const rg = rc.getContext('2d');
+    if (rg) {
+    const drawRing = (rad, width, alpha) => {
+      rg.strokeStyle = `rgba(240, 252, 255, ${alpha})`;
+      rg.lineWidth = width;
+      rg.beginPath();
+      rg.arc(64, 64, rad, 0, Math.PI * 2);
+      rg.stroke();
+    };
+    drawRing(30, 5.5, 0.65);
+    drawRing(48, 7.5, 0.85);
+    drawRing(55, 2.5, 0.35);
+    rippleTex = new THREE.CanvasTexture(rc);
     }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
-    g.setIndex(indices);
-    return g;
-  };
-  const rippleGeo = buildDoubleRingGeo();
+  }
+  const rippleGeo = new THREE.PlaneGeometry(1.12, 1.12);
+  rippleGeo.rotateX(-Math.PI * 0.5);
   const rippleMat = new THREE.MeshBasicMaterial({
+    map: rippleTex,
     color: 0xffffff,
     transparent: true,
-    opacity: 0.80,
+    opacity: 0.82,
     side: THREE.DoubleSide,
     depthWrite: false,
     polygonOffset: true,
@@ -183,7 +203,7 @@ export function createPuddleRippleVFX(THREE, scene, options = {}) {
   return {
     group,
     spawnAt(x, y, z, intensity = 0.8, withCrown = true) {
-      const pwr = Math.max(0.35, Math.min(1.5, intensity));
+      const pwr = Math.max(0.35, Math.min(1.5, Number.isFinite(intensity) ? intensity : 0.8));
       const rp = ripples[rippleCursor];
       rippleCursor = (rippleCursor + 1) % RIPPLE_MAX;
       rp.active = true;
@@ -297,6 +317,8 @@ export function createPuddleRippleVFX(THREE, scene, options = {}) {
       crownMat.dispose();
       rippleGeo.dispose();
       rippleMat.dispose();
+      if (crownTex) crownTex.dispose();
+      if (rippleTex) rippleTex.dispose();
     },
   };
 }

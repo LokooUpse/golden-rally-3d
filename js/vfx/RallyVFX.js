@@ -46,95 +46,6 @@ export class RallyVFX {
     scene.add(this.group);
 
     this.softTex = createSoftParticleTexture();
-    // 3 Hand-Painted 256px Volumetric Stylized Cartoon Dust Puff Textures (sunlit cream crown + warm ochre underside + soft wispy edge!)
-    const makeDustVariant = (variant) => {
-      const sz = 256;
-      const dc = document.createElement('canvas');
-      dc.width = dc.height = sz;
-      const dg = dc.getContext('2d');
-      dg.clearRect(0, 0, sz, sz);
-
-      const lobeSets = [
-        [
-          { x: 128, y: 132, r: 66 }, { x: 82, y: 138, r: 48 }, { x: 174, y: 136, r: 46 },
-          { x: 104, y: 94,  r: 46 }, { x: 152, y: 96,  r: 44 }, { x: 128, y: 164, r: 44 },
-          { x: 64,  y: 112, r: 30 }, { x: 190, y: 116, r: 28 }, { x: 128, y: 74,  r: 32 },
-        ],
-        [
-          { x: 124, y: 128, r: 64 }, { x: 76, y: 126, r: 46 }, { x: 168, y: 142, r: 50 },
-          { x: 98,  y: 88,  r: 44 }, { x: 154, y: 94,  r: 48 }, { x: 116, y: 166, r: 42 },
-          { x: 186, y: 114, r: 32 }, { x: 68,  y: 152, r: 30 }, { x: 138, y: 72,  r: 30 },
-        ],
-        [
-          { x: 132, y: 130, r: 65 }, { x: 86, y: 144, r: 48 }, { x: 178, y: 124, r: 46 },
-          { x: 112, y: 90,  r: 48 }, { x: 158, y: 96,  r: 42 }, { x: 134, y: 166, r: 44 },
-          { x: 66,  y: 118, r: 32 }, { x: 192, y: 146, r: 28 }, { x: 92,  y: 78,  r: 28 },
-        ],
-      ];
-      const puffs = lobeSets[variant % lobeSets.length];
-
-      // Layer 1: Bold warm-umber shadow belly (creates crisp 3D cartoon contrast against bright sunlit gravel!)
-      for (const p of puffs) {
-        const g = dg.createRadialGradient(p.x + 2, p.y + 10, p.r * 0.18, p.x + 2, p.y + 10, p.r * 1.24);
-        g.addColorStop(0.00, 'rgba(112, 64, 30, 0.84)');
-        g.addColorStop(0.58, 'rgba(142, 86, 42, 0.56)');
-        g.addColorStop(0.86, 'rgba(158, 98, 50, 0.22)');
-        g.addColorStop(1.00, 'rgba(158, 98, 50, 0.00)');
-        dg.fillStyle = g;
-        dg.beginPath();
-        dg.arc(p.x + 2, p.y + 10, p.r * 1.24, 0, Math.PI * 2);
-        dg.fill();
-      }
-
-      // Layer 2: Dense stylized terracotta-ochre volumetric cloud core (thick chunky silhouette!)
-      for (const p of puffs) {
-        const g = dg.createRadialGradient(p.x - 4, p.y - 4, p.r * 0.10, p.x, p.y + 4, p.r * 1.04);
-        g.addColorStop(0.00, 'rgba(226, 162, 92, 0.96)');
-        g.addColorStop(0.58, 'rgba(192, 126, 62, 0.92)');
-        g.addColorStop(0.86, 'rgba(142, 84, 40, 0.68)');
-        g.addColorStop(1.00, 'rgba(128, 74, 34, 0.00)');
-        dg.fillStyle = g;
-        dg.beginPath();
-        dg.arc(p.x, p.y + 4, p.r * 1.04, 0, Math.PI * 2);
-        dg.fill();
-      }
-
-      // Layer 3: Sunlit creamy-butter upper cartoon billow crown (cel-lit top-left highlight!)
-      for (const p of puffs) {
-        const hx = p.x - p.r * 0.18;
-        const hy = p.y - p.r * 0.26;
-        const hr = p.r * 0.84;
-        const g = dg.createRadialGradient(hx, hy, hr * 0.08, hx, hy, hr);
-        g.addColorStop(0.00, 'rgba(255, 246, 214, 0.96)');
-        g.addColorStop(0.54, 'rgba(246, 210, 144, 0.78)');
-        g.addColorStop(0.86, 'rgba(224, 168, 98, 0.24)');
-        g.addColorStop(1.00, 'rgba(224, 168, 98, 0.00)');
-        dg.fillStyle = g;
-        dg.beginPath();
-        dg.arc(hx, hy, hr, 0, Math.PI * 2);
-        dg.fill();
-      }
-
-      // Layer 4: Fine sunlit airborne dust flecks around the cloud rim
-      for (let i = 0; i < 24; i++) {
-        const ang = (i / 24) * Math.PI * 2 + variant * 0.7;
-        const dist = 76 + (i % 5) * 9;
-        const fx = 128 + Math.cos(ang) * dist;
-        const fy = 128 + Math.sin(ang) * dist;
-        const fr = 2.0 + (i % 3) * 1.4;
-        dg.fillStyle = i % 2 === 0 ? 'rgba(255, 242, 208, 0.48)' : 'rgba(196, 138, 76, 0.42)';
-        dg.beginPath();
-        dg.arc(fx, fy, fr, 0, Math.PI * 2);
-        dg.fill();
-      }
-
-      const tex = new THREE.CanvasTexture(dc);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      return tex;
-    };
-
-    this.dustTexVariants = [makeDustVariant(0), makeDustVariant(1), makeDustVariant(2)];
-    this.dustCloudTex = this.dustTexVariants[0];
     this.particles = [];
     this.cursor = 0;
     this.emitAccum = 0;
@@ -229,71 +140,41 @@ export class RallyVFX {
           vec2 i = floor(p);
           vec2 f = fract(p);
           f = f * f * (3.0 - 2.0 * f);
-          float a = dHash(i);
-          float b = dHash(i + vec2(1.0, 0.0));
-          float c = dHash(i + vec2(0.0, 1.0));
-          float d = dHash(i + vec2(1.0, 1.0));
-          return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-        }
-        float dFbm(vec2 p) {
-          float v = 0.0;
-          float a = 0.54;
-          mat2 m = mat2(0.80, -0.60, 0.60, 0.80);
-          for (int i = 0; i < 4; i++) {
-            v += a * dNoise(p);
-            p = m * p * 2.08 + vec2(1.7, 9.2);
-            a *= 0.48;
-          }
-          return v;
+          return mix(
+            mix(dHash(i), dHash(i + vec2(1.0, 0.0)), f.x),
+            mix(dHash(i + vec2(0.0, 1.0)), dHash(i + vec2(1.0, 1.0)), f.x),
+            f.y
+          );
         }
         void main() {
           vec2 p = vUv * 2.0 - 1.0;
           float r = length(p);
           if (r > 1.0) discard;
 
-          // 2-octave curl-like swirl distortion so silhouettes break into organic smoke tendrils (zero round bubbles!)
           vec2 seedOff = vec2(vSeed * 13.7, vSeed * 29.3);
-          vec2 q = p * 2.15 + seedOff;
-          float nA = dFbm(q + vec2(0.0, -vLife * 0.65));
-          float nB = dFbm(q + vec2(5.2, 1.3) + vec2(vLife * 0.45, -vLife * 0.35));
-          vec2 curlWarp = vec2(nA - 0.5, nB - 0.5) * (0.48 + 0.38 * vLife);
+          float n1 = dNoise(p * 2.4 + seedOff + vec2(0.0, -vLife * 0.7));
+          float n2 = dNoise(p * 4.2 + seedOff * 1.3 + vec2(vLife * 0.4, -vLife * 0.35));
 
-          vec2 wp = p + curlWarp;
-          float wr = length(wp);
-          float radial = 1.0 - smoothstep(0.16, 0.96, wr);
+          // Fast lobed silhouette without 4-octave FBM
+          float lobe = (n1 - 0.5) * 0.38 + (n2 - 0.5) * 0.16;
+          float radial = 1.0 - smoothstep(0.18, 0.94, r - lobe);
 
-          // Multi-lobe billowing cloud density field
-          float billow = dFbm(wp * 2.85 + seedOff * 1.4 - vec2(0.0, vLife * 0.85));
-          float detail = dNoise(wp * 7.5 + seedOff * 2.1);
-          float density = radial * (0.58 + 0.68 * billow + 0.16 * detail);
-
-          // Animated Alpha-Erosion dissolve over particle lifetime (SimonSchreibt RIME / stylized VFX technique!)
+          // Lifetime alpha erosion
           float erode = smoothstep(0.24, 1.0, vLife) * 0.72;
-          float alpha = smoothstep(erode, erode + 0.24, density);
-          // Soft camera-proximity fade so dense plumes never blind the chase cam
+          float alpha = smoothstep(erode, erode + 0.22, radial);
           float camFade = smoothstep(1.15, 2.75, vCamDist);
           alpha *= vOpacity * camFade;
           if (alpha < 0.015) discard;
 
-          // Fake 3D hemisphere + FBM relief lighting (sunlit cream top + warm terracotta core + umber belly shadow!)
-          float gradX = dNoise((wp + vec2(0.06, 0.0)) * 3.4 + seedOff) - dNoise((wp - vec2(0.06, 0.0)) * 3.4 + seedOff);
-          float gradY = dNoise((wp + vec2(0.0, 0.06)) * 3.4 + seedOff) - dNoise((wp - vec2(0.0, 0.06)) * 3.4 + seedOff);
-          vec3 fakeN = normalize(vec3(p.x * 0.85 + gradX * 1.45, p.y * 0.95 + gradY * 1.45, 0.72));
-          float ndl = clamp(dot(fakeN, normalize(vec3(-0.48, 0.82, 0.42))) * 0.5 + 0.5, 0.0, 1.0);
-
+          // Analytic hemisphere + subtle noise cel lighting (3-band comic smoke)
+          float ndl = clamp(dot(normalize(vec3(p.x * 0.8, p.y * 0.9 + (n1 - 0.5) * 0.35, 0.75)), uSunDir) * 0.5 + 0.5, 0.0, 1.0);
           vec3 shadowCol = vColor * vec3(0.46, 0.36, 0.28);
-          vec3 midCol = vColor;
           vec3 topCol = mix(vColor, vec3(1.0, 0.96, 0.84), 0.74);
-          // 3-band cel-shaded comic smoke luminance
-          float celNdl = ndl < 0.36 ? 0.18 : (ndl < 0.72 ? 0.58 : 0.96);
-          vec3 col = mix(shadowCol, midCol, smoothstep(0.18, 0.58, celNdl));
-          col = mix(col, topCol, smoothstep(0.58, 0.96, celNdl));
+          vec3 col = ndl < 0.36 ? shadowCol : (ndl < 0.72 ? vColor : topCol);
 
-          // Crisp comic ink contour along outer puff silhouette (zero extra draw calls)
+          // Crisp comic ink contour + golden-hour top rim
           float inkBand = (1.0 - smoothstep(0.04, 0.24, alpha)) * smoothstep(0.015, 0.06, alpha);
           col = mix(col, vec3(0.10, 0.06, 0.04), inkBand * 0.82);
-
-          // Golden-hour rim highlight just inside ink contour
           float rim = smoothstep(0.22, 0.42, alpha) * (1.0 - smoothstep(0.42, 0.72, alpha)) * smoothstep(0.18, 0.78, p.y + 0.35);
           col += vec3(0.22, 0.16, 0.08) * rim;
 
@@ -514,41 +395,6 @@ export class RallyVFX {
     if (this.skidMesh.instanceColor) this.skidMesh.instanceColor.needsUpdate = true;
     this.group.add(this.skidMesh);
 
-    // Procedural 128x256 Stylized Flickering Rally Exhaust Flame Texture (white-hot nozzle -> gold/orange licking tongues -> soft zero tip!)
-    const fc = document.createElement('canvas');
-    fc.width = 128; fc.height = 256;
-    const fg = fc.getContext('2d');
-    fg.clearRect(0, 0, 128, 256);
-    const fGrad = fg.createLinearGradient(0, 256, 0, 0);
-    fGrad.addColorStop(0.00, 'rgba(255, 255, 255, 1.00)');
-    fGrad.addColorStop(0.22, 'rgba(255, 244, 178, 0.96)');
-    fGrad.addColorStop(0.54, 'rgba(255, 160, 42, 0.84)');
-    fGrad.addColorStop(0.84, 'rgba(255, 76, 16, 0.42)');
-    fGrad.addColorStop(1.00, 'rgba(255, 36, 0, 0.00)');
-    // Paint 5 organic licking flame tongues around cylinder circumference
-    fg.fillStyle = fGrad;
-    for (let i = 0; i < 6; i++) {
-      const cx = (i + 0.5) * (128 / 6);
-      const tipY = 16 + (i % 3) * 28;
-      fg.beginPath();
-      fg.moveTo(cx - 18, 256);
-      fg.quadraticCurveTo(cx - 12, 130, cx, tipY);
-      fg.quadraticCurveTo(cx + 12, 130, cx + 18, 256);
-      fg.closePath();
-      fg.fill();
-    }
-    // Bright Mach-diamond plasma rings near nozzle base
-    for (const ry of [214, 162, 114]) {
-      const rg = fg.createRadialGradient(64, ry, 2, 64, ry, 58);
-      rg.addColorStop(0, 'rgba(255, 255, 255, 0.55)');
-      rg.addColorStop(1, 'rgba(255, 255, 255, 0.00)');
-      fg.fillStyle = rg;
-      fg.fillRect(0, ry - 18, 128, 36);
-    }
-    this.flameTex = new THREE.CanvasTexture(fc);
-    this.flameTex.colorSpace = THREE.SRGBColorSpace;
-    this.flameTex.wrapS = THREE.RepeatWrapping;
-
     // Cel-Shaded Cartoon 80s Group B Exhaust Assembly (Ink-Rimmed Comic Petals + White-Yellow Core + Muzzle Bloom)
     const flameGeo = new THREE.ConeGeometry(0.145, 1.24, 7, 1, true);
     flameGeo.rotateX(Math.PI / 2);
@@ -603,7 +449,9 @@ export class RallyVFX {
       vertexShader: `
         uniform float uThickness;
         void main() {
-          vec3 displaced = position + normalize(normal) * uThickness;
+          float _nLen = length(normal);
+          vec3 _safeN = _nLen > 1e-4 ? normal / _nLen : vec3(0.0, 1.0, 0.0);
+          vec3 displaced = position + _safeN * uThickness;
           gl_Position = projectionMatrix * modelViewMatrix * vec4(displaced, 1.0);
         }
       `,
@@ -682,13 +530,35 @@ export class RallyVFX {
     if (this.heatRingMesh.instanceColor) this.heatRingMesh.instanceColor.needsUpdate = true;
     this.group.add(this.heatRingMesh);
 
-    // Hard-Landing Ground Dust Shockwave Rings (1 InstancedMesh draw call)
-    const shockGeo = new THREE.RingGeometry(0.46, 0.86, 22);
+    // Hard-Landing Ground Dust Shockwave Rings (painted scalloped dust-burst texture, 1 draw call)
+    const shc = document.createElement('canvas');
+    shc.width = shc.height = 128;
+    const shg = shc.getContext('2d');
+    const shGrad = shg.createRadialGradient(64, 64, 24, 64, 64, 62);
+    shGrad.addColorStop(0.00, 'rgba(255, 240, 208, 0.00)');
+    shGrad.addColorStop(0.42, 'rgba(255, 236, 196, 0.14)');
+    shGrad.addColorStop(0.66, 'rgba(255, 232, 188, 0.88)');
+    shGrad.addColorStop(0.84, 'rgba(246, 206, 148, 0.42)');
+    shGrad.addColorStop(1.00, 'rgba(246, 206, 148, 0.00)');
+    shg.fillStyle = shGrad;
+    shg.fillRect(0, 0, 128, 128);
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2;
+      const rr = 40 + (i % 3) * 5;
+      shg.fillStyle = 'rgba(255, 244, 220, 0.42)';
+      shg.beginPath();
+      shg.arc(64 + Math.cos(a) * rr, 64 + Math.sin(a) * rr, 7 + (i % 4) * 2.2, 0, Math.PI * 2);
+      shg.fill();
+    }
+    const shockTex = new THREE.CanvasTexture(shc);
+    shockTex.colorSpace = THREE.SRGBColorSpace;
+    const shockGeo = new THREE.PlaneGeometry(1.9, 1.9);
     shockGeo.rotateX(-Math.PI * 0.5);
     this.shockRingMat = new THREE.MeshBasicMaterial({
+      map: shockTex,
       color: 0xfce6bd,
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.84,
       side: THREE.DoubleSide,
       depthWrite: false,
       polygonOffset: true,
@@ -707,12 +577,40 @@ export class RallyVFX {
     this.shockRingMesh.instanceMatrix.needsUpdate = true;
     this.group.add(this.shockRingMesh);
 
-    // Dedicated Wet-Road Water Spray Fans (1 InstancedMesh draw call)
-    const sprayGeo = new THREE.PlaneGeometry(0.32, 0.58);
+    // Dedicated Wet-Road Water Spray Fans (painted feathered mist & droplet fan texture, 1 draw call)
+    const wsc = document.createElement('canvas');
+    wsc.width = wsc.height = 128;
+    const wsg = wsc.getContext('2d');
+    const wsGrad = wsg.createRadialGradient(64, 78, 6, 64, 64, 58);
+    wsGrad.addColorStop(0.00, 'rgba(255, 255, 255, 0.92)');
+    wsGrad.addColorStop(0.36, 'rgba(232, 249, 255, 0.72)');
+    wsGrad.addColorStop(0.72, 'rgba(186, 236, 252, 0.24)');
+    wsGrad.addColorStop(1.00, 'rgba(186, 236, 252, 0.00)');
+    wsg.fillStyle = wsGrad;
+    wsg.beginPath();
+    wsg.ellipse(64, 68, 42, 54, 0, 0, Math.PI * 2);
+    wsg.fill();
+    // Painted fine foam wisps & micro-droplets inside fan (no hard quad borders!)
+    for (let i = 0; i < 38; i++) {
+      const ang = (i / 38) * Math.PI * 2;
+      const rad = 10 + ((i * 29) % 38);
+      const dx = 64 + Math.cos(ang) * rad * 0.85;
+      const dy = 66 + Math.sin(ang) * rad * 1.05;
+      const dr = 2.0 + (i % 5) * 1.4;
+      wsg.fillStyle = i % 2 === 0 ? 'rgba(255, 255, 255, 0.65)' : 'rgba(205, 244, 255, 0.45)';
+      wsg.beginPath();
+      wsg.arc(dx, dy, dr, 0, Math.PI * 2);
+      wsg.fill();
+    }
+    const sprayTex = new THREE.CanvasTexture(wsc);
+    sprayTex.colorSpace = THREE.SRGBColorSpace;
+    const sprayGeo = new THREE.PlaneGeometry(0.62, 0.92);
     this.sprayMat = new THREE.MeshBasicMaterial({
+      map: sprayTex,
       color: 0xffffff,
       transparent: true,
-      opacity: 0.76,
+      opacity: 0.82,
+      alphaTest: 0.02,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
@@ -753,21 +651,23 @@ export class RallyVFX {
     const rockTex = new THREE.CanvasTexture(rc);
     rockTex.colorSpace = THREE.SRGBColorSpace;
 
-    const rockGeo = new THREE.DodecahedronGeometry(0.095, 0);
+    // Refined organic sculpted gravel pebble & mud clod (smooth subdivided silhouette, zero sharp diamonds)
+    const rockGeo = new THREE.IcosahedronGeometry(0.052, 1);
     const rPos = rockGeo.attributes.position;
     for (let vi = 0; vi < rPos.count; vi++) {
       const vx = rPos.getX(vi), vy = rPos.getY(vi), vz = rPos.getZ(vi);
-      const h = Math.sin(vx * 41.3 + vy * 27.9 + vz * 53.1);
-      const jitter = 0.78 + (h * 0.5 + 0.5) * 0.44;
-      rPos.setXYZ(vi, vx * jitter * 1.15, vy * jitter * 0.82, vz * jitter);
+      const h1 = Math.sin(vx * 52.3 + vy * 37.9 + vz * 61.1);
+      const h2 = Math.cos(vx * 29.7 - vy * 48.2 + vz * 33.4);
+      const jitter = 0.76 + (h1 * 0.5 + 0.5) * 0.28 + (h2 * 0.5 + 0.5) * 0.16;
+      rPos.setXYZ(vi, vx * jitter * 1.18, vy * jitter * 0.78, vz * jitter * 1.04);
     }
     rockGeo.computeVertexNormals();
 
     const rockMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: rockTex,
-      roughness: 0.90,
-      flatShading: true,
+      roughness: 0.92,
+      flatShading: false,
     });
     this.rockMesh = new THREE.InstancedMesh(rockGeo, rockMat, ROCK_POOL);
     this.rockMesh.frustumCulled = false;
@@ -797,35 +697,44 @@ export class RallyVFX {
     if (this.rockMesh.instanceColor) this.rockMesh.instanceColor.needsUpdate = true;
     this.group.add(this.rockMesh);
 
-    // 48 Pooled Velocity-Aligned Glowing Spark Streaks (white-hot head -> golden-orange fiery tail!)
+    // 48 Pooled Velocity-Aligned Glowing Spark Needles (feathered hot core + fiery ember tail, zero diamond edges!)
     const spc = document.createElement('canvas');
     spc.width = 64; spc.height = 128;
     const spg = spc.getContext('2d');
-    const sgGrad = spg.createLinearGradient(0, 0, 0, 128);
-    sgGrad.addColorStop(0.00, 'rgba(255, 255, 255, 1.00)');
-    sgGrad.addColorStop(0.22, 'rgba(255, 240, 150, 0.98)');
-    sgGrad.addColorStop(0.58, 'rgba(255, 140, 32, 0.85)');
-    sgGrad.addColorStop(1.00, 'rgba(255, 68, 12, 0.00)');
-    spg.fillStyle = sgGrad;
-    spg.fillRect(0, 0, 64, 128);
+    const sgGlow = spg.createRadialGradient(32, 26, 2, 32, 54, 42);
+    sgGlow.addColorStop(0.00, 'rgba(255, 255, 255, 1.00)');
+    sgGlow.addColorStop(0.28, 'rgba(255, 240, 148, 0.94)');
+    sgGlow.addColorStop(0.62, 'rgba(255, 134, 28, 0.45)');
+    sgGlow.addColorStop(1.00, 'rgba(255, 64, 12, 0.00)');
+    spg.fillStyle = sgGlow;
+    spg.beginPath();
+    spg.ellipse(32, 52, 16, 52, 0, 0, Math.PI * 2);
+    spg.fill();
+    const sgCore = spg.createLinearGradient(0, 8, 0, 118);
+    sgCore.addColorStop(0.00, 'rgba(255, 255, 255, 1.00)');
+    sgCore.addColorStop(0.32, 'rgba(255, 245, 185, 0.95)');
+    sgCore.addColorStop(1.00, 'rgba(255, 110, 24, 0.00)');
+    spg.fillStyle = sgCore;
+    spg.beginPath();
+    spg.ellipse(32, 46, 5, 40, 0, 0, Math.PI * 2);
+    spg.fill();
     const sparkTex = new THREE.CanvasTexture(spc);
     sparkTex.colorSpace = THREE.SRGBColorSpace;
 
-    // Crossed tapered diamond-streak geometry aligned along +Z (bright head at +Z, fading tail at -Z!)
+    // Crossed slender feathered quad ribbons aligned along +Z
     const sparkGeo = new THREE.BufferGeometry();
+    const sw = 0.022;
     const sPos = new Float32Array([
-      // Horizontal ribbon
-      0, 0,  0.14,  -0.026, 0,  0.03,   0.026, 0,  0.03,
-     -0.026, 0,  0.03,   0, 0, -0.34,   0.026, 0,  0.03,
-      // Vertical ribbon (crossed so visible from every angle!)
-      0, 0,  0.14,   0, -0.026,  0.03,   0,  0.026,  0.03,
-      0, -0.026,  0.03,   0, 0, -0.34,   0,  0.026,  0.03,
+      -sw, 0,  0.14,   sw, 0,  0.14,  -sw, 0, -0.34,
+       sw, 0,  0.14,   sw, 0, -0.34,  -sw, 0, -0.34,
+       0, -sw, 0.14,   0,  sw, 0.14,   0, -sw, -0.34,
+       0,  sw, 0.14,   0,  sw, -0.34,  0, -sw, -0.34,
     ]);
     const sUv = new Float32Array([
-      0.5, 1.0,  0.0, 0.8,  1.0, 0.8,
-      0.0, 0.8,  0.5, 0.0,  1.0, 0.8,
-      0.5, 1.0,  0.0, 0.8,  1.0, 0.8,
-      0.0, 0.8,  0.5, 0.0,  1.0, 0.8,
+      0, 1,  1, 1,  0, 0,
+      1, 1,  1, 0,  0, 0,
+      0, 1,  1, 1,  0, 0,
+      1, 1,  1, 0,  0, 0,
     ]);
     sparkGeo.setAttribute('position', new THREE.BufferAttribute(sPos, 3));
     sparkGeo.setAttribute('uv', new THREE.BufferAttribute(sUv, 2));
@@ -1036,6 +945,7 @@ export class RallyVFX {
     this.brakeGlowMat = brakeMat;
     this.brakeGroup = new THREE.Group();
     this.brakeGroup.rotation.order = 'YXZ';
+    this.brakeGroup.rotation.order = 'YXZ';
     const bL = new THREE.Sprite(brakeMat); bL.position.set(-0.70, 0.73, 2.05); bL.scale.set(1.02, 0.44, 1);
     const bR = new THREE.Sprite(brakeMat); bR.position.set( 0.70, 0.73, 2.05); bR.scale.set(1.02, 0.44, 1);
     this.brakeGroup.add(bL, bR);
@@ -1092,6 +1002,7 @@ export class RallyVFX {
     rotorGeo.rotateY(Math.PI / 2);
     this.rotorGroup = new THREE.Group();
     this.rotorGroup.rotation.order = 'YXZ';
+    this.rotorGroup.rotation.order = 'YXZ';
     for (let i = 0; i < 4; i++) {
       const wl = WHEEL_LOCAL[i];
       const mat = i < 2 ? this.rotorFrontMat : this.rotorRearMat;
@@ -1117,11 +1028,19 @@ export class RallyVFX {
     this.atmoMood = (mood === 'twilight' || mood === 'noon' || mood === 'golden') ? mood : 'golden';
   }
 
+  setSunDirection(dir) {
+    if (!dir) return;
+    if (this.dustShaderMat?.uniforms?.uSunDir?.value?.copy) {
+      this.dustShaderMat.uniforms.uSunDir.value.copy(dir).normalize();
+    }
+  }
+
   setBiome(stageId) {
     this.stageId = stageId;
     const col = this._dustColorFor(stageId);
-    this._tmpDustColor.setHex(col);
+    const dustPalette = [0xf6d39c, col, 0xdba468];
     for (let i = 0; i < POOL_SIZE; i++) {
+      this._tmpDustColor.setHex(dustPalette[i % 3]);
       this._dustColor[i * 3] = this._tmpDustColor.r;
       this._dustColor[i * 3 + 1] = this._tmpDustColor.g;
       this._dustColor[i * 3 + 2] = this._tmpDustColor.b;
@@ -1194,8 +1113,15 @@ export class RallyVFX {
     this.emitAccum = 0;
     this.rockAccum = 0;
     this.sparkAccum = 0;
+    if (this.flameGroup) this.flameGroup.visible = false;
+    if (this.rearLight) this.rearLight.intensity = 0;
     this._sprayAccum = 0;
     this._brakeSparkAccum = 0;
+    this._prevThrottle = 0;
+    this._ringCooldown = 0;
+    if (this.brakeGlowMat) this.brakeGlowMat.opacity = 0;
+    if (this.rotorFrontMat) this.rotorFrontMat.opacity = 0;
+    if (this.rotorRearMat) this.rotorRearMat.opacity = 0;
   }
 
   _spawn(x, y, z, vx, vy, vz, maxAge, startScale, endScale, baseOpacity, tintHex = null) {
@@ -1235,7 +1161,7 @@ export class RallyVFX {
     rk.vrz = (Math.random() - 0.5) * 20;
     rk.age = 0;
     rk.maxAge = 0.55 + Math.random() * 0.38;
-    rk.scale = (0.58 + Math.random() * 1.25) * scaleMult;
+    rk.scale = (0.55 + Math.random() * 0.85) * scaleMult;
     rk.sx = 0.75 + Math.random() * 0.65;
     rk.sy = 0.55 + Math.random() * 0.55;
     rk.sz = 0.75 + Math.random() * 0.65;
@@ -1444,8 +1370,10 @@ export class RallyVFX {
   }
 
   triggerLandingBurst(pos, impactSpeed) {
+    if (!pos || !Number.isFinite(impactSpeed)) return;
+    const dens = Math.max(0, Number.isFinite(this.densityScale) ? this.densityScale : 1.0);
     const power = THREE.MathUtils.clamp(impactSpeed / 5.5, 0.55, 1.65);
-    const dustCount = Math.round(12 * power);
+    const dustCount = Math.round(12 * power * dens);
     for (let i = 0; i < dustCount; i++) {
       const ang = (i / dustCount) * Math.PI * 2 + Math.random() * 0.4;
       const spd = (2.8 + Math.random() * 3.4) * power;
@@ -1462,7 +1390,7 @@ export class RallyVFX {
         0.72
       );
     }
-    const rockCount = Math.round(14 * power);
+    const rockCount = Math.round(14 * power * dens);
     for (let i = 0; i < rockCount; i++) {
       const ang = Math.random() * Math.PI * 2;
       const spd = (3.5 + Math.random() * 4.5) * power;
@@ -1517,6 +1445,7 @@ export class RallyVFX {
   }
 
   update(dt, physics, cameraPos = null, exhaustPivot = null) {
+    if (!Number.isFinite(dt) || dt <= 0 || !physics) return;
     const clampedDt = Math.min(0.05, dt);
     this.moteTime += clampedDt;
     const sinY = Math.sin(physics.yaw);
@@ -1767,8 +1696,8 @@ export class RallyVFX {
     // 3C. Exhaust Sparks & Embers on Backfire / Nitro!
     const activeFlame = physics.isBoosting || physics.backfireTimer > 0;
     if (activeFlame) {
-      this.sparkMat.color.setHex(physics.isBoosting ? 0x67e8f9 : 0xffb347);
-      this.sparkAccum += clampedDt * (physics.isBoosting ? 55 : 42);
+      const sparkDens = Math.max(0, Number.isFinite(this.densityScale) ? this.densityScale : 1.0);
+      this.sparkAccum += clampedDt * (physics.isBoosting ? 55 : 42) * sparkDens;
       while (this.sparkAccum >= 1) {
         this.sparkAccum -= 1;
         const sideX = Math.random() > 0.5 ? 0.42 : -0.42;
@@ -2167,5 +2096,43 @@ export class RallyVFX {
       sprayDirty = true;
     }
     if (sprayDirty) this.sprayMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  dispose() {
+    const seenGeo = new Set();
+    const seenMat = new Set();
+    const seenTex = new Set();
+    if (this.group) {
+      this.group.traverse((obj) => {
+        if (obj.geometry && !seenGeo.has(obj.geometry)) {
+          seenGeo.add(obj.geometry);
+          if (obj.geometry.dispose) obj.geometry.dispose();
+        }
+        if (obj.material) {
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (let j = 0; j < mats.length; j++) {
+            const mt = mats[j];
+            if (!mt || seenMat.has(mt)) continue;
+            seenMat.add(mt);
+            if (mt.map && !seenTex.has(mt.map)) {
+              seenTex.add(mt.map);
+              if (mt.map.dispose) mt.map.dispose();
+            }
+            if (mt.dispose) mt.dispose();
+          }
+        }
+      });
+      if (this.group.parent) this.group.parent.remove(this.group);
+    }
+    if (this.softTex && !seenTex.has(this.softTex) && this.softTex.dispose) {
+      seenTex.add(this.softTex);
+      this.softTex.dispose();
+    }
+    if (this.skidTex && !seenTex.has(this.skidTex) && this.skidTex.dispose) {
+      seenTex.add(this.skidTex);
+      this.skidTex.dispose();
+    }
+    this.softTex = null;
+    this.skidTex = null;
   }
 }

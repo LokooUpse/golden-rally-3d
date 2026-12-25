@@ -40,6 +40,7 @@ function getOrCreateAccentMat(THREE, helpers, key, color, emissive = 0x000000, e
     emissive,
     emissiveIntensity,
   });
+  mat.userData.shared = true;
   store[key] = mat;
   return mat;
 }
@@ -510,21 +511,40 @@ export function buildStartFinishArchHero(THREE, helpers, span = 11.8) {
       receiveShadow: false,
     });
 
-    // Sculpted curved teardrop/blade flag sail
+    // Sculpted curved teardrop/blade flag sail (mirror geometry + flip winding for left side so BackSide outline stays behind)
     const sailPivot = new THREE.Group();
     sailPivot.position.set(side * 0.10, 2.38, 0);
+    let sailGeoToUse = flagSailGeo;
     if (side < 0) {
-      // Mirror sail outward to the left for symmetric framing
-      sailPivot.scale.x = -1;
+      sailGeoToUse = flagSailGeo.clone();
+      const pos = sailGeoToUse.attributes.position;
+      for (let vi = 0; vi < pos.count; vi++) pos.setX(vi, -pos.getX(vi));
+      const idxAttr = sailGeoToUse.index;
+      if (idxAttr) {
+        for (let ii = 0; ii + 2 < idxAttr.count; ii += 3) {
+          const b = idxAttr.getX(ii + 1);
+          idxAttr.setX(ii + 1, idxAttr.getX(ii + 2));
+          idxAttr.setX(ii + 2, b);
+        }
+        idxAttr.needsUpdate = true;
+      }
+      pos.needsUpdate = true;
+      sailGeoToUse.computeVertexNormals();
     }
     flagGroup.add(sailPivot);
 
-    const { mesh: sailMesh } = addOutlinedNode(THREE, helpers, sailPivot, flagSailGeo, MAT.featherFlag, {
+    const { node: sailNode, mesh: sailMesh } = addOutlinedNode(THREE, helpers, sailPivot, sailGeoToUse, MAT.featherFlag, {
       scaleOut: 1.02,
       castShadow: false,
       name: 'FeatherFlagSail',
     });
-    if (sailMesh) {
+    if (sailNode) {
+      sailNode.userData.noMerge = true;
+      sailNode.traverse((c) => { c.userData.noMerge = true; });
+      if (typeof helpers?.registerFlutterFlag === 'function') {
+        helpers.registerFlutterFlag(sailNode, side * 1.4);
+      }
+    } else if (sailMesh) {
       sailMesh.userData.noMerge = true;
       if (typeof helpers?.registerFlutterFlag === 'function') {
         helpers.registerFlutterFlag(sailMesh, side * 1.4);

@@ -244,7 +244,7 @@ export class SunsetAtmosphere {
       },
       transparent: true,
       depthWrite: false,
-      depthTest: false,
+      depthTest: true,
       blending: THREE.AdditiveBlending
     });
 
@@ -372,6 +372,7 @@ export class SunsetAtmosphere {
     this._leafMesh.frustumCulled = false;
     this._leafMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this._leafData = new Float32Array(WORLD_LEAF_COUNT * 6);
+    this._tmpMat.compose(this._tmpPos.set(0, -500, 0), this._tmpQuat.identity(), this._zeroScale);
     for (let i = 0; i < WORLD_LEAF_COUNT; i++) {
       const b = i * 6;
       this._leafData[b] = (Math.random() - 0.5) * 32;
@@ -380,7 +381,9 @@ export class SunsetAtmosphere {
       this._leafData[b + 3] = Math.random() * Math.PI * 2;
       this._leafData[b + 4] = 0.65 + Math.random() * 0.9;
       this._leafData[b + 5] = i % 3;
+      this._leafMesh.setMatrixAt(i, this._tmpMat);
     }
+    this._leafMesh.instanceMatrix.needsUpdate = true;
     scene.add(this._leafMesh);
 
     // Road-skimming dry grass / wind-blown leaf tufts ahead of car
@@ -403,7 +406,10 @@ export class SunsetAtmosphere {
       this._skimData[b + 2] = -6 - Math.random() * 24;
       this._skimData[b + 3] = Math.random() * Math.PI * 2;
       this._skimData[b + 4] = Math.random() * 1.4;
+      this._skimMesh.setMatrixAt(i, this._tmpMat);
     }
+    this._skimMesh.instanceMatrix.needsUpdate = true;
+    this._skimMesh.visible = false;
     scene.add(this._skimMesh);
     this._refreshWorldParticleColors();
 
@@ -551,8 +557,11 @@ export class SunsetAtmosphere {
         this._godRayGroup.position.set(cx, cy, cz);
         this._rayQuat.setFromUnitVectors(this._rayUp, this._sunDir);
         const offs = this._godRayOffsets;
-        const rightX = -this._camForward.z;
-        const rightZ = this._camForward.x;
+        const hLen = Math.hypot(this._camForward.x, this._camForward.z);
+        const fwdX = hLen > 1e-4 ? this._camForward.x / hLen : 0;
+        const fwdZ = hLen > 1e-4 ? this._camForward.z / hLen : -1;
+        const rightX = -fwdZ;
+        const rightZ = fwdX;
         for (let i = 0; i < this._godRayCount; i++) {
           const m = this._godRayMeshes[i];
           const b = i * 3;
@@ -560,9 +569,9 @@ export class SunsetAtmosphere {
           const h = offs[b + 1];
           const fwd = -offs[b + 2];
           m.position.set(
-            this._camForward.x * fwd + rightX * lat,
+            fwdX * fwd + rightX * lat,
             h,
-            this._camForward.z * fwd + rightZ * lat
+            fwdZ * fwd + rightZ * lat
           );
           m.quaternion.copy(this._rayQuat);
         }
@@ -618,8 +627,11 @@ export class SunsetAtmosphere {
       this._skimMesh.visible = this._enabled && activeSkims > 0 && carSpeedMs > 3.5;
       if (this._skimMesh.visible) {
         const sd = this._skimData;
-        const rightX = -this._camForward.z;
-        const rightZ = this._camForward.x;
+        const hLenS = Math.hypot(this._camForward.x, this._camForward.z);
+        const fwdXS = hLenS > 1e-4 ? this._camForward.x / hLenS : 0;
+        const fwdZS = hLenS > 1e-4 ? this._camForward.z / hLenS : -1;
+        const rightX = -fwdZS;
+        const rightZ = fwdXS;
         const driftFwd = Math.min(24, carSpeedMs * 0.55);
         for (let i = 0; i < SKIM_COUNT; i++) {
           if (i >= activeSkims) {
@@ -641,9 +653,9 @@ export class SunsetAtmosphere {
           const lat = sd[b];
           const fwd = -sd[b + 2];
           this._tmpPos.set(
-            cx + this._camForward.x * fwd + rightX * lat,
+            cx + fwdXS * fwd + rightX * lat,
             Math.max(0.15, cy - 1.5 + sd[b + 1] + Math.abs(Math.sin(this._time * 5.2 + sd[b + 3])) * 0.25),
-            cz + this._camForward.z * fwd + rightZ * lat
+            cz + fwdZS * fwd + rightZ * lat
           );
           this._tmpEuler.set(this._time * 5.5 + sd[b + 3], this._time * 4.2, this._time * 6.0);
           this._tmpQuat.setFromEuler(this._tmpEuler);

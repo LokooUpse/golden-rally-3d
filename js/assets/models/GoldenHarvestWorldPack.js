@@ -154,7 +154,7 @@ function _patchAerialHaze(mat) {
         float distFog = 1.0 - exp(-atmoDist * uAtmoDensity * mix(0.38, 1.18, heightFactor));
         float atmoFactor = clamp(distFog, 0.0, 0.92);
         vec3 atmoCol = mix(uAtmoNearColor, uAtmoFarColor, smoothstep(0.0, 1.0, atmoFactor));
-        float sunScatter = pow(max(dot(atmoDir, uAtmoSunDir), 0.0), 5.0);
+        float sunScatter = pow(max(dot(atmoDir, uAtmoSunDir), 0.0001), 5.0);
         atmoCol = mix(atmoCol, uAtmoSunColor, sunScatter * 0.55);
         gl_FragColor.rgb = mix(gl_FragColor.rgb, atmoCol, atmoFactor);
       #endif`);
@@ -193,8 +193,11 @@ function _injectSlipstreamWake(mat, bendStrength = 0.42, baseSway = 0.14) {
       if (d2 < 105.0 && wakeSpd > 0.08) {
         float dist = sqrt(max(0.25, d2));
         float falloff = smoothstep(10.2, 1.6, dist) * wakeSpd;
-        vec2 pushDir = normalize(toPlant + vec2(0.001));
-        vec2 vortex = pushDir * 0.72 + normalize(uCarWakeVel.xz + vec2(0.001)) * 0.55;
+        float _tpLen = length(toPlant);
+        vec2 pushDir = _tpLen > 0.001 ? toPlant / _tpLen : vec2(1.0, 0.0);
+        float _vLen = length(uCarWakeVel.xz);
+        vec2 _velDir = _vLen > 0.001 ? uCarWakeVel.xz / _vLen : vec2(0.0, 0.0);
+        vec2 vortex = pushDir * 0.72 + _velDir * 0.55;
         float flutter = 0.82 + 0.28 * sin(uWindTime * 19.0 + dist * 2.4);
         float bend = falloff * hFactor * ${bendStrength.toFixed(3)} * flutter;
         vec2 localVortex = vortex;
@@ -228,6 +231,7 @@ export function resetPerchedBirdFlocks() {
     const fl = _perchedBirdFlocks[i];
     fl.startled = false;
     fl.flightTime = 0;
+    fl._lastTimeSec = undefined;
     for (let j = 0; j < fl.birds.length; j++) {
       const b = fl.birds[j];
       b.group.position.copy(b.perchPos);
@@ -248,6 +252,8 @@ export function updateGoldenHarvestAnimations(timeSec, playerPos = null, playerV
     const spd = Math.hypot(playerVel.x || 0, playerVel.z || 0);
     spdNorm = Math.min(1.45, spd / 32.0);
     _carWakeVel.value.set(playerVel.x || 0, spdNorm, playerVel.z || 0);
+  } else {
+    _carWakeVel.value.set(0, 0, 0);
   }
 
   for (let i = 0; i < _animatedWindmills.length; i++) {
@@ -299,7 +305,11 @@ export function updateGoldenHarvestAnimations(timeSec, playerPos = null, playerV
       }
     }
     if (fl.startled) {
-      fl.flightTime += 0.0165;
+      const birdDt = (fl._lastTimeSec !== undefined)
+        ? Math.min(0.05, Math.max(0.001, timeSec - fl._lastTimeSec))
+        : 0.0165;
+      fl._lastTimeSec = timeSec;
+      fl.flightTime += birdDt;
       const t = fl.flightTime;
       for (let j = 0; j < fl.birds.length; j++) {
         const b = fl.birds[j];
@@ -324,6 +334,7 @@ export function updateGoldenHarvestAnimations(timeSec, playerPos = null, playerV
         if (dx * dx + dz * dz > 9000) {
           fl.startled = false;
           fl.flightTime = 0;
+          fl._lastTimeSec = undefined;
           for (let j = 0; j < fl.birds.length; j++) {
             const b = fl.birds[j];
             b.group.position.copy(b.perchPos);
@@ -355,6 +366,7 @@ export function createToonGradientMap() {
   tex.magFilter = THREE.NearestFilter;
   tex.generateMipmaps = false;
   tex.needsUpdate = true;
+  tex.userData.shared = true;
   _cachedToonGradientMap = tex;
   return tex;
 }
@@ -549,6 +561,13 @@ export function createMeadowGrassTexture(size = 1024) {
   const c = document.createElement('canvas');
   c.width = c.height = size;
   const ctx = c.getContext('2d');
+  if (!ctx) {
+    const fb = new THREE.DataTexture(new Uint8Array([0x5b, 0xb3, 0x42, 0xff]), 1, 1, THREE.RGBAFormat);
+    fb.colorSpace = THREE.SRGBColorSpace;
+    fb.wrapS = fb.wrapT = THREE.RepeatWrapping;
+    fb.needsUpdate = true;
+    return fb;
+  }
 
   ctx.fillStyle = '#5bb342';
   ctx.fillRect(0, 0, size, size);
@@ -608,6 +627,13 @@ export function createCountryRallyRoadTextures(size = 1024) {
   const c = document.createElement('canvas');
   c.width = c.height = size;
   const ctx = c.getContext('2d');
+  if (!ctx) {
+    const fb = new THREE.DataTexture(new Uint8Array([0xc8, 0x9b, 0x62, 0xff]), 1, 1, THREE.RGBAFormat);
+    fb.colorSpace = THREE.SRGBColorSpace;
+    fb.wrapS = fb.wrapT = THREE.RepeatWrapping;
+    fb.needsUpdate = true;
+    return { map: fb };
+  }
   ctx.clearRect(0, 0, size, size);
 
   // Seamless periodic organic wavy road edges (zero straight knife-edge cut!)
@@ -1293,6 +1319,11 @@ function getMats() {
     sunflowerCore: _injectSlipstreamWake(new THREE.MeshToonMaterial({ color: 0xffffff, map: createSunflowerSeedTexture(256), gradientMap: gradMap }), 0.46, 0.08),
     wheatGold: _injectSlipstreamWake(new THREE.MeshToonMaterial({ color: 0xffffff, map: createWheatStalkTexture(), gradientMap: gradMap, side: THREE.DoubleSide }), 0.56, 0.15),
   };
+  Object.values(_sharedMats).forEach((m) => {
+    if (!m) return;
+    if (m.userData) m.userData.shared = true;
+    if (m.map && m.map.userData) m.map.userData.shared = true;
+  });
   return _sharedMats;
 }
 
@@ -1394,12 +1425,12 @@ export function buildRoadsideGrassTufts(tuftSpots) {
 
 export function buildHaystack(scale = 1.0) {
   const M = getMats();
-  return buildHaystackHero(THREE, { scale, M, addOutlined });
+  return buildHaystackHero(THREE, { M, addOutlined }, scale);
 }
 
 export function buildCartoonTractor(scale = 1.0) {
   const M = getMats();
-  return buildCartoonTractorHero(THREE, { scale, M, addOutlined });
+  return buildCartoonTractorHero(THREE, { M, addOutlined }, scale);
 }
 
 /**
@@ -1445,16 +1476,21 @@ function getBirdMats() {
     wingMat: new THREE.MeshToonMaterial({ color: 0x263242, gradientMap: gradMap, side: THREE.DoubleSide }),
     beakMat: new THREE.MeshToonMaterial({ color: 0xf59e0b, gradientMap: gradMap }),
   };
+  Object.values(_birdMats).forEach((m) => { if (m && m.userData) m.userData.shared = true; });
   return _birdMats;
 }
 
 export function buildPerchedBirdFlock(originPos, sideSign = 1, count = 4) {
   const grp = new THREE.Group();
+  grp.name = 'PerchedBirdFlock';
+  grp.userData.noMerge = true;
+  grp.userData.isBird = true;
   const { bodyMat, bellyMat, wingMat, beakMat } = getBirdMats();
 
   const birds = [];
   for (let i = 0; i < count; i++) {
     const bGrp = new THREE.Group();
+    bGrp.userData.isBird = true;
     const ox = (i - (count - 1) * 0.5) * 0.65;
     const perchPos = new THREE.Vector3(originPos.x + ox * 0.6, originPos.y + 1.06 + (i % 2) * 0.05, originPos.z + ox * 0.8);
     bGrp.position.copy(perchPos);
@@ -1463,21 +1499,26 @@ export function buildPerchedBirdFlock(originPos, sideSign = 1, count = 4) {
 
     const body = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 6), bodyMat);
     body.scale.set(0.85, 0.85, 1.45);
+    body.userData.isBird = true;
     bGrp.add(body);
     const belly = new THREE.Mesh(new THREE.SphereGeometry(0.11, 6, 5), bellyMat);
     belly.position.set(0, -0.04, 0.03);
+    belly.userData.isBird = true;
     bGrp.add(belly);
     const beak = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.11, 5), beakMat);
     beak.rotation.x = Math.PI * 0.5;
     beak.position.set(0, 0.02, 0.22);
+    beak.userData.isBird = true;
     bGrp.add(beak);
 
     const wingGeo = new THREE.BoxGeometry(0.36, 0.025, 0.16);
     const wingL = new THREE.Mesh(wingGeo, wingMat);
     wingL.position.set(-0.18, 0.03, 0);
+    wingL.userData.isBird = true;
     bGrp.add(wingL);
     const wingR = new THREE.Mesh(wingGeo, wingMat);
     wingR.position.set(0.18, 0.03, 0);
+    wingR.userData.isBird = true;
     bGrp.add(wingR);
 
     grp.add(bGrp);
@@ -1518,15 +1559,19 @@ export function buildScenicMountainBackdrop(centerX = 160, centerZ = 40, minSafe
 export function buildCountrysideBirds(centerX = 160, centerZ = 40) {
   const root = new THREE.Group();
   root.name = 'CountrysideBirds';
+  root.userData.noMerge = true;
   const birdMat = new THREE.MeshBasicMaterial({ color: 0x263240, side: THREE.DoubleSide });
   const wingGeo = new THREE.PlaneGeometry(0.95, 0.34);
   wingGeo.rotateX(-Math.PI / 2);
 
   for (let i = 0; i < 9; i++) {
     const g = new THREE.Group();
+    g.userData.noMerge = true;
     const wL = new THREE.Mesh(wingGeo, birdMat);
+    wL.userData.noMerge = true;
     wL.position.x = -0.45;
     const wR = new THREE.Mesh(wingGeo, birdMat);
+    wR.userData.noMerge = true;
     wR.position.x = 0.45;
     g.add(wL, wR);
     g.scale.setScalar(0.85 + (i % 3) * 0.22);

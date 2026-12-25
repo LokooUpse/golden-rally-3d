@@ -30,6 +30,7 @@ function getExtraMats(THREE, helpers) {
       gradientMap: gradMap,
     }),
   };
+  Object.values(mats).forEach((m) => { if (m && m.userData) m.userData.shared = true; });
   if (key) _extraMatCache.set(key, mats);
   return mats;
 }

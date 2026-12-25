@@ -92,6 +92,12 @@ export function createGarageFloorTextures(seed = 6001) {
   rctx.strokeStyle = '#c8c8c8';
   rctx.lineWidth = 6;
   rctx.strokeRect(2, 2, s - 4, s - 4);
+  rctx.beginPath();
+  rctx.moveTo(s * 0.5, 0);
+  rctx.lineTo(s * 0.5, s);
+  rctx.moveTo(0, s * 0.5);
+  rctx.lineTo(s, s * 0.5);
+  rctx.stroke();
 
   const roughnessMap = new THREE.CanvasTexture(rc);
   roughnessMap.wrapS = THREE.RepeatWrapping;

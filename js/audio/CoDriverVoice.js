@@ -14,12 +14,12 @@
  */
 
 const GRADE_WORDS = {
-  1: 'Один',
-  2: 'Два',
-  3: 'Три',
-  4: 'Четыре',
-  5: 'Пять',
-  6: 'Шесть',
+  1: 'один',
+  2: 'два',
+  3: 'три',
+  4: 'четыре',
+  5: 'пять',
+  6: 'шесть',
 };
 
 const MIN_SPEECH_INTERVAL_MS = 1150;
@@ -38,11 +38,15 @@ export class CoDriverVoice {
       : null;
     this._voice = null;
     this._voicesBound = false;
+    this._unlocked = false;
+    this._pendingSpeakTimer = null;
+    this._resumeWatchdog = null;
+    this._activeUtterance = null;
 
     this._lastSig = '';
     this._lastBucket = -1;
     this._lastDistM = Infinity;
-    this._lastSpokenAt = 0;
+    this._lastSpokenAt = -Infinity;
     this._lastUrgency = 0;
     this._finishAnnounced = false;
 
@@ -52,12 +56,13 @@ export class CoDriverVoice {
   _bindVoices() {
     if (!this._synth) return;
     this._pickRussianVoice();
+    if (!this._onVoicesChanged) this._onVoicesChanged = () => this._pickRussianVoice();
     if (!this._voicesBound && typeof this._synth.addEventListener === 'function') {
       this._voicesBound = true;
-      this._synth.addEventListener('voiceschanged', () => this._pickRussianVoice());
+      this._synth.addEventListener('voiceschanged', this._onVoicesChanged);
     } else if (!this._voicesBound && 'onvoiceschanged' in this._synth) {
       this._voicesBound = true;
-      this._synth.onvoiceschanged = () => this._pickRussianVoice();
+      this._synth.onvoiceschanged = this._onVoicesChanged;
     }
   }
 
@@ -65,14 +70,70 @@ export class CoDriverVoice {
     if (!this._synth || typeof this._synth.getVoices !== 'function') return;
     const voices = this._synth.getVoices() || [];
     if (!voices.length) return;
-    // Prefer exact ru-RU, then any ru-* locale
+    // Prefer exact ru-RU, then any ru-* locale, then name fallback
     this._voice =
       voices.find((v) => v.lang && v.lang.toLowerCase() === 'ru-ru') ||
       voices.find((v) => v.lang && v.lang.toLowerCase().startsWith('ru')) ||
+      voices.find((v) => v.name && /russian|русск/i.test(v.name)) ||
       null;
   }
 
+  _clearTimers() {
+    if (this._pendingSpeakTimer !== null) {
+      clearTimeout(this._pendingSpeakTimer);
+      this._pendingSpeakTimer = null;
+    }
+  }
+
+  _ensureResumed() {
+    if (!this._synth) return;
+    try {
+      if (this._synth.paused && typeof this._synth.resume === 'function') {
+        this._synth.resume();
+      }
+    } catch (_) {
+      // Ignore browser speech synthesis quirks
+    }
+  }
+
+  unlock() {
+    if (this._unlocked || !this._synth || typeof SpeechSynthesisUtterance === 'undefined') return;
+    this._unlocked = true;
+    this._bindVoices();
+    this._ensureResumed();
+    if (this.enabled) {
+      try {
+        const prime = new SpeechSynthesisUtterance(' ');
+        prime.volume = 0;
+        prime.lang = this._voice ? this._voice.lang : 'ru-RU';
+        if (this._voice) prime.voice = this._voice;
+        this._synth.speak(prime);
+      } catch (_) {
+        // Ignore if browser still blocks synthesis
+      }
+    }
+    if (!this.paused) this._startWatchdog();
+  }
+
+  _startWatchdog() {
+    if (this._resumeWatchdog === null && typeof setInterval === 'function') {
+      this._resumeWatchdog = setInterval(() => {
+        if (!this.enabled || this.paused) return;
+        this._ensureResumed();
+      }, 4000);
+    }
+  }
+
+  _stopWatchdog() {
+    if (this._resumeWatchdog !== null) {
+      clearInterval(this._resumeWatchdog);
+      this._resumeWatchdog = null;
+    }
+  }
+
   _cancelSpeech() {
+    this._clearTimers();
+    this._activeUtterance = null;
     if (!this._synth) return;
     try {
       if (typeof this._synth.cancel === 'function') {
@@ -95,6 +156,10 @@ export class CoDriverVoice {
     this.paused = Boolean(bool);
     if (this.paused) {
       this._cancelSpeech();
+      this._stopWatchdog();
+    } else if (this._unlocked) {
+      this._ensureResumed();
+      this._startWatchdog();
     }
     return this.paused;
   }
@@ -103,7 +168,7 @@ export class CoDriverVoice {
     this._lastSig = '';
     this._lastBucket = -1;
     this._lastDistM = Infinity;
-    this._lastSpokenAt = 0;
+    this._lastSpokenAt = -Infinity;
     this._lastUrgency = 0;
     this._finishAnnounced = false;
     this._cancelSpeech();
@@ -118,13 +183,15 @@ export class CoDriverVoice {
 
   _cornerSignature(pacenote) {
     if (pacenote.isFinish) return 'FINISH';
+    const bTag = Number.isFinite(pacenote.sampleBucket) ? `:B${pacenote.sampleBucket}` : '';
+    const hazTag = pacenote.isBlindCorner ? 'BL' : (pacenote.isBigJump ? 'BJ' : (pacenote.isDoubleCrest ? 'DC' : (pacenote.isCrest ? 'C' : '')));
     if (pacenote.isHairpin) {
-      return `HP:${pacenote.dir < 0 ? 'L' : 'R'}:${pacenote.isCrest ? 'C' : ''}`;
+      return `HP:${pacenote.dir < 0 ? 'L' : 'R'}:${hazTag}${bTag}`;
     }
     if (pacenote.dir !== 0) {
-      return `G${pacenote.grade}:${pacenote.dir < 0 ? 'L' : 'R'}:${pacenote.isCrest ? 'C' : ''}`;
+      return `G${pacenote.grade}:${pacenote.dir < 0 ? 'L' : 'R'}:${hazTag}${bTag}`;
     }
-    if (pacenote.isCrest) return 'CREST:S';
+    if (pacenote.isCrest) return `CREST:${hazTag || 'S'}${bTag}`;
     return '';
   }
 
@@ -141,17 +208,27 @@ export class CoDriverVoice {
     if (pacenote.isFinish) {
       return 'Финиш!';
     }
-    const dirWord = pacenote.dir < 0 ? 'лево' : 'право';
+    const hazardSuffix = pacenote.isBlindCorner
+      ? ', слепой гребень!'
+      : (pacenote.isBigJump
+          ? ', большой трамплин!'
+          : (pacenote.isDoubleCrest
+              ? ', двойной гребень!'
+              : (pacenote.isCrest ? ', трамплин!' : '!')));
     if (pacenote.isHairpin && pacenote.dir !== 0) {
-      return pacenote.isCrest
-        ? `Шпилька ${dirWord}, трамплин!`
-        : `Шпилька ${dirWord}!`;
+      const hpDir = pacenote.dir < 0 ? 'лево' : 'право';
+      return `Шпилька ${hpDir}${hazardSuffix}`;
     }
     if (pacenote.dir !== 0) {
+      const dirAdj = pacenote.dir < 0 ? 'Левый' : 'Правый';
       const gradeWord = GRADE_WORDS[pacenote.grade] || GRADE_WORDS[6];
-      return pacenote.isCrest
-        ? `${gradeWord} ${dirWord}, трамплин!`
-        : `${gradeWord} ${dirWord}!`;
+      return `${dirAdj} ${gradeWord}${hazardSuffix}`;
+    }
+    if (pacenote.isBigJump) {
+      return 'Большой трамплин, прямо!';
+    }
+    if (pacenote.isDoubleCrest) {
+      return 'Двойной гребень, прямо!';
     }
     if (pacenote.isCrest) {
       return 'Трамплин, прямо!';
@@ -159,21 +236,41 @@ export class CoDriverVoice {
     return '';
   }
 
-  _speak(text, interrupt = false) {
+  _speak(text, interrupt = false, onSpoken = null) {
     if (!this._synth || typeof SpeechSynthesisUtterance === 'undefined') return;
     if (!this._voice) this._pickRussianVoice();
+    this._ensureResumed();
+
+    const doSpeak = () => {
+      this._pendingSpeakTimer = null;
+      if (!this.enabled || this.paused || !this._synth) return;
+      try {
+        this._ensureResumed();
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = this._voice ? this._voice.lang : 'ru-RU';
+        if (this._voice) utter.voice = this._voice;
+        utter.rate = this.rate;
+        utter.pitch = this.pitch;
+        utter.volume = this.volume;
+        this._activeUtterance = utter;
+        utter.onend = () => { if (this._activeUtterance === utter) this._activeUtterance = null; };
+        utter.onerror = () => { if (this._activeUtterance === utter) this._activeUtterance = null; };
+        this._synth.speak(utter);
+        if (typeof onSpoken === 'function') onSpoken();
+      } catch (_) {
+        // Ignore if browser blocks synthesis before user gesture
+      }
+    };
 
     try {
-      if (interrupt) {
+      if (interrupt && (this._synth.speaking || this._synth.pending)) {
         this._cancelSpeech();
+        // Android Chrome can drop utterances spoken synchronously right after cancel()
+        this._pendingSpeakTimer = setTimeout(doSpeak, 50);
+      } else {
+        this._clearTimers();
+        doSpeak();
       }
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = this._voice ? this._voice.lang : 'ru-RU';
-      if (this._voice) utter.voice = this._voice;
-      utter.rate = this.rate;
-      utter.pitch = this.pitch;
-      utter.volume = this.volume;
-      this._synth.speak(utter);
     } catch (_) {
       // Ignore if browser blocks synthesis before user gesture
     }
@@ -218,20 +315,42 @@ export class CoDriverVoice {
     const phrase = this._formatPhrase(pacenote);
     if (!phrase) return;
 
-    const shouldInterrupt = Boolean(
+    const isStuckSpeaking = (this._synth.speaking || this._synth.pending) && (now - this._lastSpokenAt > 4500);
+    const shouldInterrupt = isStuckSpeaking || (Boolean(
       this._synth.speaking || this._synth.pending
-    ) && (isFinish || isCloserEntry || (isNewCorner && (urgency >= this._lastUrgency || distM < this._lastDistM - 20)));
+    ) && (isFinish || isCloserEntry || (isNewCorner && (urgency >= this._lastUrgency || distM < this._lastDistM - 20))));
 
     // Keep queue clean: if still speaking an older call and not urgent, wait instead of lagging behind
-    if ((this._synth.speaking || this._synth.pending) && !shouldInterrupt) return;
+    if ((this._synth.speaking || this._synth.pending || this._pendingSpeakTimer !== null) && !shouldInterrupt) return;
 
-    this._lastSig = sig;
-    this._lastBucket = bucket;
-    this._lastDistM = distM;
-    this._lastSpokenAt = now;
-    this._lastUrgency = urgency;
     if (isFinish) this._finishAnnounced = true;
+    this._speak(phrase, shouldInterrupt, () => {
+      this._lastSig = sig;
+      this._lastBucket = bucket;
+      this._lastDistM = distM;
+      this._lastSpokenAt = performance.now ? performance.now() : Date.now();
+      this._lastUrgency = urgency;
+    });
+  }
 
-    this._speak(phrase, shouldInterrupt);
+  dispose() {
+    this.paused = true;
+    this.enabled = false;
+    this._unlocked = false;
+    this._cancelSpeech();
+    if (this._resumeWatchdog !== null) {
+      clearInterval(this._resumeWatchdog);
+      this._resumeWatchdog = null;
+    }
+    if (this._synth && this._voicesBound && this._onVoicesChanged) {
+      try {
+        if (typeof this._synth.removeEventListener === 'function') {
+          this._synth.removeEventListener('voiceschanged', this._onVoicesChanged);
+        } else if ('onvoiceschanged' in this._synth && this._synth.onvoiceschanged === this._onVoicesChanged) {
+          this._synth.onvoiceschanged = null;
+        }
+      } catch (_) {}
+      this._voicesBound = false;
+    }
   }
 }

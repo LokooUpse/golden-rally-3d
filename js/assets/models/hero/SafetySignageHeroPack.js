@@ -30,6 +30,7 @@ function getExtraMats(THREE, MAT) {
       color: 0xc9b38c,
     }),
   };
+  Object.values(cached).forEach((m) => { if (m && m.userData) m.userData.shared = true; });
   _extraMatCache.set(key, cached);
   return cached;
 }

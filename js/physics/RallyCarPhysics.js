@@ -278,6 +278,7 @@ export class RallyCarPhysics {
     this.isBrakingHard = false;
     this.isHandbraking = false;
     this.isAirborne = false;
+    this.airClearance = 0;
     this.airTime = 0;
     this.lastJumpAirTime = 0;
     this.lastJumpDistM = 0;
@@ -293,6 +294,8 @@ export class RallyCarPhysics {
     this.offTrackCountdown = 0;
     this.resetBannerTimer = 0;
     this.justAutoRespawned = false;
+    this.wrongWayTime = 0;
+    this.isWrongWay = false;
     this.backfireTimer = 0;
     this.alsPopPulse = 0;
     this._alsQueue = [];
@@ -309,13 +312,8 @@ export class RallyCarPhysics {
     this.impactEvent = 0;
     this.landingEvent = 0;
     this.shiftEvent = 0;
-    this._wasAirborne = false;
     this._prevVelY = 0;
     this._lcPopTimer = 0;
-    this.airTime = 0;
-    this.lastJumpAirTime = 0;
-    this.lastJumpDistM = 0;
-    this.jumpTelemetryTimer = 0;
     this._jumpStartX = 0;
     this._jumpStartZ = 0;
 
@@ -343,13 +341,7 @@ export class RallyCarPhysics {
     this.frontWeightRatio = 0.52;
     this.roadCamber = 0;
 
-    // Scandinavian Flick pendulum & active weight-transfer state
-    this._flickPreload = 0;       // signed stored roll/feint energy (-1..+1)
-    this._flickPreloadTimer = 0;  // window (s) to snap steering across center
-    this._flickSnapEnergy = 0;    // active pendulum yaw-snap impulse (signed)
-    this.flickIntensity = 0;      // 0..1 telemetry for VFX / HUD / audio
-    this.isFlicking = false;
-    this.weightShiftFront = 0;    // -1 (rear squat on gas) .. +1 (front dive on brake)
+    // (Scandinavian Flick & weight-transfer fields initialized above)
 
     // Visual telemetry aliases
     this.bodyPitch = 0;
@@ -416,6 +408,7 @@ export class RallyCarPhysics {
     this.isBrakingHard = false;
     this.isHandbraking = false;
     this.isAirborne = false;
+    this.airClearance = 0;
     this.airTime = 0;
     this.lastJumpAirTime = 0;
     this.lastJumpDistM = 0;
@@ -443,9 +436,32 @@ export class RallyCarPhysics {
     this.puddleWetnessSmooth = 0;
     this.puddleSplashIntensity = 0;
     this._prevThrottle = 0;
+    this._prevVelY = 0;
+    this._lcPopTimer = 0;
+    this._jumpStartX = 0;
+    this._jumpStartZ = 0;
+    this._flickPreload = 0;
+    this._flickPreloadTimer = 0;
+    this._flickSnapEnergy = 0;
+    this.flickIntensity = 0;
+    this.isFlicking = false;
+    this.weightShiftFront = 0;
     this.lastSampleIdx = 0;
     this.progress = 0;
+    this.lap = 1;
+    this.stageFinished = false;
     this.passedHalfway = false;
+    this.offTrackTimer = 0;
+    this.offTrackWarning = false;
+    this.offTrackCountdown = 0;
+    this.resetBannerTimer = 0;
+    this.justAutoRespawned = false;
+    this.driftScoreTotal = 0;
+    this.impactEvent = 0;
+    this.landingEvent = 0;
+    this.shiftEvent = 0;
+    this.wrongWayTime = 0;
+    this.isWrongWay = false;
     this._prevPos.copy(this.position);
     this._prevYaw = this.yaw;
     this._prevPitch = this.chassisPitch;
@@ -455,12 +471,16 @@ export class RallyCarPhysics {
   respawnOnTrack(track) {
     const prevHalfway = this.passedHalfway;
     const prevStageFin = this.stageFinished;
+    const prevLap = this.lap || 1;
+    const prevDriftTotal = this.driftScoreTotal || 0;
+    const prevNitro = this.nitro;
     const q = track.sampleNearest(this.position, this.lastSampleIdx);
     let idx = q.sampleIdx;
     let pt = q.point;
     let tan = q.tangent;
     let surfY = q.surfaceHeight;
     let prog = q.progress;
+    let slopePitch = q.slopePitch || 0;
     if (track.closed === false && track.samples && track.samples.length) {
       const minI = track.startIdx || 0;
       const maxI = Math.max(minI, (track.finishIdx || track.samples.length - 1) - 1);
@@ -472,6 +492,7 @@ export class RallyCarPhysics {
         tan = s.tangent;
         surfY = s.point.y + 0.03;
         prog = s.progress;
+        slopePitch = Math.atan2(tan.y || 0, Math.hypot(tan.x, tan.z) || 1);
       }
     }
     this.reset(
@@ -480,23 +501,25 @@ export class RallyCarPhysics {
     );
     this.passedHalfway = prevHalfway;
     this.stageFinished = prevStageFin;
+    this.lap = prevLap;
+    this.driftScoreTotal = prevDriftTotal;
+    this.nitro = prevNitro;
     this.lastSampleIdx = idx;
     this.progress = prog;
-    this.roadSlopePitch = q.slopePitch || 0;
+    this.roadSlopePitch = slopePitch;
     this.chassisPitch = this.roadSlopePitch;
+    this._prevPitch = this.chassisPitch;
   }
 
   step(dt, input, track) {
-    const clampedDt = Math.min(0.05, Math.max(0.0005, dt));
+    const safeDt = Number.isFinite(dt) ? dt : 0.016;
+    const clampedDt = Math.min(0.05, Math.max(0.0005, safeDt));
     this._prevPos.copy(this.position);
     this._prevYaw = this.yaw;
     this._prevPitch = this.chassisPitch;
     this._prevRoll = this.chassisRoll;
     this.simTime += clampedDt;
-    if (this.shiftCutTimer > 0) this.shiftCutTimer = Math.max(0, this.shiftCutTimer - clampedDt);
-    if (this.shiftCooldown > 0) this.shiftCooldown = Math.max(0, this.shiftCooldown - clampedDt);
     if (this.backfireTimer > 0) this.backfireTimer = Math.max(0, this.backfireTimer - clampedDt);
-    if (this.revLimiterCut > 0) this.revLimiterCut = Math.max(0, this.revLimiterCut - clampedDt);
     if (this.jumpTelemetryTimer > 0) this.jumpTelemetryTimer = Math.max(0, this.jumpTelemetryTimer - clampedDt);
     this.impactEvent = 0;
     this.landingEvent = 0;
@@ -540,9 +563,6 @@ export class RallyCarPhysics {
     const puddleBlend = 1.0 - Math.exp(-clampedDt / 0.075);
     this.puddleWetnessSmooth += (rawPuddle - this.puddleWetnessSmooth) * puddleBlend;
     const effectiveWet = Math.max(this.puddleWetnessSmooth, (this.weatherWetness || 0) * 0.68);
-    this.puddleSplashIntensity = (!this.isAirborne && effectiveWet > 0.12 && this.speedMs > 5.0)
-      ? THREE.MathUtils.clamp(effectiveWet * ((this.speedMs - 5.0) / 18.0), 0, 1)
-      : 0;
 
     // Group B Rhythmic Multi-Pop Anti-Lag (ALS) Queue on throttle lift from boost
     this.alsPopPulse = 0;
@@ -572,7 +592,7 @@ export class RallyCarPhysics {
     }
 
     // Real Rally Launch Control: hold Handbrake + Gas at standstill -> spools 100% boost + 5300 RPM ALS pops!
-    const launchControl = handbrakeInput > 0.5 && throttle > 0.5 && this.speedMs < 1.8;
+    const launchControl = (handbrakeInput > 0.5 || brakeInput > 0.25) && throttle > 0.5 && this.speedMs < 1.8;
     this.isLaunchControl = launchControl;
     if (launchControl && turboScale > 0.15) {
       this._lcPopTimer -= clampedDt;
@@ -623,9 +643,9 @@ export class RallyCarPhysics {
       this.centerDiffCoupling = Math.min(1, this.centerDiffCoupling + 5.2 * clampedDt);
     }
 
-    if (brakeInput > 0.1 && this.forwardSpeed <= 0.45 && this.forwardSpeed > -0.4) {
+    if (brakeInput > 0.1 && throttle < 0.05 && this.forwardSpeed <= 0.45 && this.forwardSpeed > -0.4) {
       this.reverseHoldTimer += clampedDt;
-    } else if (this.forwardSpeed > 0.5 || brakeInput < 0.05) {
+    } else if (this.forwardSpeed > 0.5 || brakeInput < 0.05 || throttle >= 0.05) {
       this.reverseHoldTimer = 0;
     }
     const brakingOutOfReverse = this.forwardSpeed < -0.20 && throttle > 0.05;
@@ -694,6 +714,7 @@ export class RallyCarPhysics {
     let trackRightX = 1, trackRightZ = 0;
     let trackPtX = 0, trackPtZ = 0;
     let trackWallLimit = 999;
+    const grassDragStart = (track && Number.isFinite(track.roadHalfW) ? track.roadHalfW : 6.5) + 1.3;
     if (track) {
       const qCenter = track.sampleNearest(this.position, this.lastSampleIdx);
       hasTrack = true;
@@ -727,6 +748,9 @@ export class RallyCarPhysics {
     let lastALat = 0;
 
     for (let s = 0; s < substeps; s++) {
+      if (this.shiftCutTimer > 0) this.shiftCutTimer = Math.max(0, this.shiftCutTimer - subDt);
+      if (this.shiftCooldown > 0) this.shiftCooldown = Math.max(0, this.shiftCooldown - subDt);
+      if (this.revLimiterCut > 0) this.revLimiterCut = Math.max(0, this.revLimiterCut - subDt);
       const sinY = Math.sin(this.yaw);
       const cosY = Math.cos(this.yaw);
       _fwd.set(-sinY, 0, -cosY);
@@ -845,7 +869,7 @@ export class RallyCarPhysics {
       this.position.y += this.velocity.y * subDt;
       if (hasTrack) {
         const avgGroundY = groundYSum * 0.25;
-        const minChassisY = avgGroundY - 0.08;
+        const minChassisY = avgGroundY - 0.145;
         if (this.position.y < minChassisY) {
           this.position.y = minChassisY;
           if (this.velocity.y < -2.0) {
@@ -853,6 +877,9 @@ export class RallyCarPhysics {
           }
           if (this.velocity.y < 0) this.velocity.y = 0;
         }
+        this.airClearance = this.isAirborne ? Math.max(0, this.position.y - avgGroundY) : 0;
+      } else {
+        this.airClearance = this.isAirborne ? Math.max(0, this.position.y) : 0;
       }
       if (this._wasAirborne && !this.isAirborne) {
         if (prevSubVelY < -1.6) {
@@ -887,8 +914,9 @@ export class RallyCarPhysics {
       this.chassisRollVel += ((tauRollSusp + tauRollInertia - this.chassisRollVel * (Ix * rollDampCoeff)) / Ix) * subDt;
       this.chassisRoll = THREE.MathUtils.clamp(this.chassisRoll + this.chassisRollVel * subDt, -0.18, 0.18);
 
-      // Zero-speed rest clamp
-      if (Math.abs(vFwd) < 0.18 && Math.abs(vLat) < 0.18 && throttle < 0.02 && !inReverseMode) {
+      // Zero-speed rest clamp (allow natural gravity roll on slopes > ~2.3 deg unless braking)
+      if (Math.abs(vFwd) < 0.18 && Math.abs(vLat) < 0.18 && throttle < 0.02 && !inReverseMode &&
+          (brakeInput > 0.05 || handbrakeInput > 0.5 || Math.abs(this.roadSlopePitch || 0) < 0.04)) {
         this.velocity.x = 0;
         this.velocity.z = 0;
         this.angularVel = 0;
@@ -896,6 +924,10 @@ export class RallyCarPhysics {
           this.wheelOmega[i] *= 0.85;
           this.wheelAlphaLagged[i] *= 0.85;
         }
+        const restDecay = Math.exp(-12 * subDt);
+        this.aLongSmooth *= restDecay;
+        this.aLatSmooth *= restDecay;
+        this.frontFySmooth *= restDecay;
         vFwd = 0;
         vLat = 0;
         lastALong = 0;
@@ -915,9 +947,10 @@ export class RallyCarPhysics {
       const gRatio = GEAR_RATIOS[this.gearIdx];
       const rawRpm = (shiftOmega * gRatio * FINAL_DRIVE * 60) / (2 * Math.PI);
       const wheelRpm = (Math.abs(avgWheelOmega) * gRatio * FINAL_DRIVE * 60) / (2 * Math.PI);
-      const effectiveRpm = THREE.MathUtils.clamp(Math.max(rawRpm, throttle > 0.5 && totalSpeedSub < 5 ? 4600 : 1400), 1400, redlineRpm);
+      const effRedlineRpm = wantBoost ? redlineRpm * 1.06 : redlineRpm;
+      const effectiveRpm = THREE.MathUtils.clamp(Math.max(rawRpm, throttle > 0.5 && totalSpeedSub < 5 ? 4600 : 1400), 1400, effRedlineRpm);
 
-      if (wheelRpm > (redlineRpm - 20) && this.revLimiterCut <= 0) {
+      if (wheelRpm > (effRedlineRpm - 20) && this.revLimiterCut <= 0) {
         this.revLimiterCut = 0.035;
         this.backfireTimer = 0.05;
       }
@@ -925,13 +958,13 @@ export class RallyCarPhysics {
       const inActiveDrift = totalSpeedSub > 7.5 && Math.abs(vLat) > Math.abs(vFwd) * 0.24;
       const downshiftThresh = (inActiveDrift && throttle > 0.35) ? 2550 : 3200;
       if (vFwd >= -0.1 && this.shiftCooldown <= 0) {
-        if ((rawRpm > (redlineRpm - 850) || (this.gearIdx === 0 && wheelRpm > (redlineRpm - 450) && totalSpeedSub > 9)) && this.gearIdx < GEAR_RATIOS.length - 1 && !this.isAirborne && this.handbrakePressure < 0.2) {
+        if ((rawRpm > (effRedlineRpm - 850) || (this.gearIdx === 0 && wheelRpm > (effRedlineRpm - 450) && totalSpeedSub > 9)) && this.gearIdx < GEAR_RATIOS.length - 1 && !this.isAirborne && this.handbrakePressure < 0.2) {
           this.gearIdx += 1;
           this.shiftCutTimer = 0.055;
           this.shiftCooldown = 0.30;
           this.shiftEvent = 1;
           if (throttle > 0.7) this.backfireTimer = 0.08;
-        } else if (rawRpm < downshiftThresh && this.gearIdx > 0) {
+        } else if (rawRpm < downshiftThresh && this.gearIdx > 0 && !this.isAirborne) {
           this.gearIdx -= 1;
           this.shiftCooldown = 0.28;
           this.shiftEvent = -1;
@@ -939,7 +972,7 @@ export class RallyCarPhysics {
         }
       }
       const curGRatio = GEAR_RATIOS[this.gearIdx];
-      const gearMaxWheelOmega = ((redlineRpm + 50) * 2 * Math.PI) / (60 * curGRatio * FINAL_DRIVE);
+      const gearMaxWheelOmega = ((effRedlineRpm + 50) * 2 * Math.PI) / (60 * curGRatio * FINAL_DRIVE);
 
       const isBrakingReverseNow = vFwd < -0.25 && throttle > 0.05;
       let totalDriveTorque = 0;
@@ -950,7 +983,8 @@ export class RallyCarPhysics {
         const turboMul = (turboScale > 0.05
           ? (0.78 + this.turboBoost * (0.24 + 0.18 * surgeCurve))
           : 1.0) * revCutMul;
-        const engineNm = sampleEngineTorqueNm(effectiveRpm, ch.powerScale, ch.torqueProfile) * turboMul * (wantBoost ? 1.24 : 1.0) * (this.damageEngineMul ?? 1.0);
+        const launchBoostMul = input.launchBoost ? 1.2 : 1.0;
+        const engineNm = sampleEngineTorqueNm(effectiveRpm, ch.powerScale, ch.torqueProfile) * turboMul * (wantBoost ? 1.24 : 1.0) * launchBoostMul * (this.damageEngineMul ?? 1.0);
         totalDriveTorque = engineNm * curGRatio * FINAL_DRIVE * DRIVETRAIN_EFF * throttle;
       } else if (inReverseMode && brakeInput > 0.05 && vFwd > -7.8) {
         totalDriveTorque = -brakeInput * 1950;
@@ -974,12 +1008,11 @@ export class RallyCarPhysics {
       const rCap3 = this.wheelLoadFz[3] * surf.muLong * WHEEL_RADIUS;
 
       const fMinCap = Math.min(fCap0, fCap1);
+      const fMaxCap = Math.max(fCap0, fCap1);
       const rMinCap = Math.min(rCap2, rCap3);
+      const rMaxCap = Math.max(rCap2, rCap3);
       const fHalf = fAxleT * 0.5;
       const rHalf = rAxleT * 0.5;
-
-      const fMaxOut = fMinCap + fLockRate * Math.max(0, Math.abs(fHalf) - fMinCap);
-      const rMaxOut = rMinCap + rLockRate * Math.max(0, Math.abs(rHalf) - rMinCap);
 
       const fDiffVisc = isRwd
         ? 0
@@ -993,11 +1026,18 @@ export class RallyCarPhysics {
         ? (22 + effectiveRpm * 0.006) * curGRatio * FINAL_DRIVE * (1 - throttle) * alsEbScale * engBrakeScale
         : ((inReverseMode && brakeInput < 0.05 && vFwd < -0.3) ? 420 : 0);
 
+      // True mechanical LSD torque bias: lockRate=0 (open diff) caps both wheels at unloaded wheel's grip;
+      // lockRate=1 (locked spool) transfers excess axle torque up to the loaded wheel's grip capacity.
+      const fUnloaded = Math.min(Math.abs(fHalf), fMinCap);
+      const fLoaded = Math.min(fMaxCap, fUnloaded + fLockRate * Math.max(0, Math.abs(fAxleT) - 2 * fUnloaded));
+      const rUnloaded = Math.min(Math.abs(rHalf), rMinCap);
+      const rLoaded = Math.min(rMaxCap, rUnloaded + rLockRate * Math.max(0, Math.abs(rAxleT) - 2 * rUnloaded));
+
       const driveTorque = [
-        Math.sign(fHalf) * Math.min(Math.abs(fHalf), fCap0 > fCap1 ? fMaxOut : Math.abs(fHalf)) + fDiffVisc,
-        Math.sign(fHalf) * Math.min(Math.abs(fHalf), fCap1 > fCap0 ? fMaxOut : Math.abs(fHalf)) - fDiffVisc,
-        Math.sign(rHalf) * Math.min(Math.abs(rHalf), rCap2 > rCap3 ? rMaxOut : Math.abs(rHalf)) + rDiffVisc,
-        Math.sign(rHalf) * Math.min(Math.abs(rHalf), rCap3 > rCap2 ? rMaxOut : Math.abs(rHalf)) - rDiffVisc,
+        Math.sign(fHalf) * (fCap0 < fCap1 ? fUnloaded : (fCap0 > fCap1 ? fLoaded : Math.abs(fHalf))) + fDiffVisc,
+        Math.sign(fHalf) * (fCap1 < fCap0 ? fUnloaded : (fCap1 > fCap0 ? fLoaded : Math.abs(fHalf))) - fDiffVisc,
+        Math.sign(rHalf) * (rCap2 < rCap3 ? rUnloaded : (rCap2 > rCap3 ? rLoaded : Math.abs(rHalf))) + rDiffVisc,
+        Math.sign(rHalf) * (rCap3 < rCap2 ? rUnloaded : (rCap3 > rCap2 ? rLoaded : Math.abs(rHalf))) - rDiffVisc,
       ];
 
       const frontBrakeBias = lfbActive ? Math.min(0.74, surf.brakeBiasF + 0.09) : surf.brakeBiasF;
@@ -1285,8 +1325,8 @@ export class RallyCarPhysics {
       if (hasTrack) {
         const latOffSub = (this.position.x - trackPtX) * trackRightX + (this.position.z - trackPtZ) * trackRightZ;
         const absLatSub = Math.abs(latOffSub);
-        if (absLatSub > 7.8) {
-          const deepExcess = Math.min(8.0, absLatSub - 7.8);
+        if (absLatSub > grassDragStart) {
+          const deepExcess = Math.min(8.0, absLatSub - grassDragStart);
           const grassDrag = Math.max(0.94, 1.0 - (0.35 + deepExcess * 0.12) * subDt);
           this.velocity.x *= grassDrag;
           this.velocity.z *= grassDrag;
@@ -1317,6 +1357,7 @@ export class RallyCarPhysics {
       const WARN_LAT = 10.5;
       const HARD_OOB_LAT = 18.5;
       const MAX_OFFTRACK_SEC = 1.4;
+      let didAutoRespawn = false;
       if (q.absLateral > WARN_LAT) {
         this.offTrackTimer = (this.offTrackTimer || 0) + clampedDt;
         this.offTrackWarning = true;
@@ -1328,6 +1369,7 @@ export class RallyCarPhysics {
           this.offTrackCountdown = 0;
           this.resetBannerTimer = 2.2;
           this.justAutoRespawned = true;
+          didAutoRespawn = true;
           vFwd = 0;
           vLat = 0;
         }
@@ -1337,25 +1379,59 @@ export class RallyCarPhysics {
         this.offTrackCountdown = 0;
       }
 
-      if (track.closed === false) {
-        if (q.progress > 0.40 && q.progress < 0.75) {
-          this.passedHalfway = true;
-        }
-        if (this.passedHalfway && !this.stageFinished && q.sampleIdx >= (track.finishIdx || track.samples.length - 10)) {
-          this.stageFinished = true;
-          stageCompleted = true;
-        }
-      } else {
-        if (q.progress > 0.42 && q.progress < 0.62) {
-          this.passedHalfway = true;
-        }
-        if (this.passedHalfway && this.progress > 0.85 && q.progress < 0.15) {
-          this.lap += 1;
-          this.passedHalfway = false;
-          lapCompleted = true;
+      // Wrong-Way Detection & Auto-Respawn
+      if (!didAutoRespawn) {
+        const wwFwdX = -Math.sin(this.yaw);
+        const wwFwdZ = -Math.cos(this.yaw);
+        const dotFwd = wwFwdX * q.tangent.x + wwFwdZ * q.tangent.z;
+        const alongTrackVel = this.velocity.x * q.tangent.x + this.velocity.z * q.tangent.z;
+        const movingWrongWay = (dotFwd < -0.45 && Math.hypot(vFwd, vLat) > 1.5) || (dotFwd < 0.15 && alongTrackVel < -2.2);
+        if (movingWrongWay && !this.stageFinished) {
+          this.wrongWayTime = (this.wrongWayTime || 0) + clampedDt;
+          this.isWrongWay = this.wrongWayTime > 0.65;
+          if (this.wrongWayTime > 4.5) {
+            this.respawnOnTrack(track);
+            this.wrongWayTime = 0;
+            this.isWrongWay = false;
+            this.resetBannerTimer = 2.2;
+            this.justAutoRespawned = true;
+            didAutoRespawn = true;
+            vFwd = 0;
+            vLat = 0;
+          }
+        } else {
+          this.wrongWayTime = Math.max(0, (this.wrongWayTime || 0) - clampedDt * 3.0);
+          this.isWrongWay = this.wrongWayTime > 0.65;
         }
       }
-      this.progress = q.progress;
+
+      if (!didAutoRespawn) {
+        if (track.closed === false) {
+          if (q.progress > 0.40 && q.progress < 0.75) {
+            this.passedHalfway = true;
+          }
+          if (this.passedHalfway && !this.stageFinished && q.sampleIdx >= (track.finishIdx || track.samples.length - 10)) {
+            this.stageFinished = true;
+            stageCompleted = true;
+          }
+        } else {
+          if (q.progress > 0.42 && q.progress < 0.62) {
+            this.passedHalfway = true;
+          }
+          if (!this.stageFinished && this.passedHalfway && this.progress > 0.85 && q.progress < 0.15) {
+            const totalLaps = this.stageSpec?.laps || 3;
+            this.passedHalfway = false;
+            lapCompleted = true;
+            if (this.lap >= totalLaps) {
+              this.stageFinished = true;
+              stageCompleted = true;
+            } else {
+              this.lap += 1;
+            }
+          }
+        }
+        this.progress = q.progress;
+      }
     }
 
     // -------------------------------------------------------------------------
@@ -1365,6 +1441,9 @@ export class RallyCarPhysics {
     this.lateralSpeed = vLat;
     this.speedMs = Math.hypot(vFwd, vLat);
     this.speedKmh = Math.round(this.speedMs * 3.6);
+    this.puddleSplashIntensity = (!this.isAirborne && effectiveWet > 0.12 && this.speedMs > 5.0)
+      ? THREE.MathUtils.clamp(effectiveWet * ((this.speedMs - 5.0) / 18.0), 0, 1)
+      : 0;
 
     const signedSlipRad = Math.atan2(vLat, Math.max(3.0, Math.abs(vFwd)));
     this.signedSlipDeg = THREE.MathUtils.radToDeg(signedSlipRad);
@@ -1382,6 +1461,7 @@ export class RallyCarPhysics {
 
     if (vFwd < -0.5) {
       this.gear = 'R';
+      this.gearIdx = 0;
       this.rpm = Math.min(6800, Math.round(1400 + Math.abs(vFwd) * 320));
     } else {
       this.gear = this.gearIdx + 1;
@@ -1412,8 +1492,8 @@ export class RallyCarPhysics {
       THREE.MathUtils.lerp(this._prevPos.z, this.position.z, a)
     );
     let dyaw = this.yaw - this._prevYaw;
-    while (dyaw > Math.PI) dyaw -= Math.PI * 2;
-    while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+    if (!Number.isFinite(dyaw)) dyaw = 0;
+    else dyaw = Math.atan2(Math.sin(dyaw), Math.cos(dyaw));
     carMesh.rotation.order = 'YXZ';
     carMesh.rotation.set(
       THREE.MathUtils.lerp(this._prevPitch, this.chassisPitch, a),

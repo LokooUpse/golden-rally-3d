@@ -6,7 +6,7 @@
 
 const COUNTDOWN_DURATION_SEC = 3.2;
 const GO_FLASH_DURATION_SEC = 1.1;
-const FALSE_START_WINDOW_SEC = 1.2;
+const FALSE_START_GRACE_SEC = 0.35;
 const FALSE_START_PENALTY_SEC = 5.0;
 const LAUNCH_BOOST_DURATION_SEC = 1.35;
 const LAUNCH_CHARGE_THRESHOLD = 0.55;
@@ -273,10 +273,18 @@ export class StartCountdown {
   }
 
   _playBeep(audioCtx, type) {
-    if (!audioCtx || this.volume <= 0.001) return;
+    if (!audioCtx || audioCtx.state === 'closed' || this.volume <= 0.001) return;
     if (audioCtx.state === 'suspended' && typeof audioCtx.resume === 'function') {
       audioCtx.resume().catch(() => {});
     }
+    const autoDisconnect = (osc, nodes) => {
+      osc.onended = () => {
+        try { osc.disconnect(); } catch (_) {}
+        for (let ni = 0; ni < nodes.length; ni++) {
+          try { nodes[ni].disconnect(); } catch (_) {}
+        }
+      };
+    };
     try {
       const now = audioCtx.currentTime;
       if (type === 'red') {
@@ -289,6 +297,7 @@ export class StartCountdown {
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
         osc.connect(gain);
         gain.connect(audioCtx.destination);
+        autoDisconnect(osc, [gain]);
         osc.start(now);
         osc.stop(now + 0.18);
       } else if (type === 'go') {
@@ -305,6 +314,7 @@ export class StartCountdown {
           gain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
           osc.connect(gain);
           gain.connect(audioCtx.destination);
+          autoDisconnect(osc, [gain]);
           osc.start(now);
           osc.stop(now + 0.45);
         }
@@ -323,6 +333,7 @@ export class StartCountdown {
         osc.connect(flt);
         flt.connect(gain);
         gain.connect(audioCtx.destination);
+        autoDisconnect(osc, [flt, gain]);
         osc.start(now);
         osc.stop(now + 0.38);
       }
@@ -465,10 +476,10 @@ export class StartCountdown {
         this.launchCharge = Math.max(0, this.launchCharge - safeDt * 0.65);
       }
 
-      // False start penalty check during last 1.2s before GREEN
+      // False start penalty check across full countdown (after 0.35s grace window)
       if (
         !this.falseStartTriggered &&
-        remaining <= FALSE_START_WINDOW_SEC &&
+        this.elapsed >= FALSE_START_GRACE_SEC &&
         remaining > 0 &&
         throttle > 0.65 &&
         !holdingBrake
@@ -502,13 +513,15 @@ export class StartCountdown {
       }
       if (this.goElapsed >= GO_FLASH_DURATION_SEC) {
         this.state = 'done';
-        if (this._overlay) {
+        if (this._overlay && this.falseStartFlashTimer <= 0 && this.perfectFlashTimer <= 0) {
           this._overlay.classList.remove('visible', 'fading');
         }
       }
       this._syncBadges();
     } else if (this.falseStartFlashTimer > 0 || this.perfectFlashTimer > 0) {
       this._syncBadges();
+    } else if (this.state === 'done' && this._overlay && this._overlay.classList.contains('visible')) {
+      this._overlay.classList.remove('visible', 'fading');
     }
 
     const isLocked = this.state === 'counting';

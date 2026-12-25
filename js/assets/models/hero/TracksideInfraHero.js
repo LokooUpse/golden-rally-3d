@@ -85,6 +85,7 @@ function getExtraMats(gradMap) {
     poleWhite: new THREE.MeshToonMaterial({ color: 0xf1f5f9, gradientMap: gradMap }),
     flagStripe: new THREE.MeshToonMaterial({ color: 0xfefce8, gradientMap: gradMap }),
   };
+  Object.values(cached).forEach((m) => { if (m && m.userData) m.userData.shared = true; });
   _extraMatCache.set(gradMap, cached);
   return cached;
 }

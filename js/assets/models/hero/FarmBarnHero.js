@@ -35,6 +35,7 @@ function getAccentMats(THREE, helpers) {
     siloMetal: mkToon({ color: 0x8f9aa3 }),
     shutterDark: mkToon({ color: 0x2d4a3e }),
   };
+  Object.values(_cachedAccentMats).forEach((m) => { if (m && m.userData) m.userData.shared = true; });
   return _cachedAccentMats;
 }
 

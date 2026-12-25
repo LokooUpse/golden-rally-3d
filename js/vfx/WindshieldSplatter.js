@@ -116,6 +116,7 @@ export class WindshieldSplatter {
     const qualityTier = opts.qualityTier !== undefined ? (opts.qualityTier | 0) : 2;
 
     if (camMode === 'heli' || (!isCockpit && qualityTier === 0)) {
+      this.clear();
       this._setVisible(false);
       return;
     }
@@ -160,6 +161,8 @@ export class WindshieldSplatter {
       }
     } else {
       this._wiperActive = false;
+      this._puddleExitTimer = -1;
+      this._lastSplash = splash;
     }
 
     let activeCount = 0;
@@ -224,8 +227,17 @@ export class WindshieldSplatter {
       else if (!slot) slot = this.drops[i];
     }
     if (active >= cap || !slot) {
-      slot = this.drops[this._dropCursor];
-      this._dropCursor = (this._dropCursor + 1) % MAX_DROPS;
+      let recycled = null;
+      for (let k = 0; k < MAX_DROPS; k++) {
+        const idx = (this._dropCursor + k) % MAX_DROPS;
+        if (this.drops[idx].active) {
+          recycled = this.drops[idx];
+          this._dropCursor = (idx + 1) % MAX_DROPS;
+          break;
+        }
+      }
+      slot = recycled || this.drops[this._dropCursor];
+      if (!recycled) this._dropCursor = (this._dropCursor + 1) % MAX_DROPS;
     }
     slot.active = true;
     slot.type = type;

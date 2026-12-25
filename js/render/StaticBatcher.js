@@ -97,7 +97,7 @@ function getTextureKey(tex) {
     const d = tex.image.data;
     let sig = `dt:${tex.image.width}x${tex.image.height}:${tex.minFilter}:${tex.magFilter}:`;
     for (let i = 0; i < d.length; i++) {
-      sig += d[i].toString(16);
+      sig += d[i].toString(16).padStart(2, '0');
     }
     return sig;
   }
@@ -143,9 +143,21 @@ function getMaterialMergeKey(mat) {
     getTextureKey(mat.roughnessMap),
     getTextureKey(mat.metalnessMap),
     getTextureKey(mat.gradientMap),
+    getTextureKey(mat.envMap),
+    getTextureKey(mat.alphaMap),
+    getTextureKey(mat.aoMap),
+    getTextureKey(mat.bumpMap),
   ].join(',');
 
-  return `${type}|c:${colorHex}|e:${emissiveHex}|r:${roughness}|m:${metalness}|o:${opacity}|t:${transparent}|a:${alphaTest}|s:${side}|dw:${depthWrite}|dt:${depthTest}|f:${fog}|fs:${flatShading}|vc:${vertexColors}|wf:${wireframe}|tex:${maps}`;
+  const po = mat.polygonOffset ? `${mat.polygonOffsetFactor || 0}:${mat.polygonOffsetUnits || 0}` : 0;
+  const bl = mat.blending ?? 1;
+  const tm = mat.toneMapped === false ? 0 : 1;
+  const cc = typeof mat.clearcoat === 'number' ? mat.clearcoat.toFixed(3) : '';
+  const ccr = typeof mat.clearcoatRoughness === 'number' ? mat.clearcoatRoughness.toFixed(3) : '';
+  const envI = typeof mat.envMapIntensity === 'number' ? mat.envMapIntensity.toFixed(3) : '';
+  const cw = mat.colorWrite === false ? 0 : 1;
+  const ss = mat.shadowSide ?? 'n';
+  return `${type}|c:${colorHex}|e:${emissiveHex}|r:${roughness}|m:${metalness}|o:${opacity}|t:${transparent}|a:${alphaTest}|s:${side}|dw:${depthWrite}|dt:${depthTest}|f:${fog}|fs:${flatShading}|vc:${vertexColors}|wf:${wireframe}|po:${po}|bl:${bl}|tm:${tm}|cc:${cc}|ccr:${ccr}|ei:${envI}|cw:${cw}|ss:${ss}|tex:${maps}`;
 }
 
 /**
@@ -158,6 +170,13 @@ function getMaterialMergeKey(mat) {
  */
 export function mergeStaticMeshesByMaterial(rootGroup, isProtected = null) {
   if (!rootGroup) return { before: 0, after: 0, mergedGroups: 0, dedupedMaterials: 0 };
+  if (
+    !rootGroup.visible ||
+    (rootGroup.userData && (rootGroup.userData.noMerge || rootGroup.userData.animated || rootGroup.userData.isDynamic)) ||
+    (isProtected && isProtected(rootGroup))
+  ) {
+    return { before: 0, after: 0, mergedGroups: 0, dedupedMaterials: 0 };
+  }
 
   rootGroup.updateMatrixWorld(true);
   const invRoot = new THREE.Matrix4().copy(rootGroup.matrixWorld).invert();
@@ -167,8 +186,31 @@ export function mergeStaticMeshesByMaterial(rootGroup, isProtected = null) {
   const matKeyCache = new Map();
   let candidateCount = 0;
 
+  const geoRefCount = new Map();
+  rootGroup.traverse((n) => {
+    if (n.isMesh && n.geometry) {
+      geoRefCount.set(n.geometry, (geoRefCount.get(n.geometry) || 0) + 1);
+    }
+  });
+
+  function isMergeableGeometry(geo) {
+    const attrs = geo && geo.attributes;
+    if (!attrs || !attrs.position) return false;
+    for (const key in attrs) {
+      if (key !== 'position' && key !== 'normal' && key !== 'uv' && key !== 'color') return false;
+      const a = attrs[key];
+      if (!a || a.isInterleavedBufferAttribute) return false;
+    }
+    if (attrs.position.itemSize !== 3) return false;
+    if (attrs.normal && attrs.normal.itemSize !== 3) return false;
+    if (attrs.uv && attrs.uv.itemSize !== 2) return false;
+    if (attrs.color && attrs.color.itemSize !== 3) return false;
+    return true;
+  }
+
   function walk(node) {
     if (node !== rootGroup) {
+      if (!node.visible) return true;
       if (node.userData && (node.userData.noMerge || node.userData.animated || node.userData.isDynamic)) {
         return true;
       }
@@ -192,8 +234,7 @@ export function mergeStaticMeshesByMaterial(rootGroup, isProtected = null) {
       !node.isSkinnedMesh &&
       node.visible &&
       node.geometry &&
-      node.geometry.attributes &&
-      node.geometry.attributes.position &&
+      isMergeableGeometry(node.geometry) &&
       node.material &&
       !Array.isArray(node.material) &&
       !node.morphTargetInfluences
@@ -293,16 +334,21 @@ export function mergeStaticMeshesByMaterial(rootGroup, isProtected = null) {
         const keepChildren = m.children.slice();
         if (m.parent) {
           const holder = new THREE.Group();
+          holder.name = m.name;
           holder.position.copy(m.position);
           holder.quaternion.copy(m.quaternion);
           holder.scale.copy(m.scale);
+          holder.matrixAutoUpdate = m.matrixAutoUpdate;
+          if (!m.matrixAutoUpdate) holder.matrix.copy(m.matrix);
           for (let ci = 0; ci < keepChildren.length; ci++) holder.add(keepChildren[ci]);
           m.parent.add(holder);
         }
       }
       if (m.parent) m.parent.remove(m);
-      if (m.geometry && !m.geometry.userData?._shared) {
-        m.geometry.dispose();
+      if (m.geometry && !m.geometry.userData?._shared && !m.geometry.userData?.shared) {
+        const rem = (geoRefCount.get(m.geometry) || 1) - 1;
+        geoRefCount.set(m.geometry, rem);
+        if (rem <= 0) m.geometry.dispose();
       }
       removedCount++;
     }

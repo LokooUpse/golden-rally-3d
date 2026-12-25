@@ -12,6 +12,7 @@
 const TWO_PI = Math.PI * 2;
 
 function clamp(v, min, max) {
+  if (!Number.isFinite(v)) return min;
   return v < min ? min : (v > max ? max : v);
 }
 
@@ -49,9 +50,10 @@ export class ObstacleSpatialGrid {
    * @param {string} [type='tree'] Obstacle material/category tag
    * @returns {number} Obstacle index
    */
-  addCircle(x, z, r, type = 'tree') {
+  addCircle(x, z, r, type = 'tree', height = 0) {
     const id = this.obstacles.length;
     const radius = r > 0.05 ? r : 0.05;
+    const defaultH = height > 0 ? height : (type === 'hay' ? 1.05 : (type === 'bollard' ? 0.95 : 0));
     const obs = {
       id,
       shape: 'circle',
@@ -61,6 +63,7 @@ export class ObstacleSpatialGrid {
       r: radius,
       hx: radius,
       hz: radius,
+      height: defaultH,
       cosY: 1,
       sinY: 0,
       _stamp: 0,
@@ -80,7 +83,7 @@ export class ObstacleSpatialGrid {
    * @param {string} [type='barn'] Obstacle material/category tag
    * @returns {number} Obstacle index
    */
-  addBox(x, z, hx, hz, yaw = 0, type = 'barn') {
+  addBox(x, z, hx, hz, yaw = 0, type = 'barn', height = 0) {
     const id = this.obstacles.length;
     const ehx = hx > 0.05 ? hx : 0.05;
     const ehz = hz > 0.05 ? hz : 0.05;
@@ -91,6 +94,7 @@ export class ObstacleSpatialGrid {
     const absSin = Math.abs(sinY);
     const aabbX = ehx * absCos + ehz * absSin;
     const aabbZ = ehx * absSin + ehz * absCos;
+    const defaultH = height > 0 ? height : (type === 'tirewall' ? 0.95 : (type === 'hay' ? 1.1 : 0));
     const obs = {
       id,
       shape: 'box',
@@ -100,6 +104,7 @@ export class ObstacleSpatialGrid {
       r: Math.hypot(ehx, ehz),
       hx: ehx,
       hz: ehz,
+      height: defaultH,
       cosY,
       sinY,
       _stamp: 0,
@@ -187,7 +192,10 @@ export class RallyDamageState {
     this.engine = 0;
     this.steering = 0;
     this.steerPullDir = 1; // -1 (pull left) or +1 (pull right)
+    this.headlightBrokenL = false;
+    this.headlightBrokenR = false;
     this.headlightBroken = false;
+    this.dmgCooldown = 0;
   }
 
   reset() {
@@ -195,7 +203,38 @@ export class RallyDamageState {
     this.engine = 0;
     this.steering = 0;
     this.steerPullDir = 1;
+    this.headlightBrokenL = false;
+    this.headlightBrokenR = false;
     this.headlightBroken = false;
+    this.dmgCooldown = 0;
+  }
+
+  getSnapshot() {
+    return {
+      body: this.body,
+      engine: this.engine,
+      steering: this.steering,
+      steerPullDir: this.steerPullDir,
+      headlightBrokenL: this.headlightBrokenL,
+      headlightBrokenR: this.headlightBrokenR,
+      headlightBroken: this.headlightBroken,
+    };
+  }
+
+  applySnapshot(snap) {
+    if (!snap || typeof snap !== 'object') {
+      this.reset();
+      return;
+    }
+    this.body = clamp(Number(snap.body) || 0, 0, 1);
+    this.engine = clamp(Number(snap.engine) || 0, 0, 1);
+    this.steering = clamp(Number(snap.steering) || 0, 0, 1);
+    this.steerPullDir = snap.steerPullDir === -1 ? -1 : 1;
+    const legacyBroken = Boolean(snap.headlightBroken);
+    this.headlightBrokenL = snap.headlightBrokenL !== undefined ? Boolean(snap.headlightBrokenL) : legacyBroken;
+    this.headlightBrokenR = snap.headlightBrokenR !== undefined ? Boolean(snap.headlightBrokenR) : legacyBroken;
+    this.headlightBroken = this.headlightBrokenL || this.headlightBrokenR;
+    this.dmgCooldown = 0;
   }
 
   /**
@@ -204,9 +243,12 @@ export class RallyDamageState {
    * @param {number} [localHitX=0] Contact offset on car's local X axis (<0 left, >0 right)
    */
   applyImpact(severity, localHitX = 0) {
-    if (!this.enabled) return;
+    if (!this.enabled || !Number.isFinite(severity)) return;
+    const safeHitX = Number.isFinite(localHitX) ? localHitX : 0;
     const s = clamp(severity, 0, 1);
     if (s < 0.08) return;
+    if (s < 0.32 && this.dmgCooldown > 0) return;
+    this.dmgCooldown = 0.14;
 
     // Non-linear scaling so gentle rubs scuff bodywork while heavy crashes hurt mechanics
     const eff = (s - 0.08) / 0.92;
@@ -216,11 +258,19 @@ export class RallyDamageState {
     this.engine = clamp(this.engine + heavy * 0.28 + (eff > 0.45 ? 0.04 : 0), 0, 1);
     this.steering = clamp(this.steering + heavy * 0.30, 0, 1);
 
-    if (Math.abs(localHitX) > 0.12 && (eff > 0.25 || this.steering < 0.15)) {
-      this.steerPullDir = localHitX >= 0 ? 1 : -1;
+    if (Math.abs(safeHitX) > 0.12 && (eff > 0.25 || this.steering < 0.15)) {
+      this.steerPullDir = safeHitX >= 0 ? 1 : -1;
     }
     if (this.body >= 0.42 || eff >= 0.62) {
-      this.headlightBroken = true;
+      if (localHitX < -0.15) {
+        this.headlightBrokenL = true;
+      } else if (localHitX > 0.15) {
+        this.headlightBrokenR = true;
+      } else {
+        this.headlightBrokenL = true;
+        this.headlightBrokenR = true;
+      }
+      this.headlightBroken = this.headlightBrokenL || this.headlightBrokenR;
     }
   }
 
@@ -355,7 +405,10 @@ export function resolveObstacleCollisions(physics, grid, damageState, dt = 1 / 6
 
   const pos = physics.position;
   const vel = physics.velocity;
-  const yaw = physics.yaw || 0;
+  if (!Number.isFinite(pos.x) || !Number.isFinite(pos.z) || !Number.isFinite(vel.x) || !Number.isFinite(vel.z)) {
+    return _obsHitOut;
+  }
+  const yaw = Number.isFinite(physics.yaw) ? physics.yaw : 0;
   const sinY = Math.sin(yaw);
   const cosY = Math.cos(yaw);
   const fwdX = -sinY;
@@ -372,20 +425,28 @@ export function resolveObstacleCollisions(physics, grid, damageState, dt = 1 / 6
 
   let maxSeverity = 0;
   let anyHit = false;
-  const stepDt = clamp(dt, 0.001, 0.05);
+  const stepDt = clamp(Number.isFinite(dt) ? dt : 0.016, 0.001, 0.05);
+  if (damageState && damageState.dmgCooldown > 0) {
+    damageState.dmgCooldown = Math.max(0, damageState.dmgCooldown - stepDt);
+  }
+
+  const carClearance = Number.isFinite(physics.airClearance) ? physics.airClearance : 0;
+  let bestDmgSeverity = 0;
+  let bestDmgLocalHitX = 0;
 
   // Two relaxation passes guarantee the car is cleanly pushed out even in tight corners
   for (let pass = 0; pass < 2; pass++) {
     let passMoved = false;
     for (let i = 0; i < near.length; i++) {
       const obs = near[i];
+      if (obs.height > 0 && carClearance > obs.height + 0.12) continue;
       let bestPen = 0;
       let bestNx = 0;
       let bestNz = 0;
       let bestSign = 0;
 
-      // Test both front (+1) and rear (-1) bumper spheres against obstacle
-      for (let s = -1; s <= 1; s += 2) {
+      // Test rear (-1), center (0), and front (+1) capsule spheres against obstacle
+      for (let s = -1; s <= 1; s += 1) {
         const sx = pos.x + fwdX * (s * AXLE_HALF);
         const sz = pos.z + fwdZ * (s * AXLE_HALF);
 
@@ -429,7 +490,15 @@ export function resolveObstacleCollisions(physics, grid, damageState, dt = 1 / 6
       pos.z += bestNz * pushDist;
       passMoved = true;
 
-      if (pass > 0) continue; // Only apply impulse & damage on primary pass
+      if (pass > 0) {
+        // Still cancel residual inward normal velocity in tight obstacle corners on pass 2
+        const vn2 = vel.x * bestNx + vel.z * bestNz;
+        if (vn2 < 0) {
+          vel.x -= bestNx * vn2;
+          vel.z -= bestNz * vn2;
+        }
+        continue;
+      }
 
       const mat = OBSTACLE_MATS[obs.type] || OBSTACLE_MATS.default;
       const vn = vel.x * bestNx + vel.z * bestNz;
@@ -460,7 +529,7 @@ export function resolveObstacleCollisions(physics, grid, damageState, dt = 1 / 6
         // 4. Bumper yaw deflection & chassis jolt (gated to genuine impacts > 0.8 m/s)
         if (impactSpd > 0.8) {
           const joltScale = clamp((impactSpd - 0.8) / 2.2, 0, 1);
-          const cross = fwdX * bestNz - fwdZ * bestNx;
+          const cross = fwdZ * bestNx - fwdX * bestNz;
           const yawImpulse = ((leverZ * cross * impactSpd * 0.11) + (localHitX * impactSpd * 0.035)) * joltScale;
           if (typeof physics.angularVel === 'number') {
             physics.angularVel = clamp(physics.angularVel + yawImpulse, -3.6, 3.6);
@@ -484,8 +553,9 @@ export function resolveObstacleCollisions(physics, grid, damageState, dt = 1 / 6
         }
         anyHit = true;
 
-        if (damageState && impactSpd > 2.2) {
-          damageState.applyImpact(severity, localHitX);
+        if (damageState && impactSpd > 2.2 && severity > bestDmgSeverity) {
+          bestDmgSeverity = severity;
+          bestDmgLocalHitX = localHitX;
         }
       } else {
         // Gentle rubbing push against obstacle while already sliding outward
@@ -497,10 +567,16 @@ export function resolveObstacleCollisions(physics, grid, damageState, dt = 1 / 6
     if (!passMoved) break;
   }
 
+  if (damageState && bestDmgSeverity > 0) {
+    damageState.applyImpact(bestDmgSeverity, bestDmgLocalHitX);
+  }
+
   if (anyHit && maxSeverity > 0.02) {
     physics.impactEvent = Math.max(physics.impactEvent || 0, maxSeverity);
     physics.speedMs = Math.hypot(vel.x, vel.z);
     physics.speedKmh = Math.round(physics.speedMs * 3.6);
+    physics.forwardSpeed = vel.x * fwdX + vel.z * fwdZ;
+    physics.lateralSpeed = vel.x * rightX + vel.z * rightZ;
     _obsHitOut.hit = true;
     _obsHitOut.severity = maxSeverity;
   }
@@ -530,8 +606,16 @@ export function resolveRivalCollision(physics, rivalPos, rivalYaw, rivalSpeedMs,
 
   const pos = physics.position;
   const vel = physics.velocity;
-  const pYaw = physics.yaw || 0;
-  const rYaw = rivalYaw || 0;
+  if (
+    !Number.isFinite(pos.x) || !Number.isFinite(pos.z) ||
+    !Number.isFinite(vel.x) || !Number.isFinite(vel.z) ||
+    !Number.isFinite(rivalPos.x) || !Number.isFinite(rivalPos.z)
+  ) {
+    return _rivalHitOut;
+  }
+  const pYaw = Number.isFinite(physics.yaw) ? physics.yaw : 0;
+  const rYaw = Number.isFinite(rivalYaw) ? rivalYaw : 0;
+  rivalSpeedMs = Number.isFinite(rivalSpeedMs) ? rivalSpeedMs : 0;
 
   const dxC = pos.x - rivalPos.x;
   const dzC = pos.z - rivalPos.z;
@@ -619,7 +703,7 @@ export function resolveRivalCollision(physics, rivalPos, rivalYaw, rivalSpeedMs,
     vel.z += hitNz * (jImp * 0.58);
 
     // Yaw deflection on front/rear quarter-panel hits
-    const cross = pFwdX * hitNz - pFwdZ * hitNx;
+    const cross = pFwdZ * hitNx - pFwdX * hitNz;
     const hitLever = hitSign * AXLE_HALF * cross;
     if (typeof physics.angularVel === 'number') {
       physics.angularVel = clamp(physics.angularVel + hitLever * impactSpd * 0.13, -3.5, 3.5);
@@ -636,11 +720,14 @@ export function resolveRivalCollision(physics, rivalPos, rivalYaw, rivalSpeedMs,
       damageState.applyImpact(severity * 0.72, localHitX);
     }
 
+    physics.forwardSpeed = vel.x * pFwdX + vel.z * pFwdZ;
+    physics.lateralSpeed = vel.x * pRightX + vel.z * pRightZ;
     physics.speedMs = Math.hypot(vel.x, vel.z);
     physics.speedKmh = Math.round(physics.speedMs * 3.6);
   } else {
-    // Keep slight lateral damping when scraping alongside rival
-    pushLat += -(hitNx * rRightX + hitNz * rRightZ) * (deepestPen * 0.45);
+    // Already separating: dampen residual lateral scrape without double-pushing penetration
+    vel.x *= 0.96;
+    vel.z *= 0.96;
   }
 
   _rivalHitOut.hit = true;

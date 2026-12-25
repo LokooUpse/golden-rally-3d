@@ -717,6 +717,9 @@ export function createRallyCar80s(THREE, options = {}) {
   // ==================== SCENE GRAPH & PBR-STYLE MATERIALS ====================
   const root = new THREE.Group();
   const bodyGroup = new THREE.Group();
+  bodyGroup.name = 'body_dyn';
+  bodyGroup.userData.noMerge = true;
+  bodyGroup.userData.animated = true;
   bodyGroup.position.y = 0.03;
   root.add(bodyGroup);
   const dynamicBodyPivots = [];
@@ -935,6 +938,11 @@ export function createRallyCar80s(THREE, options = {}) {
   const doorPivots = [];
   for (let side = -1; side <= 1; side += 2) {
     const dPivot = new THREE.Group();
+    if (!options.staticDoors) {
+      dPivot.name = side < 0 ? 'doorPivot_L' : 'doorPivot_R';
+      dPivot.userData.noMerge = true;
+      dPivot.userData.animated = true;
+    }
     dPivot.position.set(side * 0.82, 0.44, 0.72);
     bodyGroup.add(dPivot);
     doorPivots.push({ pivot: dPivot, side: side });
@@ -1047,9 +1055,9 @@ export function createRallyCar80s(THREE, options = {}) {
     dPivot.add(mirrorCap);
     addOutline(mirrorCap, 0.04);
     const mirrorFace = new THREE.Mesh(new THREE.PlaneGeometry(0.115, 0.068), chromeMat);
-    mirrorFace.position.set(side * 0.15, 0.625, -0.146);
-    mirrorFace.rotation.y = Math.PI + side * -0.18;
-    dPivot.add(mirrorFace);
+    mirrorFace.position.set(0, 0, -0.044);
+    mirrorFace.rotation.y = Math.PI;
+    mirrorCap.add(mirrorFace);
   }
 
   // =========================================================================
@@ -1231,6 +1239,13 @@ export function createRallyCar80s(THREE, options = {}) {
 
   const intMirror = new THREE.Mesh(createRoundedBoxGeo(0.22, 0.062, 0.028, 0.012, 0.006), rubberMat);
   intMirror.position.set(0, 1.375, 0.44);
+  const intMirrorFace = new THREE.Mesh(new THREE.PlaneGeometry(0.195, 0.048), chromeMat);
+  intMirrorFace.position.set(0, 0, -0.0155);
+  intMirrorFace.rotation.y = Math.PI;
+  intMirror.add(intMirrorFace);
+  const intMirrorStalk = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.010, 0.052, 8), darkTrimMat);
+  intMirrorStalk.position.set(0, 0.044, 0);
+  intMirror.add(intMirrorStalk);
   bodyGroup.add(intMirror);
   for (let sv = -1; sv <= 1; sv += 2) {
     const visor = new THREE.Mesh(createRoundedBoxGeo(0.42, 0.09, 0.016, 0.015, 0.004), alcantaraDashMat);
@@ -1312,6 +1327,8 @@ export function createRallyCar80s(THREE, options = {}) {
   antBead.scale.set(0.95, 1.35, 0.95);
   antBead.position.set(0, 0.262, -0.112);
   antBead.rotation.x = -0.40;
+  antPivotTip.userData.noMerge = true;
+  antPivotTip.userData.animated = true;
   antPivotTip.add(antBead);
   antPivotBase.add(antPivotTip);
   bodyGroup.add(antPivotBase);
@@ -2328,10 +2345,14 @@ export function createRallyCar80s(THREE, options = {}) {
   const headlightGlowMat = new THREE.MeshStandardMaterial({
     color: 0xfffef2, emissive: 0xfff2bb, emissiveIntensity: 1.9, roughness: 0.06
   });
+  const headlightGlowMatL = headlightGlowMat.clone();
+  const headlightGlowMatR = headlightGlowMat.clone();
   const glassCoverMat = new THREE.MeshStandardMaterial({
     map: headLensTex, color: 0xffffff, emissive: 0xfff2c2, emissiveIntensity: 1.15,
     roughness: 0.06, metalness: 0.14, transparent: true, opacity: 0.88
   });
+  const glassCoverMatL = glassCoverMat.clone();
+  const glassCoverMatR = glassCoverMat.clone();
   const frontTurnMat = new THREE.MeshStandardMaterial({
     map: ambLensTex, emissive: 0xff7a00, emissiveIntensity: 0.65, roughness: 0.18
   });
@@ -2359,11 +2380,13 @@ export function createRallyCar80s(THREE, options = {}) {
     bowl.position.set(hl * 0.54, 0.73, 2.032);
     bodyGroup.add(bowl);
 
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.038, isUltra ? 12 : 8, isUltra ? 10 : 6), headlightGlowMat);
+    const sideGlowMat = hl > 0 ? headlightGlowMatL : headlightGlowMatR;
+    const sideCoverMat = hl > 0 ? glassCoverMatL : glassCoverMatR;
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.038, isUltra ? 12 : 8, isUltra ? 10 : 6), sideGlowMat);
     bulb.position.set(hl * 0.54, 0.73, 2.034);
     bodyGroup.add(bulb);
 
-    const cover = new THREE.Mesh(createRoundedBoxGeo(0.28, 0.165, 0.016, 0.016, 0.004), glassCoverMat);
+    const cover = new THREE.Mesh(createRoundedBoxGeo(0.28, 0.165, 0.016, 0.016, 0.004), sideCoverMat);
     cover.position.set(hl * 0.54, 0.73, 2.046);
     bodyGroup.add(cover);
 
@@ -2399,11 +2422,11 @@ export function createRallyCar80s(THREE, options = {}) {
     podRef.position.set(px, 0.65, 2.125);
     bodyGroup.add(podRef);
 
-    const podBulb = new THREE.Mesh(new THREE.SphereGeometry(0.030, 12, 10), headlightGlowMat);
+    const podBulb = new THREE.Mesh(new THREE.SphereGeometry(0.030, 12, 10), px < 0 ? headlightGlowMatL : headlightGlowMatR);
     podBulb.position.set(px, 0.65, 2.120);
     bodyGroup.add(podBulb);
 
-    const podLens = new THREE.Mesh(new THREE.CircleGeometry(0.088, 24), glassCoverMat);
+    const podLens = new THREE.Mesh(new THREE.CircleGeometry(0.088, 24), px < 0 ? glassCoverMatL : glassCoverMatR);
     podLens.position.set(px, 0.65, 2.146);
     bodyGroup.add(podLens);
 
@@ -2533,18 +2556,22 @@ export function createRallyCar80s(THREE, options = {}) {
     color: 0x9aa2ad, roughness: 0.34, metalness: 0.78,
     emissive: 0xff4206, emissiveIntensity: 0.0
   });
+  rotorFrontMat.userData.preserveRef = true;
   const rotorRearMat = new THREE.MeshStandardMaterial({
     color: 0x9aa2ad, roughness: 0.34, metalness: 0.78,
     emissive: 0xff4206, emissiveIntensity: 0.0
   });
+  rotorRearMat.userData.preserveRef = true;
   const caliperFrontMat = new THREE.MeshStandardMaterial({
     color: cfg.caliperHex, roughness: 0.32, metalness: 0.24,
     emissive: 0xff5511, emissiveIntensity: 0.0
   });
+  caliperFrontMat.userData.preserveRef = true;
   const caliperRearMat = new THREE.MeshStandardMaterial({
     color: cfg.caliperHex, roughness: 0.32, metalness: 0.24,
     emissive: 0xff5511, emissiveIntensity: 0.0
   });
+  caliperRearMat.userData.preserveRef = true;
   const perchMat = matStd({ color: 0x1e66cc, roughness: 0.28, metalness: 0.65 });
   const wishboneMat = matStd({ color: 0x2c323c, roughness: 0.42, metalness: 0.62 });
 
@@ -2625,6 +2652,11 @@ export function createRallyCar80s(THREE, options = {}) {
         caliperGroup.add(bolt);
       }
 
+      strutTop.userData.noMerge = true; strutTop.userData.animated = true;
+      springPivot.userData.noMerge = true; springPivot.userData.animated = true;
+      lowPerch.userData.noMerge = true; lowPerch.userData.animated = true;
+      pistonRod.userData.noMerge = true; pistonRod.userData.animated = true;
+      armPivot.userData.noMerge = true; armPivot.userData.animated = true;
       suspAssemblies.push({ springPivot, lowPerch, pistonRod, armPivot, side: wc.side });
     }
 
@@ -2795,6 +2827,22 @@ export function createRallyCar80s(THREE, options = {}) {
     });
   }
 
+  for (let i = 0; i < dynamicBodyPivots.length; i++) {
+    const dp = dynamicBodyPivots[i];
+    if (dp) {
+      dp.userData.noMerge = true;
+      dp.userData.animated = true;
+    }
+  }
+  if (typeof wingPivot !== 'undefined' && wingPivot) {
+    wingPivot.userData.noMerge = true;
+    wingPivot.userData.animated = true;
+  }
+  if (typeof splitterPivot !== 'undefined' && splitterPivot) {
+    splitterPivot.userData.noMerge = true;
+    splitterPivot.userData.animated = true;
+  }
+
   if (mergeStatic) {
     const excludeSet = options.staticDoors ? new Set() : new Set(doorPivots.map(d => d.pivot));
     for (let i = 0; i < dynamicBodyPivots.length; i++) excludeSet.add(dynamicBodyPivots[i]);
@@ -2806,7 +2854,7 @@ export function createRallyCar80s(THREE, options = {}) {
     }
     for (let i = 0; i < dynamicBodyPivots.length; i++) {
       const dp = dynamicBodyPivots[i];
-      if (dp && dp !== shiftPodGroup) mergeGroupByMaterial(dp, null);
+      if (dp && dp !== shiftPodGroup) mergeGroupByMaterial(dp, dp === antPivotBase && antPivotTip ? new Set([antPivotTip]) : null);
     }
     for (let i = 0; i < wheels.length; i++) {
       const spinGrp = wheels[i];
@@ -2817,8 +2865,18 @@ export function createRallyCar80s(THREE, options = {}) {
     _deferredDisposeGeos.forEach(g => g.dispose());
     _deferredDisposeGeos.clear();
     outlineMeshes.length = 0;
+    brakeGlowMeshes.length = 0;
     root.traverse(function (obj) {
-      if (obj.isMesh && obj.material === outlineMat) outlineMeshes.push(obj);
+      if (!obj.isMesh) return;
+      if (obj.material === outlineMat) outlineMeshes.push(obj);
+      if (
+        obj.material === rotorFrontMat ||
+        obj.material === rotorRearMat ||
+        obj.material === caliperFrontMat ||
+        obj.material === caliperRearMat
+      ) {
+        brakeGlowMeshes.push(obj);
+      }
     });
   } else {
     root.traverse(function (obj) {
@@ -2849,9 +2907,15 @@ export function createRallyCar80s(THREE, options = {}) {
   function setOutline(visible) {
     for (let i = 0; i < outlineMeshes.length; i++) outlineMeshes[i].visible = visible;
   }
-  function setLights(on) {
-    headlightGlowMat.emissiveIntensity = on ? 1.9 : 0.05;
-    glassCoverMat.emissiveIntensity = on ? 1.15 : 0.02;
+  function setLights(on, brokenL = false, brokenR = false) {
+    const onL = on && !brokenL;
+    const onR = on && !brokenR;
+    headlightGlowMat.emissiveIntensity = (onL || onR) ? 1.9 : 0.05;
+    glassCoverMat.emissiveIntensity = (onL || onR) ? 1.15 : 0.02;
+    headlightGlowMatL.emissiveIntensity = onL ? 1.9 : 0.05;
+    glassCoverMatL.emissiveIntensity = onL ? 1.15 : 0.02;
+    headlightGlowMatR.emissiveIntensity = onR ? 1.9 : 0.05;
+    glassCoverMatR.emissiveIntensity = onR ? 1.15 : 0.02;
     frontTurnMat.emissiveIntensity = on ? 0.65 : 0.08;
   }
   function setBrakes(on) {
@@ -2885,12 +2949,25 @@ export function createRallyCar80s(THREE, options = {}) {
           seenGeo.add(obj.geometry);
           obj.geometry.dispose();
         }
-        if (obj.material && !seenMat.has(obj.material)) {
-          seenMat.add(obj.material);
-          obj.material.dispose();
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (let mi = 0; mi < mats.length; mi++) {
+          const mat = mats[mi];
+          if (mat && !seenMat.has(mat) && !mat.userData?.shared) {
+            seenMat.add(mat);
+            mat.dispose();
+          }
         }
       }
     });
+    if (headlightGlowMat && typeof headlightGlowMat.dispose === 'function') {
+      headlightGlowMat.dispose();
+    }
+    if (glassCoverMat && typeof glassCoverMat.dispose === 'function') {
+      glassCoverMat.dispose();
+    }
+    if (dashTex && typeof dashTex.dispose === 'function') {
+      dashTex.dispose();
+    }
     if (disposeSharedTextures) {
       _sharedTextureCache.forEach(pack => {
         Object.values(pack).forEach(t => { if (t && t.dispose) t.dispose(); });

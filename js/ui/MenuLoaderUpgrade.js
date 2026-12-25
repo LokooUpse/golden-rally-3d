@@ -10,7 +10,7 @@
 
 export const RALLY_LOADING_TIPS = [
   'Трейл-брейкинг: плавно отпускай тормоз на входе в поворот — загрузишь переднюю ось и заведёшь нос на апекс.',
-  'Launch Control на 3-2-1: держи газ в полу во время отсчёта и отпускай в зелёный для взрывного старта с букса.',
+  'Launch Control на 3-2-1: зажми ГАЗ + ТОРМОЗ (или ручник) во время отсчёта и отпусти тормоз на зелёный. Газ без тормоза — фальстарт +5.0с!',
   'Лужи и аквапланирование: не крути руль резко в воде — проходи глубокие участки прямо или на сбросе газа.',
   'Буст ALS (anti-lag): на выходе из шпильки держи турбину в зоне наддува, чтобы не терять тягу на гравии.',
   'Ручник в шпильках: короткий импульс перед апексом забрасывает корму — тут же выпрямляй руль и дави в пол.',
@@ -97,17 +97,20 @@ export async function copySeedToClipboard(seed, btnEl = null, opts = {}) {
       ta.style.top = '0';
       ta.style.opacity = '0';
       document.body.appendChild(ta);
-      ta.focus();
-      ta.select();
-      copied = Boolean(document.execCommand && document.execCommand('copy'));
-      document.body.removeChild(ta);
+      try {
+        ta.focus();
+        ta.select();
+        copied = Boolean(document.execCommand && document.execCommand('copy'));
+      } finally {
+        if (ta.parentNode) ta.parentNode.removeChild(ta);
+      }
     } catch (_) {
       copied = false;
     }
   }
 
-  if (btnEl && typeof btnEl.textContent === 'string') {
-    if (!btnEl.dataset.origLabel) {
+  if (btnEl && typeof btnEl.textContent === 'string' && btnEl.dataset && btnEl.classList) {
+    if (btnEl.dataset.origLabel === undefined) {
       btnEl.dataset.origLabel = btnEl.textContent;
     }
     if (!btnEl.dataset.origTitle && btnEl.title) {
@@ -178,9 +181,10 @@ function pluralizeRunsRu(count) {
 
 function defaultFormatTime(sec) {
   const sTotal = Math.max(0, Number(sec) || 0);
-  const m = Math.floor(sTotal / 60);
-  const s = Math.floor(sTotal % 60);
-  const cs = Math.floor((sTotal * 100) % 100);
+  const totalCs = Math.round(sTotal * 100);
+  const m = Math.floor(totalCs / 6000);
+  const s = Math.floor((totalCs % 6000) / 100);
+  const cs = totalCs % 100;
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
 }
 
@@ -386,7 +390,7 @@ const UPGRADE_CSS = `
  * @returns {HTMLStyleElement|null}
  */
 export function injectMenuLoaderStyles() {
-  return; // Superseded by v6.3 native Menu & Loader UI
+  return null; // Superseded by v6.3 native Menu & Loader UI
   if (typeof document === 'undefined' || !document.head) return null;
   const existing = document.getElementById(STYLE_ELEMENT_ID);
   if (existing) return existing;

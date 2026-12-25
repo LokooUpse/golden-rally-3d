@@ -15,16 +15,18 @@ const MEDAL_META = {
 
 function defaultFormatTime(sec) {
   if (!Number.isFinite(sec) || sec < 0) return '--:--.--';
-  const m = Math.floor(sec / 60);
-  const s = Math.floor(sec % 60);
-  const cs = Math.floor((sec * 100) % 100);
+  const totalCs = Math.round(sec * 100);
+  const m = Math.floor(totalCs / 6000);
+  const s = Math.floor((totalCs % 6000) / 100);
+  const cs = totalCs % 100;
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
 }
 
 function defaultFormatDelta(deltaSec) {
   if (!Number.isFinite(deltaSec)) return '';
-  const sign = deltaSec <= 0 ? '' : '+';
-  return `${sign}${deltaSec.toFixed(2)}с`;
+  const v = Math.abs(deltaSec) < 0.005 ? 0 : deltaSec;
+  const sign = v <= 0 ? '' : '+';
+  return `${sign}${v.toFixed(2)}с`;
 }
 
 function escapeHtml(value) {
@@ -119,7 +121,8 @@ export class RaceTelemetry {
   }
 
   setFalseStartPenalty(sec) {
-    this.falseStartPenaltySec = Math.max(0, Number(sec) || 0);
+    const v = Number(sec);
+    this.falseStartPenaltySec = Number.isFinite(v) && v > 0 ? v : 0;
   }
 
   getSummary(totalTimeSec, trackLenMeters) {

@@ -92,13 +92,38 @@ export class CartoonActionVFX {
     this.setMood(options.mood || 'golden');
   }
 
+  _createToonRamp() {
+    const THREE = this.THREE;
+    if (this._toonRamp) return this._toonRamp;
+    const data = new Uint8Array([92, 92, 92, 255, 188, 188, 188, 255, 255, 255, 255, 255]);
+    const tex = new THREE.DataTexture(data, 3, 1, THREE.RGBAFormat);
+    tex.minFilter = THREE.NearestFilter;
+    tex.magFilter = THREE.NearestFilter;
+    tex.generateMipmaps = false;
+    tex.needsUpdate = true;
+    this._toonRamp = tex;
+    return tex;
+  }
+
   _initToonDust() {
     const THREE = this.THREE;
-    const geo = new THREE.IcosahedronGeometry(0.52, 1);
+    // Sculpted organic multi-lobe cloud puff (smooth cel-shaded billows instead of faceted polygon balls)
+    const geo = new THREE.SphereGeometry(0.38, 12, 9);
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      const lobe = 1.0
+        + 0.19 * Math.sin(x * 7.2 + y * 5.4)
+        + 0.14 * Math.cos(z * 6.8 - y * 6.1)
+        + 0.10 * Math.sin(x * 11.5 - z * 9.2);
+      pos.setXYZ(i, x * lobe * 1.12, y * lobe * 0.86, z * lobe * 1.08);
+    }
+    geo.computeVertexNormals();
     const mat = new THREE.MeshToonMaterial({
       color: 0xffffff,
+      gradientMap: this._createToonRamp(),
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.78,
     });
     this._dustMesh = new THREE.InstancedMesh(geo, mat, DUST_COUNT);
     this._dustMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -130,13 +155,22 @@ export class CartoonActionVFX {
 
   _initToonWater() {
     const THREE = this.THREE;
-    const geo = new THREE.OctahedronGeometry(0.22, 0);
-    // Elongate into a chunky cartoon water droplet
-    geo.scale(0.85, 1.45, 0.85);
+    // Smooth sculpted liquid teardrop profile via LatheGeometry (zero diamond/octahedron facets!)
+    const pts = [];
+    const steps = 10;
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps; // 0 = rounded bottom, 1 = tapered tip
+      const y = (t - 0.36) * 0.24;
+      const r = Math.sin(Math.pow(t, 0.62) * Math.PI) * 0.088 * (1.0 - t * 0.25);
+      pts.push(new THREE.Vector2(Math.max(0.001, r), y));
+    }
+    const geo = new THREE.LatheGeometry(pts, 12);
+    geo.computeVertexNormals();
     const mat = new THREE.MeshToonMaterial({
       color: 0xffffff,
+      gradientMap: this._createToonRamp(),
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.88,
     });
     this._waterMesh = new THREE.InstancedMesh(geo, mat, WATER_COUNT);
     this._waterMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -376,6 +410,17 @@ export class CartoonActionVFX {
       }
       this._waterMesh.instanceColor.needsUpdate = true;
     }
+    // Refresh dust puff colors for active & pooled puffs
+    if (this._dustMesh && this._dustMesh.instanceColor) {
+      const cA = new THREE.Color(this._palette.dustColor);
+      const cB = new THREE.Color(this._palette.dustShadow);
+      for (let i = 0; i < DUST_COUNT; i++) {
+        const p = this._dustParticles[i];
+        this._tmpColor.copy(cA).lerp(cB, p ? (p.tint || 0) : 0);
+        this._dustMesh.setColorAt(i, this._tmpColor);
+      }
+      this._dustMesh.instanceColor.needsUpdate = true;
+    }
   }
 
   _spawnDust(x, y, z, vx, vy, vz, scale) {
@@ -441,18 +486,20 @@ export class CartoonActionVFX {
     const puddleIntensity = physics ? (physics.puddleSplashIntensity || 0) : 0;
     const turboBoost = physics ? (physics.turboBoost || 0) : 0;
 
+    const tierScale = this._qualityTier === 0 ? 0.4 : (this._qualityTier === 1 ? 0.7 : 1.0);
+
     // 1) Emit cartoon billowing drift dust
     if (rearWheels && rearWheels.length >= 2 && !isAirborne && speedMs > 4.5) {
       const driftFactor = Math.max(0, Math.min(1, (driftDeg - 6) / 28));
       const accelFactor = state.input && state.input.throttle > 0.6 && speedMs < 24 ? 0.35 : 0;
-      const emitRate = (driftFactor * 34 + accelFactor * 10) * (puddleIntensity > 0.2 ? 0.25 : 1.0);
+      const emitRate = (driftFactor * 34 + accelFactor * 10) * (puddleIntensity > 0.2 ? 0.25 : 1.0) * tierScale;
       if (emitRate > 1) {
         this._dustEmitAccum += clampedDt * emitRate;
         while (this._dustEmitAccum >= 1) {
           this._dustEmitAccum -= 1;
           const wPos = rearWheels[this._dustCursor & 1];
           if (wPos && Number.isFinite(wPos.x)) {
-            const puffScale = 0.58 + driftFactor * 0.72 + Math.random() * 0.28;
+            const puffScale = 0.44 + driftFactor * 0.52 + Math.random() * 0.22;
             this._spawnDust(wPos.x, wPos.y, wPos.z, 0, 0.35, 0, puffScale);
           }
         }
@@ -461,7 +508,7 @@ export class CartoonActionVFX {
 
     // 2) Emit chunky cartoon puddle water droplets
     if (rearWheels && rearWheels.length >= 2 && !isAirborne && puddleIntensity > 0.12 && speedMs > 3.5) {
-      const dropRate = 18 + puddleIntensity * 42;
+      const dropRate = (18 + puddleIntensity * 42) * tierScale;
       const speedFactor = Math.max(0.55, Math.min(1.5, speedMs / 24));
       this._waterEmitAccum += clampedDt * dropRate;
       while (this._waterEmitAccum >= 1) {
@@ -544,10 +591,33 @@ export class CartoonActionVFX {
     if (waterDirty) this._waterMesh.instanceMatrix.needsUpdate = true;
 
     this._ensureV72OverlayState();
-    this._backfireGroup.visible = false;
 
     const isBoosting = Boolean(physics && physics.isBoosting);
     const alsPulse = physics ? (physics.alsPopPulse || 0) : 0;
+    const backfireActive = (alsPulse > 0.25) || Boolean(physics && physics.backfireTimer > 0.04);
+    if (backfireActive && this._backfireCooldown <= 0) {
+      this._backfireLife = 0.14;
+      this._backfireCooldown = 0.11;
+    }
+    if (this._backfireLife > 0) {
+      this._backfireLife = Math.max(0, this._backfireLife - clampedDt);
+      const tBf = this._backfireLife / 0.14;
+      const pivot = exhaustPivot || state.carMesh?.userData?.exhaustPivot || null;
+      const cam = state.camera || null;
+      if (pivot && typeof pivot.getWorldPosition === 'function') {
+        pivot.getWorldPosition(this._tmpPos);
+      } else if (physics && physics.position) {
+        const sy = Math.sin(physics.yaw || 0), cy = Math.cos(physics.yaw || 0);
+        this._tmpPos.set(physics.position.x + sy * 2.02, physics.position.y + 0.30, physics.position.z + cy * 2.02);
+      }
+      this._backfireGroup.position.copy(this._tmpPos);
+      if (cam && cam.position) this._backfireGroup.lookAt(cam.position);
+      const sc = (0.45 + 0.85 * Math.sin(tBf * Math.PI)) * (isBoosting ? 1.25 : 0.95);
+      this._backfireGroup.scale.set(sc, sc, sc);
+      this._backfireGroup.visible = true;
+    } else {
+      this._backfireGroup.visible = false;
+    }
     const impactEv = physics ? (physics.impactEvent || 0) : 0;
     const landingImpact = state?.landingImpact || 0;
     const absSlip = physics ? Math.abs(physics.signedSlipDeg || 0) : 0;
@@ -591,7 +661,9 @@ export class CartoonActionVFX {
     const h = this._canvas.height;
     const hasActiveOverlay = (sun2d && sun2d.visible && sun2d.intensity > 0.04 && this._qualityTier !== 0)
       || speedKmh > 65 || turboBoost > 0.25 || isBoosting || isAirborne || alsPulse > 0.05
-      || (this._impactRingLife > 0) || (this._comicPopups && this._comicPopups.some((p) => p.active));
+      || this._speedLineIntensity > 0.025 || this._warpIntensity > 0.02
+      || Boolean(this._impactRing && this._impactRing.active)
+      || Boolean(this._popupPool && this._popupPool.some((p) => p.active));
     if (!hasActiveOverlay) {
       if (this._overlayDirty) {
         ctx.clearRect(0, 0, w, h);
@@ -860,6 +932,23 @@ export class CartoonActionVFX {
     }
     this._waterMesh.instanceMatrix.needsUpdate = true;
 
+    this._warpIntensity = 0;
+    this._driftHoldSec = 0;
+    this._prevBoosting = false;
+    this._prevAirbornePopup = false;
+    if (this._impactRing) {
+      this._impactRing.active = false;
+      this._impactRing.age = 0;
+    }
+    if (this._popupPool) {
+      for (let i = 0; i < this._popupPool.length; i++) {
+        this._popupPool[i].active = false;
+        this._popupPool[i].age = 0;
+      }
+    }
+    if (this._popupCooldowns) {
+      for (const k in this._popupCooldowns) this._popupCooldowns[k] = 0;
+    }
     if (this._ctx && this._canvas) {
       this._ctx.clearRect(0, 0, this._canvas.width, this._canvas.height);
     }
@@ -881,16 +970,26 @@ export class CartoonActionVFX {
     }
     if (this._backfireGroup) {
       this.scene.remove(this._backfireGroup);
+      const disposedGeos = new Set();
       this._backfireGroup.traverse((obj) => {
-        if (obj.geometry) obj.geometry.dispose();
+        if (obj.geometry && !disposedGeos.has(obj.geometry)) {
+          disposedGeos.add(obj.geometry);
+          obj.geometry.dispose();
+        }
       });
       if (this._backfireOuterMat) this._backfireOuterMat.dispose();
       if (this._backfireInnerMat) this._backfireInnerMat.dispose();
       if (this._backfireInkMat) this._backfireInkMat.dispose();
     }
+    if (this._toonRamp) {
+      this._toonRamp.dispose();
+      this._toonRamp = null;
+    }
     if (this._ctx && this._canvas) {
       this._ctx.clearRect(0, 0, this._canvas.width, this._canvas.height);
     }
+    this._ctx = null;
+    this._canvas = null;
   }
 }
 

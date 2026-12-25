@@ -24,6 +24,10 @@ export class RallyAudio {
     this._impactCooldown = 0;
     this._pebbleCooldown = 0;
     this._splashCooldown = 0;
+    this._landingCooldown = 0;
+    this._shiftCooldown = 0;
+    this._prevThunder = 0;
+    this._suspendTimer = null;
   }
 
   _bindAutoCleanup(src, nodes) {
@@ -39,8 +43,12 @@ export class RallyAudio {
   }
 
   unlock() {
-    if (this.unlocked) {
-      if (this.ctx && this.ctx.state === 'suspended') {
+    if (this.ctx && this.ctx.state === 'closed') {
+      this.unlocked = false;
+      this.ctx = null;
+    }
+    if (this.unlocked && this.ctx) {
+      if (!this.paused && this.ctx.state === 'suspended') {
         this.ctx.resume().catch(() => {});
       }
       return;
@@ -204,39 +212,56 @@ export class RallyAudio {
 
       this.unlocked = true;
     } catch (_) {
-      // Ignore if browser blocks audio
+      if (this.ctx) {
+        try { this.ctx.close(); } catch (__) {}
+        this.ctx = null;
+      }
+      this.unlocked = false;
     }
   }
 
   setVolume(vol) {
     this.volume = Math.max(0, Math.min(1, Number(vol) || 0));
-    if (this.master && this.ctx) {
-      this.master.gain.setTargetAtTime((this.muted || this.paused) ? 0 : (0.48 * this.volume), this.ctx.currentTime, 0.04);
+    if (this.master && this.ctx && this.ctx.state !== 'closed') {
+      this.master.gain.setTargetAtTime((this.muted || this.paused) ? 0 : (0.50 * this.volume), this.ctx.currentTime, 0.04);
     }
     return this.volume;
   }
 
   setMuted(muted) {
     this.muted = !!muted;
-    if (this.master && this.ctx) {
-      this.master.gain.setTargetAtTime((this.muted || this.paused) ? 0 : (0.48 * this.volume), this.ctx.currentTime, 0.04);
+    if (this.master && this.ctx && this.ctx.state !== 'closed') {
+      this.master.gain.setTargetAtTime((this.muted || this.paused) ? 0 : (0.50 * this.volume), this.ctx.currentTime, 0.04);
     }
     return this.muted;
   }
 
   setPaused(paused) {
     this.paused = !!paused;
-    if (this.master && this.ctx) {
-      this.master.gain.setTargetAtTime((this.muted || this.paused) ? 0 : (0.48 * this.volume), this.ctx.currentTime, 0.05);
+    if (this._suspendTimer !== null) {
+      clearTimeout(this._suspendTimer);
+      this._suspendTimer = null;
+    }
+    if (this.master && this.ctx && this.ctx.state !== 'closed') {
+      const ctx = this.ctx;
+      this.master.gain.setTargetAtTime((this.muted || this.paused) ? 0 : (0.50 * this.volume), ctx.currentTime, 0.035);
       try {
-        if (this.paused && this.ctx.state === 'running') this.ctx.suspend().catch(() => {});
-        else if (!this.paused && this.unlocked && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+        if (this.paused && ctx.state === 'running') {
+          this._suspendTimer = setTimeout(() => {
+            this._suspendTimer = null;
+            if (this.paused && this.ctx === ctx && ctx.state === 'running') {
+              ctx.suspend().catch(() => {});
+            }
+          }, 140);
+        } else if (!this.paused && this.unlocked && ctx.state === 'suspended') {
+          ctx.resume().catch(() => {});
+        }
       } catch (_) {}
     }
   }
 
   _triggerBackfirePop() {
-    if (!this.unlocked || this.muted || this.paused || !this.ctx || !this.noiseBuf) return;
+    if (!this.unlocked || this.muted || this.paused || (!this.ctx || this.ctx.state === 'closed') || !this.noiseBuf) return;
     const now = this.ctx.currentTime;
     // Punchy double-pop rally exhaust crackle ("POP-pop!")
     const pops = [
@@ -268,7 +293,7 @@ export class RallyAudio {
   }
 
   _triggerBovFlutter() {
-    if (!this.unlocked || this.muted || this.paused || !this.ctx || !this.noiseBuf) return;
+    if (!this.unlocked || this.muted || this.paused || (!this.ctx || this.ctx.state === 'closed') || !this.noiseBuf) return;
     const now = this.ctx.currentTime;
     // Signature Group B 5-pulse decaying turbo flutter ("stu-tu-tu-tu-tu")
     for (let k = 0; k < 5; k++) {
@@ -296,7 +321,7 @@ export class RallyAudio {
   }
 
   _triggerGravelPebble(speedNorm) {
-    if (!this.unlocked || this.muted || this.paused || !this.ctx || !this.noiseBuf) return;
+    if (!this.unlocked || this.muted || this.paused || (!this.ctx || this.ctx.state === 'closed') || !this.noiseBuf) return;
     const now = this.ctx.currentTime;
     const src = this.ctx.createBufferSource();
     src.buffer = this.noiseBuf;
@@ -305,7 +330,8 @@ export class RallyAudio {
     flt.frequency.value = 2400 + Math.random() * 2400;
     flt.Q.value = 5.5;
     const g = this.ctx.createGain();
-    const vol = (0.045 + Math.random() * 0.055) * Math.min(1, speedNorm);
+    const safeNorm = Math.max(0, Math.min(1, Number.isFinite(speedNorm) ? speedNorm : 0));
+    const vol = Math.max(0.001, (0.045 + Math.random() * 0.055) * safeNorm);
     g.gain.setValueAtTime(vol, now);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.028);
     src.connect(flt);
@@ -316,9 +342,9 @@ export class RallyAudio {
   }
 
   _triggerPuddleSplash(intensity) {
-    if (!this.unlocked || this.muted || this.paused || !this.ctx || !this.noiseBuf) return;
+    if (!this.unlocked || this.muted || this.paused || (!this.ctx || this.ctx.state === 'closed') || !this.noiseBuf) return;
     const now = this.ctx.currentTime;
-    const s = Math.max(0.2, Math.min(1, intensity));
+    const s = Math.max(0.2, Math.min(1, Number.isFinite(intensity) ? intensity : 0.5));
     const src = this.ctx.createBufferSource();
     src.buffer = this.noiseBuf;
     const flt = this.ctx.createBiquadFilter();
@@ -339,7 +365,7 @@ export class RallyAudio {
   }
 
   playImpact(intensity = 0.5) {
-    if (!this.unlocked || this.muted || this.paused || !this.ctx || !this.noiseBuf) return;
+    if (!this.unlocked || this.muted || this.paused || (!this.ctx || this.ctx.state === 'closed') || !this.noiseBuf) return;
     const now = this.ctx.currentTime;
     const s = Math.min(1, Math.max(0.15, Number(intensity) || 0.5));
 
@@ -382,7 +408,7 @@ export class RallyAudio {
   }
 
   triggerLandingThump(strength = 0.65) {
-    if (!this.unlocked || this.muted || this.paused || !this.ctx) return;
+    if (!this.unlocked || this.muted || this.paused || !this.ctx || this.ctx.state === 'closed') return;
     const now = this.ctx.currentTime;
     const s = Math.min(1, Math.max(0.2, Number(strength) || 0.5));
 
@@ -439,7 +465,7 @@ export class RallyAudio {
   }
 
   triggerThunder(strength = 0.8) {
-    if (!this.unlocked || this.muted || this.paused || !this.ctx || !this.noiseBuf) return;
+    if (!this.unlocked || this.muted || this.paused || (!this.ctx || this.ctx.state === 'closed') || !this.noiseBuf) return;
     const now = this.ctx.currentTime;
     const s = Math.max(0.3, Math.min(1.0, Number(strength) || 0.8));
 
@@ -481,7 +507,7 @@ export class RallyAudio {
   }
 
   _triggerShiftClunk(dir) {
-    if (!this.unlocked || this.muted || !this.ctx) return;
+    if (!this.unlocked || this.muted || this.paused || !this.ctx || this.ctx.state === 'closed') return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     osc.type = 'square';
@@ -502,35 +528,40 @@ export class RallyAudio {
   }
 
   update(dt, physics, stageId = 'canyon', throttle = 0) {
-    if (!this.unlocked || !this.ctx) return;
-    if (this._bovCooldown > 0) this._bovCooldown -= dt;
-    if (this._impactCooldown > 0) this._impactCooldown -= dt;
-    if (this._pebbleCooldown > 0) this._pebbleCooldown -= dt;
-    if (this._splashCooldown > 0) this._splashCooldown -= dt;
+    if (!this.unlocked || !this.ctx || this.ctx.state === 'closed' || this.muted || this.paused) return;
+    const safeDt = Number.isFinite(dt) && dt > 0 ? Math.min(0.1, dt) : 0;
+    if (this._bovCooldown > 0) this._bovCooldown -= safeDt;
+    if (this._impactCooldown > 0) this._impactCooldown -= safeDt;
+    if (this._pebbleCooldown > 0) this._pebbleCooldown -= safeDt;
+    if (this._splashCooldown > 0) this._splashCooldown -= safeDt;
+    if (this._landingCooldown > 0) this._landingCooldown -= safeDt;
+    if (this._shiftCooldown > 0) this._shiftCooldown -= safeDt;
 
     const now = this.ctx.currentTime;
-    const rpmNorm = Math.max(0, Math.min(1, (physics.rpm - 1200) / 6300));
+    const safeRpm = Number.isFinite(physics.rpm) ? physics.rpm : 1200;
+    const safeThrottle = Number.isFinite(throttle) ? Math.max(0, Math.min(1, throttle)) : 0;
+    const rpmNorm = Math.max(0, Math.min(1, (safeRpm - 1200) / 6300));
 
     const ap = physics.vehicleSpec?.audio || {};
-    const pitchMul = ap.enginePitchMul ?? 1.0;
-    const turboAudioScale = ap.turboScale ?? 1.0;
-    const gbAudioScale = ap.gearboxScale ?? 1.0;
+    const pitchMul = Number.isFinite(ap.enginePitchMul) ? ap.enginePitchMul : 1.0;
+    const turboAudioScale = Number.isFinite(ap.turboScale) ? ap.turboScale : 1.0;
+    const gbAudioScale = Number.isFinite(ap.gearboxScale) ? ap.gearboxScale : 1.0;
 
     // Engine fundamental pitch (4-cyl firing frequency ~ rpm/30 Hz)
-    const baseHz = Math.max(32, (physics.rpm / 30) * 0.92 * pitchMul);
+    const baseHz = Math.max(32, (safeRpm / 30) * 0.92 * pitchMul);
     this.osc1.frequency.setTargetAtTime(baseHz, now, 0.03);
     this.osc2.frequency.setTargetAtTime(baseHz * 1.505, now, 0.03);
     this.oscSub.frequency.setTargetAtTime(baseHz * 0.5, now, 0.03);
 
     const cutDuck = (physics.shiftCutTimer > 0 || physics.revLimiterCut > 0) ? 0.35 : 1.0;
-    const load = 0.28 + throttle * 0.52 + rpmNorm * 0.20;
-    this.engFilter.frequency.setTargetAtTime(240 + rpmNorm * 1150 + throttle * 480, now, 0.04);
+    const load = 0.28 + safeThrottle * 0.52 + rpmNorm * 0.20;
+    this.engFilter.frequency.setTargetAtTime(240 + rpmNorm * 1150 + safeThrottle * 480, now, 0.04);
     this.engGain.gain.setTargetAtTime(0.24 * load * cutDuck, now, 0.03);
 
     // Group B Turbo whine (muted on naturally-aspirated Classic RWD)
-    const boost = physics.turboBoost || 0;
+    const boost = Math.max(0, Number.isFinite(physics.turboBoost) ? physics.turboBoost : 0);
     this.turboOsc.frequency.setTargetAtTime(1200 + boost * 3100 + rpmNorm * 650, now, 0.035);
-    this.turboGain.gain.setTargetAtTime(Math.pow(boost, 1.25) * 0.055 * (0.45 + throttle * 0.55) * turboAudioScale, now, 0.035);
+    this.turboGain.gain.setTargetAtTime(Math.pow(boost, 1.25) * 0.055 * (0.45 + safeThrottle * 0.55) * turboAudioScale, now, 0.035);
 
     // Group B straight-cut sequential gearbox whine (scales with speed & gear ratio; audible on throttle + lift-off decel)
     if (this.gearboxOsc && this.gearboxHarmOsc && this.gearboxFilter && this.gearboxGain) {
@@ -542,7 +573,7 @@ export class RallyAudio {
       const whineHz = Math.max(180, Math.min(2800, 140 + speedMs * gearRatio * 18.5));
       const filterHz = Math.max(520, Math.min(4600, whineHz * 1.48));
       const speedGate = Math.max(0, Math.min(1, (speedMs - 2.0) / 10.0));
-      const decelBoost = throttle < 0.15 ? 0.85 : (0.68 + throttle * 0.32);
+      const decelBoost = safeThrottle < 0.15 ? 0.85 : (0.68 + safeThrottle * 0.32);
       const airScale = physics.isAirborne ? 0.55 : 1.0;
       const whineGain = speedGate * decelBoost * airScale * cutDuck * gbAudioScale * (0.042 + Math.min(0.038, speedMs / 1050));
 
@@ -570,8 +601,14 @@ export class RallyAudio {
       this.playImpact(physics.impactEvent);
       this._impactCooldown = 0.18;
     }
-    if (physics.landingEvent > 0.12) this.triggerLandingThump(physics.landingEvent);
-    if (physics.shiftEvent !== 0 && physics.shiftEvent !== undefined) this._triggerShiftClunk(physics.shiftEvent);
+    if (physics.landingEvent > 0.12 && this._landingCooldown <= 0) {
+      this.triggerLandingThump(physics.landingEvent);
+      this._landingCooldown = 0.28;
+    }
+    if (typeof physics.shiftEvent === 'number' && physics.shiftEvent !== 0 && this._shiftCooldown <= 0) {
+      this._triggerShiftClunk(physics.shiftEvent);
+      this._shiftCooldown = 0.14;
+    }
 
     // Airborne wind rush (swells during big rally jumps)
     if (this.windGain && this.windFilter) {
@@ -604,32 +641,40 @@ export class RallyAudio {
       this.rainFilter.frequency.setTargetAtTime(1150 + rain * 1100, now, 0.08);
       this.rainGain.gain.setTargetAtTime(rainTarget, now, 0.08);
     }
-    if (physics.weatherThunder && physics.weatherThunder > 0.05) {
-      this.triggerThunder(physics.weatherThunder);
-      physics.weatherThunder = 0;
+    const curThunder = physics.weatherThunder || 0;
+    if (curThunder > 0.05 && this._prevThunder <= 0.05) {
+      this.triggerThunder(curThunder);
     }
+    this._prevThunder = curThunder;
 
-    // Tire scrub / gravel roost noise
-    const maxSpin = physics.wheelSlipRatio
-      ? Math.max(...physics.wheelSlipRatio.map((v) => Math.abs(v)))
-      : 0;
-    const slipIntensity = Math.min(1, (physics.driftAngleDeg / 26) * 0.75 + Math.min(1, maxSpin * 0.85) * 0.5 + (physics.isHandbraking ? 0.6 : 0));
-    const speedFactor = Math.min(1, physics.speedMs / 16);
+    // Tire scrub / gravel roost noise (zero-alloc loop)
+    let maxSpin = 0;
+    if (physics.wheelSlipRatio) {
+      for (let i = 0; i < physics.wheelSlipRatio.length; i++) {
+        const av = Math.abs(physics.wheelSlipRatio[i]);
+        if (av > maxSpin) maxSpin = av;
+      }
+    }
+    const safeDriftDeg = Number.isFinite(physics.driftAngleDeg) ? Math.abs(physics.driftAngleDeg) : 0;
+    const slipIntensity = Math.min(1, (safeDriftDeg / 26) * 0.75 + Math.min(1, maxSpin * 0.85) * 0.5 + (physics.isHandbraking ? 0.6 : 0));
+    const safeSpeedMs = Math.max(0, Number.isFinite(physics.speedMs) ? physics.speedMs : 0);
+    const speedFactor = Math.min(1, safeSpeedMs / 16);
 
     if (stageId === 'canyon' || physics.offRoad) {
       // Progressive gravel grip-limit audio: light roll + distinct crunch/pitch rise past 5 deg slip + off-road rumble
-      const gravelRoll = Math.min(0.14, (physics.speedMs / 38) * 0.14);
-      const edgeCue = Math.max(0, Math.min(1, (physics.driftAngleDeg - 4.5) / 14));
+      const gravelRoll = Math.min(0.14, (safeSpeedMs / 38) * 0.14);
+      const edgeCue = Math.max(0, Math.min(1, (safeDriftDeg - 4.5) / 14));
       const offRoadBoost = physics.offRoad ? 0.11 : 0;
-      const puddleBoost = (physics.puddleSplashIntensity || 0) * 0.28;
+      const safePuddle = Number.isFinite(physics.puddleSplashIntensity) ? Math.max(0, Math.min(1, physics.puddleSplashIntensity)) : 0;
+      const puddleBoost = safePuddle * 0.28;
       const vol = (physics.isAirborne ? 0 : (gravelRoll + edgeCue * 0.22 + slipIntensity * 0.24 + offRoadBoost + puddleBoost)) * speedFactor;
-      const wetFreqShift = (physics.puddleSplashIntensity || 0) * 950;
+      const wetFreqShift = safePuddle * 950;
       this.scrubFilter.frequency.setTargetAtTime(560 + edgeCue * 420 + slipIntensity * 620 + wetFreqShift, now, 0.04);
       this.scrubFilter.Q.setTargetAtTime(1.0 + edgeCue * 1.2, now, 0.05);
       this.scrubGain.gain.setTargetAtTime(vol, now, 0.035);
     } else if (stageId === 'coastal') {
       // Progressive tarmac tire scrub -> squeal right as tires approach grip limit (5+ deg)
-      const edgeCue = Math.max(0, Math.min(1, (physics.driftAngleDeg - 5.0) / 15));
+      const edgeCue = Math.max(0, Math.min(1, (safeDriftDeg - 5.0) / 15));
       const vol = (physics.isAirborne ? 0 : Math.max(edgeCue * 0.16, Math.max(0, slipIntensity - 0.15) * 0.26)) * speedFactor;
       this.scrubFilter.frequency.setTargetAtTime(1480 + edgeCue * 360 + slipIntensity * 520, now, 0.035);
       this.scrubFilter.Q.setTargetAtTime(3.8 + edgeCue * 2.2, now, 0.04);
@@ -641,5 +686,34 @@ export class RallyAudio {
       this.scrubFilter.Q.setTargetAtTime(2.2, now, 0.05);
       this.scrubGain.gain.setTargetAtTime(vol, now, 0.04);
     }
+  }
+
+  dispose() {
+    this.paused = true;
+    this.unlocked = false;
+    if (this._suspendTimer !== null) {
+      clearTimeout(this._suspendTimer);
+      this._suspendTimer = null;
+    }
+    const sources = [
+      this.osc1, this.osc2, this.oscSub, this.turboOsc,
+      this.gearboxOsc, this.gearboxHarmOsc,
+      this.scrubSrc, this.windSrc, this.rainSrc,
+    ];
+    for (const s of sources) {
+      if (!s) continue;
+      try { if (typeof s.stop === 'function') s.stop(); } catch (_) {}
+      try { if (typeof s.disconnect === 'function') s.disconnect(); } catch (_) {}
+    }
+    this.osc1 = this.osc2 = this.oscSub = this.turboOsc = null;
+    this.gearboxOsc = this.gearboxHarmOsc = null;
+    this.scrubSrc = this.windSrc = this.rainSrc = null;
+    this.master = this.compressor = this.noiseBuf = null;
+    try {
+      if (this.ctx && typeof this.ctx.close === 'function') {
+        this.ctx.close().catch(() => {});
+      }
+    } catch (_) {}
+    this.ctx = null;
   }
 }

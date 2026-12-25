@@ -45,10 +45,10 @@ function writeStorage(data) {
 }
 
 function formatTime(sec = 0) {
-  const safe = Math.max(0, Number(sec) || 0);
-  const mins = Math.floor(safe / 60);
-  const rem = safe - mins * 60;
-  return `${mins}:${rem.toFixed(2).padStart(5, '0')}`;
+  const totalCs = Math.round(Math.max(0, Number(sec) || 0) * 100);
+  const mins = Math.floor(totalCs / 6000);
+  const remCs = totalCs % 6000;
+  return `${String(mins).padStart(2, '0')}:${(remCs / 100).toFixed(2).padStart(5, '0')}`;
 }
 
 export class PilotProfile {
@@ -60,13 +60,17 @@ export class PilotProfile {
     const base = defaultProfile();
     const saved = readStorage();
     if (!saved || typeof saved !== 'object') return base;
+    const safeInt = (val, min, fallback) => {
+      const n = Number(val);
+      return Number.isFinite(n) ? Math.max(min, Math.min(1e9, Math.floor(n))) : fallback;
+    };
     return {
-      level: Math.max(1, Math.floor(Number(saved.level) || 1)),
-      xp: Math.max(0, Math.floor(Number(saved.xp) || 0)),
-      totalScore: Math.max(0, Math.floor(Number(saved.totalScore) || 0)),
-      stagesCompleted: Math.max(0, Math.floor(Number(saved.stagesCompleted) || 0)),
-      golds: Math.max(0, Math.floor(Number(saved.golds) || 0)),
-      championshipsWon: Math.max(0, Math.floor(Number(saved.championshipsWon) || 0)),
+      level: safeInt(saved.level, 1, 1),
+      xp: safeInt(saved.xp, 0, 0),
+      totalScore: safeInt(saved.totalScore, 0, 0),
+      stagesCompleted: safeInt(saved.stagesCompleted, 0, 0),
+      golds: safeInt(saved.golds, 0, 0),
+      championshipsWon: safeInt(saved.championshipsWon, 0, 0),
     };
   }
 
@@ -96,10 +100,12 @@ export class PilotProfile {
     if (isChampionshipWin) this.data.championshipsWon += 1;
 
     let leveledUp = false;
-    while (this.data.xp >= this.xpForNextLevel(this.data.level)) {
+    let levelGuard = 0;
+    while (Number.isFinite(this.data.xp) && this.data.xp >= this.xpForNextLevel(this.data.level) && levelGuard < 100) {
       this.data.xp -= this.xpForNextLevel(this.data.level);
       this.data.level += 1;
       leveledUp = true;
+      levelGuard++;
     }
 
     writeStorage(this.data);
@@ -140,6 +146,9 @@ export class MiniChampionship {
     this.results = [];
     this.repairPenaltySec = 0;
     this.carriedIntegrity = 1.0;
+    this.carriedDamage = null;
+    this.preStageIntegrity = 1.0;
+    this.preStageDamage = null;
   }
 
   start() {
@@ -148,6 +157,9 @@ export class MiniChampionship {
     this.results = [];
     this.repairPenaltySec = 0;
     this.carriedIntegrity = 1.0;
+    this.carriedDamage = null;
+    this.preStageIntegrity = 1.0;
+    this.preStageDamage = null;
     return this.getCurrentStage();
   }
 
@@ -160,10 +172,12 @@ export class MiniChampionship {
     return this.stages[this.stageIndex] || null;
   }
 
-  recordStageResult({ timeSec, rank = 1, integrity = 1.0, medal = 'bronze' } = {}) {
+  recordStageResult({ timeSec, rank = 1, integrity = 1.0, medal = 'bronze', damageSnapshot = null } = {}) {
     const stage = this.getCurrentStage() || this.stages[this.stageIndex];
-    const clampedIntegrity = Math.min(1, Math.max(0, Number(integrity) || 0));
+    const integNum = (integrity === null || integrity === undefined) ? 1.0 : Number(integrity);
+    const clampedIntegrity = Number.isFinite(integNum) ? Math.min(1, Math.max(0, integNum)) : 1.0;
     this.carriedIntegrity = clampedIntegrity;
+    this.carriedDamage = damageSnapshot ? { ...damageSnapshot } : null;
 
     const entry = {
       id: stage ? stage.id : this.stageIndex + 1,
@@ -184,6 +198,7 @@ export class MiniChampionship {
       totalStages: this.stages.length,
       totalTimeSec: this.getTotalTimeSec(),
       carriedIntegrity: this.carriedIntegrity,
+      carriedDamage: this.carriedDamage,
       nextStage,
     };
   }
@@ -191,16 +206,20 @@ export class MiniChampionship {
   applyServiceRepair(doFullRepair) {
     if (doFullRepair === true && this.carriedIntegrity < 0.99) {
       this.carriedIntegrity = 1.0;
+      this.carriedDamage = null;
       this.repairPenaltySec += 5.0;
     }
     return {
       carriedIntegrity: this.carriedIntegrity,
+      carriedDamage: this.carriedDamage,
       repairPenaltySec: this.repairPenaltySec,
     };
   }
 
   advanceStage() {
     this.stageIndex += 1;
+    this.preStageIntegrity = this.carriedIntegrity;
+    this.preStageDamage = this.carriedDamage ? { ...this.carriedDamage } : null;
     return this.getCurrentStage();
   }
 
@@ -213,8 +232,12 @@ export class MiniChampionship {
     const completed = this.results.filter(Boolean);
     if (completed.length < this.stages.length) return 'bronze';
     const avgRank = completed.reduce((acc, r) => acc + r.rank, 0) / completed.length;
-    if (avgRank <= 1.35) return 'gold';
-    if (avgRank <= 1.7) return 'silver';
+    const totalTimeSec = this.getTotalTimeSec();
+    const medalScore = completed.reduce((acc, r) => acc + (r.medal === 'gold' ? 3 : (r.medal === 'silver' ? 2 : 1)), 0) / completed.length;
+    const timePenaltyRank = this.repairPenaltySec / 15.0;
+    const effectiveRank = avgRank + timePenaltyRank;
+    if (totalTimeSec > 0 && effectiveRank <= 1.35 && medalScore >= 2.3) return 'gold';
+    if (totalTimeSec > 0 && effectiveRank <= 1.85 && medalScore >= 1.6) return 'silver';
     return 'bronze';
   }
 

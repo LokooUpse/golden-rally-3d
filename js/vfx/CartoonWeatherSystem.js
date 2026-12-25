@@ -267,6 +267,7 @@ export class CartoonWeatherSystem {
   _resizeOverlay() {
     if (!this._canvas || typeof window === 'undefined') return;
     const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    this._dpr = dpr;
     const w = Math.max(1, Math.floor((window.innerWidth || 1280) * dpr));
     const h = Math.max(1, Math.floor((window.innerHeight || 720) * dpr));
     if (this._canvas.width !== w || this._canvas.height !== h) {
@@ -418,7 +419,8 @@ export class CartoonWeatherSystem {
       this._tmpEuler.set(slantZ, 0, slantX);
       this._tmpQuat.setFromEuler(this._tmpEuler);
 
-      const vfxScale = Math.max(0.35, Math.min(1.2, opts?.vfxScale ?? 1.0));
+      const rawVfxScale = Number.isFinite(opts?.vfxScale) ? opts.vfxScale : 1.0;
+      const vfxScale = Math.max(0.35, Math.min(1.2, rawVfxScale));
       const activeCount = Math.floor(RAIN_COUNT * Math.min(1, 0.25 + this.rainIntensity * 0.75) * vfxScale);
       for (let i = 0; i < RAIN_COUNT; i++) {
         if (i >= activeCount) {
@@ -449,7 +451,8 @@ export class CartoonWeatherSystem {
       this._splashMesh.visible = true;
       this._splashMat.opacity = Math.min(0.72, this.rainIntensity * 0.68);
       this._tmpQuat.identity();
-      const splashScale = Math.max(0.35, Math.min(1.2, opts?.vfxScale ?? 1.0));
+      const rawSplashScale = Number.isFinite(opts?.vfxScale) ? opts.vfxScale : 1.0;
+      const splashScale = Math.max(0.35, Math.min(1.2, rawSplashScale));
       const activeSplashes = Math.floor(SPLASH_COUNT * Math.min(1, this.rainIntensity) * splashScale);
       for (let i = 0; i < SPLASH_COUNT; i++) {
         const s = this._splashes[i];
@@ -519,7 +522,8 @@ export class CartoonWeatherSystem {
 
     if (this.rainIntensity < 0.04) return;
 
-    const targetDrops = Math.floor(SCREEN_DROP_COUNT * this.rainIntensity * (isCockpit ? 1.0 : 0.48) * Math.max(0.35, Math.min(1.2, dropScale)));
+    const safeDropScale = Number.isFinite(dropScale) ? dropScale : 1.0;
+    const targetDrops = Math.floor(SCREEN_DROP_COUNT * this.rainIntensity * (isCockpit ? 1.0 : 0.48) * Math.max(0.35, Math.min(1.2, safeDropScale)));
     for (let i = 0; i < SCREEN_DROP_COUNT; i++) {
       const d = this._screenDrops[i];
       if (i < targetDrops) {
@@ -545,17 +549,17 @@ export class CartoonWeatherSystem {
           continue;
         }
 
+        const dprScale = this._dpr || 1;
         const px = d.x * w;
         const py = d.y * h;
-        const rx = d.r * 0.85;
-        const ry = d.r * 1.25;
+        const rx = d.r * 0.85 * dprScale;
+        const ry = d.r * 1.25 * dprScale;
 
         // Chunky cartoon raindrop with crisp ink outline + bright specular dot
-        ctx.save();
         ctx.globalAlpha = Math.max(0, Math.min(0.82, d.alpha * this.rainIntensity));
         ctx.fillStyle = 'rgba(186, 236, 255, 0.42)';
         ctx.strokeStyle = 'rgba(26, 40, 66, 0.52)';
-        ctx.lineWidth = 1.6;
+        ctx.lineWidth = 1.6 * dprScale;
         ctx.beginPath();
         ctx.ellipse(px, py, rx, ry, 0, 0, Math.PI * 2);
         ctx.fill();
@@ -565,28 +569,28 @@ export class CartoonWeatherSystem {
         ctx.beginPath();
         ctx.arc(px - rx * 0.28, py - ry * 0.28, Math.max(1.4, rx * 0.26), 0, Math.PI * 2);
         ctx.fill();
-        ctx.restore();
       } else {
         d.active = false;
       }
     }
+    ctx.globalAlpha = 1;
   }
 
   getState(phaseChanged = false, thunderTrigger = 0) {
-    return {
-      mode: this.mode,
-      phase: this.phase,
-      phaseChanged,
-      phaseToast: phaseChanged ? (PHASE_TOASTS[this.phase] || '') : '',
-      rainIntensity: this.rainIntensity,
-      wetness: this.wetness,
-      stormIntensity: this.stormIntensity,
-      windStrength: this.windStrength,
-      cloudDarkness: this.cloudDarkness,
-      rainbowAlpha: this.rainbowAlpha,
-      lightningFlash: this.lightningFlash,
-      thunderTrigger,
-    };
+    const s = this._stateObj || (this._stateObj = {});
+    s.mode = this.mode;
+    s.phase = this.phase;
+    s.phaseChanged = phaseChanged;
+    s.phaseToast = phaseChanged ? (PHASE_TOASTS[this.phase] || '') : '';
+    s.rainIntensity = this.rainIntensity;
+    s.wetness = this.wetness;
+    s.stormIntensity = this.stormIntensity;
+    s.windStrength = this.windStrength;
+    s.cloudDarkness = this.cloudDarkness;
+    s.rainbowAlpha = this.rainbowAlpha;
+    s.lightningFlash = this.lightningFlash;
+    s.thunderTrigger = thunderTrigger;
+    return s;
   }
 
   reset() {
@@ -598,6 +602,14 @@ export class CartoonWeatherSystem {
     if (this._rainMesh) this._rainMesh.visible = false;
     if (this._splashMesh) this._splashMesh.visible = false;
     if (this._rainbowMesh) this._rainbowMesh.visible = false;
+    if (this._splashes) {
+      for (let i = 0; i < this._splashes.length; i++) {
+        this._splashes[i].age = this._splashes[i].life;
+        this._splashes[i].x = 0;
+        this._splashes[i].y = -100;
+        this._splashes[i].z = 0;
+      }
+    }
     if (this._screenDrops) {
       for (let i = 0; i < this._screenDrops.length; i++) this._screenDrops[i].active = false;
     }
@@ -611,6 +623,7 @@ export class CartoonWeatherSystem {
       this.stormIntensity = 0;
       this.cloudDarkness = 0;
       this.rainbowAlpha = 0;
+      this.windStrength = 0.2;
     }
     if (this._ctx && this._canvas) {
       this._ctx.clearRect(0, 0, this._canvas.width, this._canvas.height);

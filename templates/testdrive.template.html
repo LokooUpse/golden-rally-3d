@@ -6,7 +6,7 @@
   <meta http-equiv="Expires" content="0" />
   <script>
     (function(){
-      var BUILD_VER = '7.3';
+      var BUILD_VER = '8.9';
       window.__GHR_BUILD__ = BUILD_VER;
       try {
         if ('serviceWorker' in navigator) {
@@ -18,6 +18,9 @@
           .then(function(r){ return r.ok ? r.json() : null; })
           .then(function(d){
             if (!d || !d.v || d.v === BUILD_VER) return;
+            var toNum = function(s){ return String(s).split('.').map(function(x){ return parseInt(x, 10) || 0; }); };
+            var a = toNum(d.v), b = toNum(BUILD_VER);
+            if (a[0] < b[0] || (a[0] === b[0] && (a[1] || 0) <= (b[1] || 0))) return;
             var u = new URL(location.href);
             if (u.searchParams.get('v') === d.v) return;
             var doReload = function(){
@@ -35,7 +38,7 @@
   </script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>GOLDEN HARVEST RALLY 3D — Group B Rally (v7.3)</title>
+  <title>GOLDEN HARVEST RALLY 3D — Group B Rally (v8.9)</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
     html, body {
@@ -399,6 +402,30 @@
       letter-spacing: 0.5px;
       transform: skewX(-6deg);
       transition: opacity 0.15s ease;
+    }
+    #wrong-way-banner {
+      display: none;
+      margin-top: 6px;
+      padding: 5px 16px;
+      border-radius: 999px;
+      background: linear-gradient(180deg, #ef4444 0%, #b91c1c 100%);
+      border: 3px solid #fde047;
+      box-shadow: 0 4px 0 var(--ink), 0 0 18px rgba(239, 68, 68, 0.72);
+      color: #fef08a;
+      font-size: 14px;
+      font-weight: 900;
+      letter-spacing: 0.8px;
+      transform: skewX(-6deg);
+      animation: ww-pulse 0.55s ease-in-out infinite alternate;
+    }
+    #wrong-way-banner.show {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    @keyframes ww-pulse {
+      from { transform: skewX(-6deg) scale(1); filter: brightness(1); }
+      to   { transform: skewX(-6deg) scale(1.06); filter: brightness(1.18); }
     }
 
     /* Weather Toast — cleanly positioned below pacenote lane */
@@ -864,7 +891,7 @@
         right: calc(env(safe-area-inset-right, 0px) + 10px);
         gap: 4px;
       }
-      .quick-btn { width: 32px; height: 32px; font-size: 13.5px; border-radius: 7px; }
+      .quick-btn { width: 38px; height: 38px; font-size: 15px; border-radius: 8px; }
 
       .touch-left {
         bottom: calc(env(safe-area-inset-bottom, 0px) + 10px);
@@ -881,7 +908,7 @@
       }
       .gas-btn { height: 64px; font-size: 11.5px; }
       .brake-btn { height: 48px; font-size: 10px; }
-      .drift-btn, .nitro-btn { height: 38px; font-size: 9.5px; border-radius: 12px; }
+      .drift-btn, .nitro-btn { height: 42px; font-size: 10px; border-radius: 12px; }
 
       .minimap-wrap {
         bottom: calc(env(safe-area-inset-bottom, 0px) + 84px);
@@ -898,13 +925,22 @@
       }
     }
 
+    @media (orientation: landscape) and (max-height: 540px) {
+      #fps-badge {
+        right: calc(env(safe-area-inset-right, 0px) + 10px);
+        left: auto;
+        transform: none;
+        top: calc(env(safe-area-inset-top, 0px) + 50px);
+      }
+    }
+
     @media (orientation: landscape) and (max-height: 390px) {
       .minimap-wrap { bottom: calc(env(safe-area-inset-bottom, 0px) + 80px); width: 68px; height: 68px; }
       .tach-wrap { bottom: calc(env(safe-area-inset-bottom, 0px) + 118px); width: 116px; }
       .touch-right { grid-template-columns: 48px 56px; }
       .gas-btn { height: 58px; }
       .brake-btn { height: 44px; }
-      .drift-btn, .nitro-btn { height: 34px; }
+      .drift-btn, .nitro-btn { height: 42px; }
     }
 
     @media (orientation: portrait), (max-width: 600px) {
@@ -939,7 +975,7 @@
         right: calc(env(safe-area-inset-right, 0px) + 6px);
         gap: 3px;
       }
-      .quick-btn { width: 29px; height: 29px; font-size: 12.5px; border-radius: 6px; border-width: 2px; box-shadow: 2px 2px 0 var(--ink); }
+      .quick-btn { width: 38px; height: 38px; font-size: 14.5px; border-radius: 8px; border-width: 2px; box-shadow: 2px 2px 0 var(--ink); }
 
       .touch-left { bottom: calc(env(safe-area-inset-bottom, 0px) + 12px); left: calc(env(safe-area-inset-left, 0px) + 10px); gap: 8px; padding: 5px; }
       .steer-btn { width: 62px; height: 58px; font-size: 22px; }
@@ -965,6 +1001,25 @@
       .boost-val { min-width: 20px; }
       .grip-pill { padding: 2px 4px; font-size: 7.5px; border-width: 2px; }
     }
+
+    @media (orientation: portrait) and (max-width: 390px) {
+      .hud-top-left { min-width: 96px; padding: 3px 6px 4px; }
+      .hud-pos-line { font-size: 11px; }
+      .hud-gap-line { font-size: 9.5px; }
+      .hud-stage-line, #hud-seed-pb { font-size: 8.5px; }
+      .hud-chrono-plate { padding: 2px 7px; }
+      #hud-time { font-size: 14.5px; }
+      .quick-btns { gap: 2px; }
+      .quick-btn { width: 34px; height: 34px; font-size: 13px; }
+    }
+
+    /* Active MenuLoaderUpgrade UX helper badges */
+    .seed-copy-btn { padding: 4px 8px; border-radius: 6px; border: 1.5px solid rgba(255,212,92,0.45); background: rgba(255,140,50,0.16); color: #ffd97d; font-size: 11px; font-weight: 800; cursor: pointer; transition: background 0.14s ease, transform 0.1s ease; }
+    .seed-copy-btn:active { transform: scale(0.95); }
+    .seed-copy-btn.copied { background: rgba(74,222,128,0.22); border-color: #4ade80; color: #bbf7d0; }
+    .menu-pb-badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 6px; background: rgba(255,208,77,0.15); border: 1px solid rgba(255,208,77,0.42); color: #fde047; font-size: 11px; font-weight: 800; }
+    .menu-pb-badge.empty { opacity: 0.65; color: #cbd5e1; border-color: rgba(148,163,184,0.3); background: rgba(15,23,42,0.4); }
+    .loader-tip-box { margin-top: 6px; padding: 6px 10px; border-radius: 7px; background: rgba(14,24,36,0.75); border: 1px solid rgba(255,140,50,0.35); color: #fde68a; font-size: 11.5px; font-weight: 700; line-height: 1.35; }
 
     /* Hide race HUD cleanly while Start Menu is active */
     body.in-menu .hud-top-left,
@@ -1060,6 +1115,12 @@
     }
     .menu-picks {
       display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+    }
+    #drawer-garage .menu-picks {
+      grid-template-columns: 1fr;
+    }
+    #drawer-garage .pick-row {
+      flex-wrap: wrap;
     }
     .pick-card {
       background: rgba(24, 18, 16, 0.76);
@@ -1518,15 +1579,18 @@
     }
     #stage-finish-modal.open { display: flex; }
     .finish-card {
-      width: min(390px, 94vw);
+      width: min(410px, 94vw);
+      max-height: min(92vh, 720px);
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
       background: rgba(24, 20, 18, 0.96);
       border: 2px solid #fde047;
       border-radius: 18px;
-      padding: 20px;
+      padding: 18px;
       text-align: center;
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 10px;
       box-shadow: 0 20px 54px rgba(0,0,0,0.7);
     }
     .finish-title { font-size: 24px; font-weight: 900; color: #fde047; }
@@ -1604,7 +1668,7 @@
     .gh-load-progress-title { font-size: clamp(10px, 1.1vw, 14px); font-weight: 800; text-transform: uppercase; color: #fff; }
     #loader-pct { font-size: clamp(14px, 1.7vw, 22px) !important; font-weight: 900 !important; color: #ff8c32 !important; }
     .gh-load-bar-track { height: clamp(14px, 2.2vh, 21px); padding: 3px 5px; border-radius: 6px; border: 1.5px solid #ff8c32; background: rgba(14,24,36,0.92); overflow: hidden; box-shadow: 0 0 14px rgba(255,140,50,0.22); }
-    #loader-bar-fill { height: 100% !important; width: 8%; border-radius: 3px; background: repeating-linear-gradient(-70deg, #ff8c32 0 10px, #ffd15c 10px 16px, rgba(14,24,36,0.95) 16px 20px) !important; box-shadow: 0 0 10px rgba(255,140,50,0.55); transition: width 0.16s ease-out; }
+    #loader-bar-fill { height: 100% !important; width: 100%; transform-origin: left center; border-radius: 3px; background: repeating-linear-gradient(-70deg, #ff8c32 0 10px, #ffd15c 10px 16px, rgba(14,24,36,0.95) 16px 20px) !important; box-shadow: 0 0 10px rgba(255,140,50,0.55); transition: transform 0.16s ease-out; }
     #loader-status-text { font-size: clamp(9px, 0.88vw, 11.5px) !important; font-weight: 700 !important; text-transform: uppercase; color: #9eb3cc !important; }
     .gh-load-spinner { flex-shrink: 0; width: clamp(38px, 4.6vw, 58px); height: clamp(38px, 4.6vw, 58px); position: relative; }
     .gh-load-spinner-arrows { width: 100%; height: 100%; animation: ghSpin360 2.6s linear infinite; }
@@ -1694,16 +1758,22 @@
       .gh-load-minimap-box { width: 106px; }
       #loader-elev-svg { width: 106px; height: 22px; }
     }
-    @media (max-width: 600px) and (orientation: portrait) {
+    @media (max-width: 900px) and (orientation: portrait) {
       #start-menu {
         grid-template-columns: 1fr !important;
-        grid-template-areas: "logo" "profile" "nav" "event" "meta" !important;
+        grid-template-rows: auto auto minmax(0, 1fr) auto auto !important;
+        grid-template-areas:
+          "left"
+          "top-right"
+          "panel"
+          "event"
+          "meta" !important;
         overflow-y: auto !important;
         padding: 10px 12px !important;
       }
-      .gh-drawer { left: 10px !important; right: 10px !important; width: auto !important; max-width: none !important; }
-      .hud-top-left, .hud-top-center { transform: scale(0.86); transform-origin: top left; }
-      .hud-top-center { transform-origin: top center; }
+      .gh-drawer { width: 100% !important; max-width: none !important; }
+      .hud-top-left { transform: skewX(-6deg) scale(0.86); transform-origin: top left; }
+      .hud-top-center { transform: translateX(-50%) scale(0.86); transform-origin: top center; }
     }
 
   </style>
@@ -1794,7 +1864,7 @@
         <div class="gh-load-card gh-load-grid-card">
           <h3 class="gh-load-grid-title">СТАРТОВАЯ РЕШЁТКА · GROUP B</h3>
           <div class="gh-load-grid-chips">
-            <div class="gh-load-chip gh-load-chip--player"><span class="gh-load-chip-check">●</span><span class="gh-load-chip-label">ВЫ · GROUP B 4WD</span></div>
+            <div class="gh-load-chip gh-load-chip--player"><span class="gh-load-chip-check">●</span><span class="gh-load-chip-label" id="loader-player-chip">ВЫ · GROUP B 4WD</span></div>
             <div class="gh-load-chip"><span class="gh-load-chip-check">○</span><span class="gh-load-chip-label" id="loader-rival-chip">СОПЕРНИК ИИ · #7</span></div>
             <div class="gh-load-chip"><span class="gh-load-chip-check">✓</span><span class="gh-load-chip-label">ЗЕРКАЛО И СЛЕДЫ: ВКЛ</span></div>
             <div class="gh-load-chip"><span class="gh-load-chip-check">✓</span><span class="gh-load-chip-label">ШТУРМАН: RU</span></div>
@@ -1839,7 +1909,7 @@
           </div>
           <svg width="36" height="26" viewBox="0 0 64 46" aria-hidden="true"><path d="M8,6 Q26,2 42,8 Q52,12 60,8 L54,36 Q44,40 34,36 Q20,30 4,34 Z" fill="#fff" stroke="#121a27" stroke-width="4"/><g fill="#121a27"><polygon points="10,8 22,7 20,16 8,17"/><polygon points="34,8 46,10 44,19 32,17"/><polygon points="20,16 32,17 30,26 18,25"/><polygon points="44,19 56,17 54,26 42,28"/></g></svg>
         </div>
-        <span class="gh-menu-logo-ribbon">GROUP B · WEBGL · v7.3</span>
+        <span class="gh-menu-logo-ribbon">GROUP B · WEBGL · v8.9</span>
       </div>
 
       <nav class="gh-menu-nav">
@@ -1963,7 +2033,7 @@
     </div>
 
     <div class="gh-menu-meta">
-      <div>GOLDEN HARVEST RALLY 3D · v7.3</div>
+      <div>GOLDEN HARVEST RALLY 3D · v8.9</div>
       <div><b>WASD / СТРЕЛКИ / ТАЧ</b></div>
     </div>
   </div>
@@ -1989,14 +2059,15 @@
           [bSeed, bGar].forEach(function(b){ if(b) b.classList.remove('active'); });
         });
       });
-      if (seedInp && seedBadge) {
-        var syncSeed = function(){ seedBadge.textContent = (seedInp.value || 'HARVEST-84').toUpperCase(); };
-        seedInp.addEventListener('input', syncSeed);
-        document.addEventListener('click', function(e){ if (e.target && (e.target.classList.contains('seed-chip') || e.target.id === 'btn-seed-rand')) setTimeout(syncSeed, 30); });
-      }
       window.addEventListener('keydown', function(e){
         var sm = document.getElementById('start-menu');
-        if (e.key === 'Enter' && sm && !sm.classList.contains('hidden') && document.activeElement !== seedInp) {
+        var setM = document.getElementById('settings-modal');
+        var ldr = document.getElementById('rally-loader');
+        var finM = document.getElementById('stage-finish-modal');
+        var ldrHidden = !ldr || ldr.classList.contains('hidden') || ldr.style.display === 'none';
+        var tag = document.activeElement && document.activeElement.tagName;
+        var isInteractive = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON' || tag === 'A';
+        if (e.key === 'Enter' && !isInteractive && sm && !sm.classList.contains('hidden') && ldrHidden && (!setM || !setM.classList.contains('open')) && (!finM || !finM.classList.contains('open'))) {
           var go = document.getElementById('btn-start-race');
           if (go) go.click();
         }
@@ -2177,10 +2248,12 @@
       <div id="hud-action-callout" aria-live="polite"></div>
     </div>
     <div id="offtrack-banner" class="comic-txt" style="opacity:0"></div>
+    <div id="wrong-way-banner" class="comic-txt" role="alert" aria-live="assertive">⚠ НЕ ТУДА!</div>
   </div>
 
   <!-- TOP-RIGHT: v7.2 Uniform Tactile Comic Quick Buttons -->
   <div class="quick-btns">
+    <button type="button" class="quick-btn" id="btn-mute" title="Звук (M)" aria-label="Звук">🔊</button>
     <button type="button" class="quick-btn" id="btn-weather" title="Погода" aria-label="Погода">🌦️</button>
     <button type="button" class="quick-btn" id="btn-cam" title="Камера" aria-label="Камера">🎥</button>
     <button type="button" class="quick-btn" id="btn-reset" title="Сброс на трассу" aria-label="Сброс на трассу">↺</button>
