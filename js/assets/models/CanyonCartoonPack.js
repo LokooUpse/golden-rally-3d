@@ -12,6 +12,25 @@
  * All textures & materials are shared once across the stage for 60 FPS mobile performance.
  */
 import * as THREE from 'three';
+import { buildStartFinishArchHero } from './hero/StartFinishArchHero.js';
+import { buildTireWallHero, buildTurnChevronHero, buildDist100SignHero } from './hero/SafetySignageHeroPack.js';
+
+let _canyonInkMat = null;
+function addOutlinedCanyon(parent, geo, mat, scaleOut = 1.038, castShadow = false) {
+  if (!_canyonInkMat) {
+    _canyonInkMat = new THREE.MeshBasicMaterial({ color: 0x1e140c, side: THREE.BackSide });
+  }
+  const m = new THREE.Mesh(geo, mat);
+  m.castShadow = castShadow;
+  m.receiveShadow = true;
+  parent.add(m);
+  const out = new THREE.Mesh(geo, _canyonInkMat);
+  out.scale.setScalar(scaleOut);
+  out.castShadow = false;
+  out.receiveShadow = false;
+  parent.add(out);
+  return m;
+}
 
 let _assets = null;
 
@@ -591,64 +610,11 @@ export function buildJoshuaTree(scale = 1.0) {
 // =============================================================================
 export function buildStartFinishArch(span = 11.8) {
   const { MAT, flutterFlags } = getAssets();
-  const g = new THREE.Group();
-  const halfSpan = span * 0.5;
-  const archH = 5.75;
-
-  const strip = fin(new THREE.Mesh(new THREE.BoxGeometry(span * 0.86, 0.04, 1.2), MAT.checker), false);
-  strip.position.set(0, 0.04, 0); g.add(strip);
-
-  [-1, 1].forEach((side) => {
-    const x = side * halfSpan;
-    const plinth = fin(new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.45, 1.7), MAT.concrete), true);
-    plinth.position.set(x, 0.22, 0); g.add(plinth);
-    const haz = fin(new THREE.Mesh(new THREE.BoxGeometry(1.34, 0.72, 1.34), MAT.hazard), true);
-    haz.position.set(x, 0.80, 0); g.add(haz);
-    const off = 0.38;
-    [[-off,-off],[off,-off],[-off,off],[off,off]].forEach(([lx, lz]) => {
-      const leg = fin(new THREE.Mesh(new THREE.BoxGeometry(0.13, archH, 0.13), MAT.steelDark), false);
-      leg.position.set(x + lx, 1.2 + archH * 0.5, lz); g.add(leg);
-    });
-    for (let b = 0; b < 4; b++) {
-      const y = 1.45 + b * 1.28, y2 = y + 1.28;
-      g.add(makeStrut(new THREE.Vector3(x - off, y, off), new THREE.Vector3(x + off, y2, off), 0.032, MAT.steelLight));
-      g.add(makeStrut(new THREE.Vector3(x + off, y, off), new THREE.Vector3(x - off, y2, off), 0.032, MAT.steelLight));
-      g.add(makeStrut(new THREE.Vector3(x - off, y, -off), new THREE.Vector3(x + off, y2, -off), 0.032, MAT.steelLight));
-    }
-    g.add(makeStrut(new THREE.Vector3(x - side * 0.4, archH - 1.3, 0), new THREE.Vector3(x - side * 1.9, archH + 0.15, 0), 0.07, MAT.redRally));
-    // Feather flag
-    const pole = fin(new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.055, 6.2, 6), MAT.steelLight), false);
-    pole.position.set(x + side * 1.25, 3.1, 0); g.add(pole);
-    const sail = fin(new THREE.Mesh(new THREE.BoxGeometry(0.88, 3.2, 0.05), MAT.featherFlag), true);
-    sail.position.set(x + side * 1.72, 4.4, 0); g.add(sail);
-    /* anim */ sail.userData.noMerge = true; flutterFlags.push({ mesh: sail, phase: side * 1.4 });
-  });
-
-  const bannerW = span + 1.5;
-  const banner = fin(new THREE.Mesh(new THREE.BoxGeometry(bannerW, 1.52, 0.72), [
-    MAT.redRally, MAT.redRally, MAT.steelDark, MAT.steelDark, MAT.startBanner, MAT.startBanner
-  ]), true);
-  banner.position.set(0, archH + 0.98, 0); g.add(banner);
-
-  const lightBox = fin(new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.62, 0.42), MAT.steelDark), true);
-  lightBox.position.set(-0.9, archH - 0.22, 0); g.add(lightBox);
-  for (let i = 0; i < 5; i++) {
-    const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.46, 8), i === 4 ? MAT.ledGreen : MAT.ledRed);
-    lamp.rotation.x = Math.PI / 2; lamp.position.set(-2.05 + i * 0.58, archH - 0.22, 0); g.add(lamp);
-  }
-  const clock = fin(new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.62, 0.38), [
-    MAT.steelDark, MAT.steelDark, MAT.steelDark, MAT.steelDark, MAT.ledClock, MAT.ledClock
-  ]), true);
-  clock.position.set(1.95, archH - 0.22, 0); g.add(clock);
-
-  [-4.2, -1.5, 1.5, 4.2].forEach((lx) => {
-    const head = fin(new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.28, 0.30), MAT.steelDark), false);
-    head.position.set(lx, archH + 2.05, 0.65); head.rotation.x = 0.45; g.add(head);
-    const lens = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.20, 0.06), MAT.lampGlow);
-    lens.position.set(lx, archH + 1.99, 0.78); lens.rotation.x = 0.45; g.add(lens);
-  });
-
-  return g;
+  return buildStartFinishArchHero(THREE, {
+    MAT,
+    addOutlined: addOutlinedCanyon,
+    registerFlutterFlag: (mesh, phase) => flutterFlags.push({ mesh, phase }),
+  }, span);
 }
 
 export function buildCanyonBridge(bridgeLen = 18.0, bridgeW = 9.4) {
@@ -713,34 +679,12 @@ export function buildCanyonBridge(bridgeLen = 18.0, bridgeW = 9.4) {
 
 export function buildTurnChevron(dir = 'right') {
   const { MAT } = getAssets();
-  const g = new THREE.Group();
-  [-0.55, 0.55].forEach((px) => {
-    const post = fin(new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 2.1, 6), MAT.steelLight), false);
-    post.position.set(px, 1.05, 0); g.add(post);
-    g.add(makeStrut(new THREE.Vector3(px, 1.5, -0.05), new THREE.Vector3(px, 0.1, -0.75), 0.028, MAT.steelDark));
-  });
-  const matFace = dir === 'left' ? MAT.chevronLeft : MAT.chevronRight;
-  const board = fin(new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.96, 0.10), [
-    MAT.steelDark, MAT.steelDark, MAT.steelDark, MAT.steelDark, matFace, MAT.steelDark
-  ]), true);
-  board.position.set(0, 1.62, 0.06); g.add(board);
-  return g;
+  return buildTurnChevronHero(THREE, { MAT, addOutlined: addOutlinedCanyon }, dir);
 }
 
 export function buildDist100Sign() {
   const { MAT } = getAssets();
-  const g = new THREE.Group();
-  const post = fin(new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 2.8, 6), MAT.steelDark), false);
-  post.position.y = 1.4; g.add(post);
-  const board = fin(new THREE.Mesh(new THREE.BoxGeometry(0.88, 1.52, 0.09), [
-    MAT.steelDark, MAT.steelDark, MAT.steelDark, MAT.steelDark, MAT.dist100, MAT.steelDark
-  ]), true);
-  board.position.set(0, 1.48, 0.06); g.add(board);
-  const wSign = fin(new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.62, 0.08), [
-    MAT.steelDark, MAT.steelDark, MAT.steelDark, MAT.steelDark, MAT.warnTri, MAT.steelDark
-  ]), true);
-  wSign.position.set(0, 2.70, 0.06); wSign.rotation.z = Math.PI / 4; g.add(wSign);
-  return g;
+  return buildDist100SignHero(THREE, { MAT, addOutlined: addOutlinedCanyon });
 }
 
 export function buildWBeamGuardrail(len = 7.0) {
@@ -764,18 +708,7 @@ export function buildWBeamGuardrail(len = 7.0) {
 
 export function buildTireWall() {
   const { MAT } = getAssets();
-  const g = new THREE.Group();
-  const tireGeo = new THREE.TorusGeometry(0.36, 0.16, 6, 12);
-  tireGeo.rotateX(Math.PI / 2);
-  [[-1.35, 3, MAT.redRally], [-0.45, 3, MAT.whiteRally], [0.45, 3, MAT.redRally], [1.35, 2, MAT.whiteRally]].forEach(([sx, count, mat]) => {
-    for (let k = 0; k < count; k++) {
-      const tire = fin(new THREE.Mesh(tireGeo, mat), false);
-      tire.position.set(sx, 0.18 + k * 0.34, 0); g.add(tire);
-    }
-  });
-  const apron = fin(new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.74, 0.08), MAT.rubber), true);
-  apron.position.set(0, 0.54, 0.56); g.add(apron);
-  return g;
+  return buildTireWallHero(THREE, { MAT, addOutlined: addOutlinedCanyon });
 }
 
 export function buildServiceTent() {

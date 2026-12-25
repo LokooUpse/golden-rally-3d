@@ -1017,6 +1017,9 @@ export class RallyRaceScene {
       if (locked) { this.physics.velocity.set(0, 0, 0); this.physics.speedMs = 0; this.physics.speedKmh = 0; }
       if (this.track?.obstacleGrid) {
         const obsHit = resolveObstacleCollisions(this.physics, this.track.obstacleGrid, this.damageState, FIXED_DT);
+        if (obsHit && obsHit.hit && this.physics._prevPos) {
+          this.physics._prevPos.lerp(this.physics.position, 0.5);
+        }
         if (obsHit && obsHit.hit && obsHit.severity > 0.12 && this.cameraShake) this.cameraShake.addTrauma(Math.min(0.85, obsHit.severity * 0.72));
         if (obsHit && obsHit.hit && obsHit.severity > 0.12 && this.impactSparks) {
           this._sparkPosTmp.set(obsHit.cx, this.physics.position.y + 0.55, obsHit.cz);
@@ -1314,8 +1317,8 @@ export class RallyRaceScene {
               }
             }
           }
-          // Re-sync player mesh immediately so visual never lags inside rival
-          this.physics.applyToCarMesh(this.carMesh, 0.001, 1.0);
+          // Re-sync player mesh using current frame interpolation alpha (prevents mid-frame jump!)
+          this.physics.applyToCarMesh(this.carMesh, 0.001, interpAlpha);
         }
       }
 
@@ -1497,47 +1500,62 @@ export class RallyRaceScene {
         if (camera.near !== 0.2) camera.near = 0.2;
         camera.updateProjectionMatrix();
       } else if (mode === 'cockpit') {
-        // TRUE Inside-the-Cabin Group B Driver Eye-Point (seated behind steering wheel @ (-0.38, 0.99, +0.21))
-        const pitch = this.physics.chassisPitch || 0;
-        const roll = this.physics.chassisRoll || 0;
-        const chHead = this._cockpitHead || (this._cockpitHead = { lat: 0, latV: 0, fwd: 0, fwdV: 0, vibPhase: 0, lastMode: '' });
+        // Rock-steady interpolated cabin eye-point locked directly to carMesh.matrixWorld (ZERO frame-phase jitter!)
+        const chHead = this._cockpitHead || (this._cockpitHead = {
+          lat: 0, latV: 0, fwd: 0, fwdV: 0, pitchSmooth: 0, rollSmooth: 0, lastMode: '',
+          eyeLocal: new THREE.Vector3(),
+        });
         const latG = THREE.MathUtils.clamp((this.physics.aLatSmooth || 0) / 9.81, -1.8, 1.8);
         const longG = THREE.MathUtils.clamp((this.physics.aLongSmooth || 0) / 9.81, -1.8, 1.8);
-        // Semi-implicit spring-damper G-force head sway (clamped so driver never clips A-pillars or wheel)
-        chHead.latV += (55 * (-0.022 * latG - chHead.lat) - 11.5 * chHead.latV) * clampedDt;
-        chHead.lat = THREE.MathUtils.clamp(chHead.lat + chHead.latV * clampedDt, -0.048, 0.055);
-        chHead.fwdV += (48 * (-0.018 * longG - chHead.fwd) - 10.5 * chHead.fwdV) * clampedDt;
-        chHead.fwd = THREE.MathUtils.clamp(chHead.fwd + chHead.fwdV * clampedDt, -0.032, 0.045);
-        chHead.vibPhase += clampedDt * (18 + Math.min(26, this.physics.speedMs * 0.65));
-        const gravelVib = this.physics.isAirborne ? 0 : Math.sin(chHead.vibPhase) * 0.0022 * Math.min(1, this.physics.speedMs / 22);
-        const vibY = this.camLandingOffset * 0.22 + gravelVib;
+        // Critically-damped G-force head inertia (k=38, c=12.4 -> zeta ~1.0, zero ringing/buzz!)
+        chHead.latV += (38 * (-0.018 * latG - chHead.lat) - 12.4 * chHead.latV) * clampedDt;
+        chHead.lat = THREE.MathUtils.clamp(chHead.lat + chHead.latV * clampedDt, -0.042, 0.048);
+        chHead.fwdV += (34 * (-0.015 * longG - chHead.fwd) - 11.7 * chHead.fwdV) * clampedDt;
+        chHead.fwd = THREE.MathUtils.clamp(chHead.fwd + chHead.fwdV * clampedDt, -0.028, 0.038);
 
+        // Read interpolated carMesh transform & low-pass stabilize horizon (like a real driver's vestibular reflex)
+        this.carMesh.updateMatrixWorld(true);
+        const meshPitch = this.carMesh.rotation.x || 0;
+        const meshYaw = this.carMesh.rotation.y || 0;
+        const meshRoll = this.carMesh.rotation.z || 0;
+        const horizK = 1 - Math.exp(-7.5 * clampedDt);
+        chHead.pitchSmooth += (meshPitch - chHead.pitchSmooth) * horizK;
+        chHead.rollSmooth += (meshRoll - chHead.rollSmooth) * horizK;
+
+        const sh = this.cameraShake ? this.cameraShake.update(clampedDt, true) : null;
         const aspect = camera.aspect || 1.6;
         const isPortrait = aspect < 0.85;
-        const eyeRight = (isPortrait ? -0.34 : -0.38) + chHead.lat;
-        const eyeFwd = -0.22 + chHead.fwd;
-        const eyeUp = 1.20 + vibY + Math.max(0, Math.sin(pitch)) * 0.06;
-        const cRightX = cosY;
-        const cRightZ = -sinY;
-        _desiredCamPos.set(
-          px + _carFwd.x * eyeFwd + cRightX * eyeRight,
-          py + eyeUp,
-          pz + _carFwd.z * eyeFwd + cRightZ * eyeRight
-        );
-        const driftPeek = THREE.MathUtils.clamp((this.physics.signedSlipDeg || 0) / 28, -1, 1) * 3.4 * smoothstep(5, 15, this.physics.speedMs)
-          + (this.physics.steerInputSmoothed || 0) * 1.45 * smoothstep(4, 14, this.physics.speedMs);
-        this.camDriftLookOffset += (driftPeek - this.camDriftLookOffset) * (1 - Math.exp(-8.5 * clampedDt));
+        const eyeRight = (isPortrait ? -0.34 : -0.38) + chHead.lat + (sh ? sh.ox : 0);
+        const eyeFwd = -0.22 + chHead.fwd + (sh ? sh.oz : 0);
+        const eyeUp = 1.20 + this.camLandingOffset * 0.16 + (sh ? sh.oy : 0);
+
+        // Local car frame has forward = -Z, right = +X, up = +Y
+        chHead.eyeLocal.set(eyeRight, eyeUp, -eyeFwd).applyMatrix4(this.carMesh.matrixWorld);
+        _desiredCamPos.copy(chHead.eyeLocal);
+
+        const mSinY = Math.sin(meshYaw);
+        const mCosY = Math.cos(meshYaw);
+        const mFwdX = -mSinY;
+        const mFwdZ = -mCosY;
+        const mRightX = mCosY;
+        const mRightZ = -mSinY;
+
+        const driftPeek = THREE.MathUtils.clamp((this.physics.signedSlipDeg || 0) / 28, -1, 1) * 3.0 * smoothstep(5, 15, this.physics.speedMs)
+          + (this.physics.steerInputSmoothed || 0) * 1.25 * smoothstep(4, 14, this.physics.speedMs);
+        this.camDriftLookOffset += (driftPeek - this.camDriftLookOffset) * (1 - Math.exp(-7.5 * clampedDt));
+
+        const lookPitch = chHead.pitchSmooth * 0.65 - longG * 0.015;
         _desiredLookAt.set(
-          _desiredCamPos.x + _carFwd.x * 18 + cRightX * this.camDriftLookOffset,
-          py + 1.03 + Math.sin(pitch) * 4.5 - longG * 0.25,
-          _desiredCamPos.z + _carFwd.z * 18 + cRightZ * this.camDriftLookOffset
+          _desiredCamPos.x + mFwdX * 18 + mRightX * this.camDriftLookOffset,
+          _desiredCamPos.y - 0.17 + Math.sin(lookPitch) * 18.0,
+          _desiredCamPos.z + mFwdZ * 18 + mRightZ * this.camDriftLookOffset
         );
-        const rollTilt = THREE.MathUtils.clamp(roll * 0.42 - latG * 0.018, -0.14, 0.14);
-        camera.up.set(cRightX * Math.sin(rollTilt), Math.cos(rollTilt), cRightZ * Math.sin(rollTilt));
+
+        const rollTilt = THREE.MathUtils.clamp(chHead.rollSmooth * 0.35 - latG * 0.012 + (sh ? sh.rollRad : 0), -0.10, 0.10);
+        camera.up.set(mRightX * Math.sin(rollTilt), Math.cos(rollTilt), mRightZ * Math.sin(rollTilt));
         camera.position.copy(_desiredCamPos);
         camera.lookAt(_desiredLookAt);
         if (camera.near !== 0.08) camera.near = 0.08;
-        // Responsive portrait/landscape FOV so mobile sees steering wheel, A-pillars AND road cleanly
         const baseCockpitFov = aspect < 1.0
           ? THREE.MathUtils.clamp(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(58) / 2) / aspect) * (180 / Math.PI), 62, 88)
           : 62;
@@ -1546,25 +1564,38 @@ export class RallyRaceScene {
         camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-7.5 * clampedDt));
         camera.updateProjectionMatrix();
       } else if (mode === 'hood') {
-        const pitch = this.physics.chassisPitch || 0;
-        const roll = this.physics.chassisRoll || 0;
-        const vibY = this.camLandingOffset * 0.45;
-        const cRightX = cosY;
-        const cRightZ = -sinY;
-        _desiredCamPos.set(
-          px + _carFwd.x * 0.62,
-          py + 1.45 + vibY * 0.5,
-          pz + _carFwd.z * 0.62
-        );
-        const driftPeek = THREE.MathUtils.clamp((this.physics.signedSlipDeg || 0) / 30, -1, 1) * 3.8 * smoothstep(5, 15, this.physics.speedMs);
+        const chHead = this._cockpitHead || (this._cockpitHead = {
+          lat: 0, latV: 0, fwd: 0, fwdV: 0, pitchSmooth: 0, rollSmooth: 0, lastMode: '',
+          eyeLocal: new THREE.Vector3(),
+        });
+        this.carMesh.updateMatrixWorld(true);
+        const meshPitch = this.carMesh.rotation.x || 0;
+        const meshYaw = this.carMesh.rotation.y || 0;
+        const meshRoll = this.carMesh.rotation.z || 0;
+        const horizK = 1 - Math.exp(-8.5 * clampedDt);
+        chHead.pitchSmooth += (meshPitch - chHead.pitchSmooth) * horizK;
+        chHead.rollSmooth += (meshRoll - chHead.rollSmooth) * horizK;
+
+        const vibY = this.camLandingOffset * 0.25;
+        chHead.eyeLocal.set(0, 1.45 + vibY, -0.62).applyMatrix4(this.carMesh.matrixWorld);
+        _desiredCamPos.copy(chHead.eyeLocal);
+
+        const mSinY = Math.sin(meshYaw);
+        const mCosY = Math.cos(meshYaw);
+        const mFwdX = -mSinY;
+        const mFwdZ = -mCosY;
+        const mRightX = mCosY;
+        const mRightZ = -mSinY;
+
+        const driftPeek = THREE.MathUtils.clamp((this.physics.signedSlipDeg || 0) / 30, -1, 1) * 3.4 * smoothstep(5, 15, this.physics.speedMs);
         this.camDriftLookOffset += (driftPeek - this.camDriftLookOffset) * (1 - Math.exp(-7.5 * clampedDt));
         _desiredLookAt.set(
-          px + _carFwd.x * 20 + cRightX * this.camDriftLookOffset,
-          py + 1.26 + Math.sin(pitch) * 8.0,
-          pz + _carFwd.z * 20 + cRightZ * this.camDriftLookOffset
+          _desiredCamPos.x + mFwdX * 20 + mRightX * this.camDriftLookOffset,
+          _desiredCamPos.y - 0.19 + Math.sin(chHead.pitchSmooth * 0.72) * 20.0,
+          _desiredCamPos.z + mFwdZ * 20 + mRightZ * this.camDriftLookOffset
         );
-        const rollTilt = THREE.MathUtils.clamp(roll * 0.42, -0.14, 0.14);
-        camera.up.set(cRightX * Math.sin(rollTilt), Math.cos(rollTilt), cRightZ * Math.sin(rollTilt));
+        const rollTilt = THREE.MathUtils.clamp(chHead.rollSmooth * 0.35, -0.10, 0.10);
+        camera.up.set(mRightX * Math.sin(rollTilt), Math.cos(rollTilt), mRightZ * Math.sin(rollTilt));
         camera.position.copy(_desiredCamPos);
         camera.lookAt(_desiredLookAt);
         const spdN = THREE.MathUtils.clamp(this.physics.speedMs / 48.0, 0, 1.1);
@@ -1591,12 +1622,12 @@ export class RallyRaceScene {
           this.carMesh.userData.setCockpitMode(mode === 'cockpit');
         }
       }
-      if (this.cameraShake) {
-      const sh = this.cameraShake.update(clampedDt, this.isCockpitCamera());
-      camera.position.x += sh.ox;
-      camera.position.y += sh.oy;
-      camera.position.z += sh.oz;
-    }
+      if (this.cameraShake && mode !== 'cockpit') {
+        const sh = this.cameraShake.update(clampedDt, false);
+        camera.position.x += sh.ox;
+        camera.position.y += sh.oy;
+        camera.position.z += sh.oz;
+      }
     if (this.sunFlare?.userData?.update) {
         this.sunFlare.userData.update(camera);
       }

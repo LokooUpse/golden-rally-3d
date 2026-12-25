@@ -895,9 +895,13 @@ export function bootTestDrive() {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       audio.setPaused(true); coDriver.setPaused(true);
-      if (input && input.keys) input.keys.clear();
-    } else if (gameState === 'playing' && !settingsOpen && !isGeneratingTrack) {
-      audio.setPaused(false); coDriver.setPaused(false);
+      if (input && input.resetInputs) input.resetInputs();
+      else if (input && input.keys) input.keys.clear();
+    } else {
+      clock.getDelta();
+      if (gameState === 'playing' && !settingsOpen && !isGeneratingTrack) {
+        audio.setPaused(false); coDriver.setPaused(false);
+      }
     }
   });
 
@@ -963,7 +967,7 @@ export function bootTestDrive() {
 
     const ctrl = stageFinishShown
       ? { steer: 0, throttle: 0, brake: 0.72, handbrake: false, nitro: false }
-      : input.poll();
+      : input.poll(dt, raceScene.physics.speedKmh || 0);
 
     const cdState = countdown.update(dt, ctrl, audio.muted ? null : audio.ctx);
     if (cdState.justLaunched && cdState.falseStartPenaltySec > 0) {

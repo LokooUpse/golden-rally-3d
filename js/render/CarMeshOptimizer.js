@@ -119,8 +119,13 @@ export function optimizeCarMesh(carMesh, mergeStaticMeshesByMaterial = null) {
     const refs = [];
     collectUserDataObjects(carMesh.userData, 2, new WeakSet(), refs);
     for (let i = 0; i < refs.length; i++) {
-      protectSubtree(refs[i], protectedSet);
-      protectAncestors(refs[i], carMesh, protectedSet);
+      const refObj = refs[i];
+      if (refObj.isMesh) {
+        protectedSet.add(refObj);
+      } else if (refObj.children && refObj.children.length <= 14) {
+        protectSubtree(refObj, protectedSet);
+      }
+      protectAncestors(refObj, carMesh, protectedSet);
     }
   }
 
@@ -158,7 +163,15 @@ export function optimizeCarMesh(carMesh, mergeStaticMeshesByMaterial = null) {
 
   if (typeof mergeStaticMeshesByMaterial === 'function') {
     try {
-      mergeStaticMeshesByMaterial(carMesh, (obj) => protectedSet.has(obj));
+      const batchTargets = [carMesh];
+      carMesh.traverse((obj) => {
+        if (obj !== carMesh && obj.isGroup && obj.children.length > 16 && !hasKeyword(obj.name, PROTECTED_KEYWORDS)) {
+          batchTargets.push(obj);
+        }
+      });
+      for (const tgt of batchTargets) {
+        mergeStaticMeshesByMaterial(tgt, (obj) => protectedSet.has(obj));
+      }
     } catch (err) {
       console.warn('[CarMeshOptimizer] Static batching skipped:', err);
     }

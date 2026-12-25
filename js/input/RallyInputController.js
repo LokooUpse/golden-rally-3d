@@ -1,7 +1,8 @@
 /**
- * NEON RALLY 3D — RallyInputController.js (v2)
+ * GOLDEN HARVEST RALLY 3D — RallyInputController.js (v3)
  * Unified Desktop Keyboard + Fluid Mobile Multi-Touch + Analog Gamepad API (Xbox/PS/Wheel).
- * Fixes Space/Arrow browser focus bugs & supports single-thumb slide steering on mobile!
+ * Features progressive speed-aware keyboard/pedal ramps, jitter-filtered analog touch steering,
+ * multi-touch pointer-ID safety, and clean background resetInputs().
  */
 
 const PREVENT_KEYS = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
@@ -20,8 +21,20 @@ export class RallyInputController {
       nitro: false,
     };
     this._steerZonePointerId = null;
+    this._steerZoneEl = null;
+    this._steerLeftEl = null;
+    this._steerRightEl = null;
+    this._holdButtonEls = [];
+
     this.analogSteer = true;
     this.autoGas = false;
+
+    // Progressive smoothed outputs (frame-rate independent)
+    this._keySteerSmooth = 0;
+    this._touchSteerSmooth = 0;
+    this._throttleSmooth = 0;
+    this._brakeSmooth = 0;
+
     this._onKeyDown = (e) => {
       const tag = e.target && e.target.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target && e.target.isContentEditable)) return;
@@ -34,21 +47,14 @@ export class RallyInputController {
       this.keys.delete(e.code);
     };
     this._onBlur = () => {
-      this.keys.clear();
-      this.touchState.left = false;
-      this.touchState.right = false;
-      this.touchState.steerAnalog = 0;
-      this.touchState.steerActive = false;
-      this.touchState.gas = false;
-      this.touchState.brake = false;
-      this.touchState.handbrake = false;
-      this.touchState.nitro = false;
-      this._steerZonePointerId = null;
+      this.resetInputs();
     };
 
-    window.addEventListener('keydown', this._onKeyDown, { passive: false });
-    window.addEventListener('keyup', this._onKeyUp);
-    window.addEventListener('blur', this._onBlur);
+    if (typeof window !== 'undefined') {
+      window.addEventListener('keydown', this._onKeyDown, { passive: false });
+      window.addEventListener('keyup', this._onKeyUp);
+      window.addEventListener('blur', this._onBlur);
+    }
 
     this.state = {
       steer: 0,
@@ -59,22 +65,52 @@ export class RallyInputController {
     };
   }
 
+  resetInputs() {
+    this.keys.clear();
+    this.touchState.left = false;
+    this.touchState.right = false;
+    this.touchState.steerAnalog = 0;
+    this.touchState.steerActive = false;
+    this.touchState.gas = false;
+    this.touchState.brake = false;
+    this.touchState.handbrake = false;
+    this.touchState.nitro = false;
+    this._steerZonePointerId = null;
+    this._keySteerSmooth = 0;
+    this._touchSteerSmooth = 0;
+    this._throttleSmooth = 0;
+    this._brakeSmooth = 0;
+    if (this._steerLeftEl) this._steerLeftEl.classList.remove('pressed');
+    if (this._steerRightEl) this._steerRightEl.classList.remove('pressed');
+    for (let i = 0; i < this._holdButtonEls.length; i++) {
+      const el = this._holdButtonEls[i];
+      if (el) el.classList.remove('pressed');
+    }
+    this.state.steer = 0;
+    this.state.throttle = 0;
+    this.state.brake = 0;
+    this.state.handbrake = false;
+    this.state.nitro = false;
+  }
+
   // Fluid dual-button steering zone: slide thumb freely between Left and Right without lifting!
   bindSteerZone(containerEl, leftEl, rightEl) {
     if (!containerEl || !leftEl || !rightEl) return;
+    this._steerZoneEl = containerEl;
+    this._steerLeftEl = leftEl;
+    this._steerRightEl = rightEl;
+
     const applyFromX = (clientX) => {
       const rect = containerEl.getBoundingClientRect();
       const halfW = Math.max(1, rect.width * 0.5);
       const midX = rect.left + halfW;
-      // Smooth analog steering across the full pad width (-1..+1), with 8% center deadzone!
-      // Tapping outer halves still reaches ~0.75-1.0 immediately, sliding smoothly modulates angle!
-      // Full crisp +-1.0 anywhere past 35% of each button (so tapping center of Left/Right = 100% turn!),
-      // with a smooth analog ramp near the center gap for fine adjustments when sliding thumb!
-      const scale = this.analogSteer ? 0.85 : 0.36;
+      // 7% center deadzone + smooth progressive ^1.45 curve for fine straight-line control
+      const scale = this.analogSteer ? 0.90 : 0.42;
       const rawNorm = Math.max(-1, Math.min(1, (clientX - midX) / (halfW * scale)));
       const absN = Math.abs(rawNorm);
-      const lin = absN <= 0.05 ? 0 : Math.min(1, (absN - 0.05) / 0.95);
-      const shaped = lin === 0 ? 0 : Math.sign(rawNorm) * (this.analogSteer ? Math.pow(lin, 1.25) : lin);
+      const dz = 0.07;
+      const lin = absN <= dz ? 0 : Math.min(1, (absN - dz) / (1 - dz));
+      const shaped = lin === 0 ? 0 : Math.sign(rawNorm) * (this.analogSteer ? Math.pow(lin, 1.45) : lin);
       this.touchState.steerAnalog = shaped;
       this.touchState.steerActive = true;
       this.touchState.left = shaped < -0.05;
@@ -93,6 +129,8 @@ export class RallyInputController {
     };
     containerEl.addEventListener('pointerdown', (e) => {
       e.preventDefault();
+      // Ignore secondary accidental touches while a primary steering thumb is active
+      if (this._steerZonePointerId !== null && this._steerZonePointerId !== e.pointerId) return;
       this._steerZonePointerId = e.pointerId;
       if (containerEl.setPointerCapture) {
         try { containerEl.setPointerCapture(e.pointerId); } catch (_) {}
@@ -117,12 +155,16 @@ export class RallyInputController {
 
   bindHoldButton(el, actionKey) {
     if (!el) return;
+    this._holdButtonEls.push(el);
+    let activePointerId = null;
     const setActive = (on) => {
       this.touchState[actionKey] = on;
       el.classList.toggle('pressed', on);
     };
     el.addEventListener('pointerdown', (e) => {
       e.preventDefault();
+      if (activePointerId !== null && activePointerId !== e.pointerId) return;
+      activePointerId = e.pointerId;
       if (el.setPointerCapture) {
         try { el.setPointerCapture(e.pointerId); } catch (_) {}
       }
@@ -130,12 +172,17 @@ export class RallyInputController {
       setActive(true);
     });
     const release = (e) => {
+      if (activePointerId !== null && e.pointerId !== undefined && activePointerId !== e.pointerId) return;
       e.preventDefault();
+      activePointerId = null;
       setActive(false);
     };
     el.addEventListener('pointerup', release);
     el.addEventListener('pointercancel', release);
-    el.addEventListener('lostpointercapture', () => setActive(false));
+    el.addEventListener('lostpointercapture', () => {
+      activePointerId = null;
+      setActive(false);
+    });
   }
 
   _pollGamepad() {
@@ -145,7 +192,8 @@ export class RallyInputController {
       const gp = pads[i];
       if (!gp || !gp.connected) continue;
       const rawX = gp.axes[0] || 0;
-      const steer = Math.abs(rawX) > 0.08 ? Math.sign(rawX) * ((Math.abs(rawX) - 0.08) / 0.92) : 0;
+      const absX = Math.abs(rawX);
+      const steer = absX > 0.08 ? Math.sign(rawX) * Math.pow((absX - 0.08) / 0.92, 1.35) : 0;
       const rt = gp.buttons[7] ? gp.buttons[7].value : 0;
       const lt = gp.buttons[6] ? gp.buttons[6].value : 0;
       const hb = !!(gp.buttons[0]?.pressed || gp.buttons[1]?.pressed || gp.buttons[4]?.pressed);
@@ -155,7 +203,9 @@ export class RallyInputController {
     return null;
   }
 
-  poll() {
+  poll(dtSec = 1 / 60, speedKmh = 0) {
+    const dt = Math.min(0.05, Math.max(0.001, Number.isFinite(dtSec) ? dtSec : 1 / 60));
+    const spdNorm = Math.min(1, Math.max(0, (Number(speedKmh) || 0) / 140));
     const k = this.keys;
     const t = this.touchState;
 
@@ -166,12 +216,40 @@ export class RallyInputController {
     const handbrake = k.has('Space') || t.handbrake;
     const nitro = k.has('ShiftLeft') || k.has('ShiftRight') || t.nitro;
 
-    let steer = (keyRight ? 1 : 0) - (keyLeft ? 1 : 0);
-    if (steer === 0 && t.steerActive) {
-      steer = t.steerAnalog;
+    // 1. Progressive speed-sensitive keyboard steering ramp (eliminates binary 0 -> +-1 snap!)
+    const rawKeySteer = (keyRight ? 1 : 0) - (keyLeft ? 1 : 0);
+    if (rawKeySteer !== 0) {
+      const opposing = Math.sign(rawKeySteer) !== Math.sign(this._keySteerSmooth) && Math.abs(this._keySteerSmooth) > 0.02;
+      const keyRate = opposing ? 10.5 : (5.8 - 2.1 * spdNorm); // 5.8/s slow -> 3.7/s fast
+      const step = keyRate * dt;
+      const diff = rawKeySteer - this._keySteerSmooth;
+      this._keySteerSmooth += Math.max(-step, Math.min(step, diff));
+    } else {
+      const returnRate = 7.8 * dt;
+      if (Math.abs(this._keySteerSmooth) <= returnRate) this._keySteerSmooth = 0;
+      else this._keySteerSmooth -= Math.sign(this._keySteerSmooth) * returnRate;
     }
-    let throttle = (gas || (this.autoGas && !brake)) ? 1 : 0;
-    let brakeVal = brake ? 1 : 0;
+
+    // 2. Exponential low-pass filter on touch analog steering (eliminates micro-jitter from thumb tremor)
+    const touchTarget = t.steerActive ? t.steerAnalog : 0;
+    const touchTau = t.steerActive ? 18.0 : 14.0;
+    this._touchSteerSmooth += (touchTarget - this._touchSteerSmooth) * (1 - Math.exp(-touchTau * dt));
+    if (!t.steerActive && Math.abs(this._touchSteerSmooth) < 0.004) this._touchSteerSmooth = 0;
+
+    // 3. Progressive pedal ramps for digital gas/brake
+    const rawThrottle = (gas || (this.autoGas && !brake)) ? 1 : 0;
+    const thRate = rawThrottle > this._throttleSmooth ? 7.5 : 11.0;
+    this._throttleSmooth += Math.max(-thRate * dt, Math.min(thRate * dt, rawThrottle - this._throttleSmooth));
+
+    const rawBrake = brake ? 1 : 0;
+    const brRate = rawBrake > this._brakeSmooth ? 8.5 : 12.0;
+    this._brakeSmooth += Math.max(-brRate * dt, Math.min(brRate * dt, rawBrake - this._brakeSmooth));
+
+    let steer = Math.abs(this._keySteerSmooth) >= Math.abs(this._touchSteerSmooth)
+      ? this._keySteerSmooth
+      : this._touchSteerSmooth;
+    let throttle = this._throttleSmooth;
+    let brakeVal = this._brakeSmooth;
     let hbVal = handbrake;
     let nitroVal = nitro;
 
@@ -193,8 +271,10 @@ export class RallyInputController {
   }
 
   dispose() {
-    window.removeEventListener('keydown', this._onKeyDown);
-    window.removeEventListener('keyup', this._onKeyUp);
-    window.removeEventListener('blur', this._onBlur);
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('keydown', this._onKeyDown);
+      window.removeEventListener('keyup', this._onKeyUp);
+      window.removeEventListener('blur', this._onBlur);
+    }
   }
 }

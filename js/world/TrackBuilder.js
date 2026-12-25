@@ -1125,17 +1125,43 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
     slopePitch: 0,
   };
 
-  function sampleNearest(worldPos, hintIdx = -1) {
+  function _wrapSampleIdx(i) {
+    if (closed) return ((i % SAMPLE_COUNT) + SAMPLE_COUNT) % SAMPLE_COUNT;
+    return i < 0 ? 0 : (i >= SAMPLE_COUNT ? SAMPLE_COUNT - 1 : i);
+  }
+
+  function _catmullRom(p0, p1, p2, p3, t) {
+    const t2 = t * t;
+    const t3 = t2 * t;
+    return 0.5 * (
+      (2 * p1) +
+      (-p0 + p2) * t +
+      (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 +
+      (-p0 + 3 * p1 - 3 * p2 + p3) * t3
+    );
+  }
+
+  function _catmullRomDeriv(p0, p1, p2, p3, t) {
+    const t2 = t * t;
+    return 0.5 * (
+      (-p0 + p2) +
+      2 * (2 * p0 - 5 * p1 + 4 * p2 - p3) * t +
+      3 * (-p0 + 3 * p1 - 3 * p2 + p3) * t2
+    );
+  }
+
+  const _projOut = { i0: 0, i1: 1, frac: 0, segLen: 1, lat: 0, bestIdx: 0 };
+  function _projectOntoTrack(wx, wz, hintIdx, searchRadius) {
     let bestIdx = startIdx;
     let bestDistSq = Infinity;
     if (hintIdx >= 0 && hintIdx < SAMPLE_COUNT) {
-      for (let off = -20; off <= 20; off++) {
+      for (let off = -searchRadius; off <= searchRadius; off++) {
         const rawIdx = hintIdx + off;
         if (!closed && (rawIdx < 0 || rawIdx >= SAMPLE_COUNT)) continue;
         const idx = closed ? ((rawIdx + SAMPLE_COUNT) % SAMPLE_COUNT) : rawIdx;
         const sp = samples[idx].point;
-        const dx = worldPos.x - sp.x;
-        const dz = worldPos.z - sp.z;
+        const dx = wx - sp.x;
+        const dz = wz - sp.z;
         const dSq = dx * dx + dz * dz;
         if (dSq < bestDistSq) { bestDistSq = dSq; bestIdx = idx; }
       }
@@ -1143,96 +1169,115 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
     if (bestDistSq > 900) {
       for (let i = 0; i < SAMPLE_COUNT; i++) {
         const sp = samples[i].point;
-        const dx = worldPos.x - sp.x;
-        const dz = worldPos.z - sp.z;
+        const dx = wx - sp.x;
+        const dz = wz - sp.z;
         const dSq = dx * dx + dz * dz;
         if (dSq < bestDistSq) { bestDistSq = dSq; bestIdx = i; }
       }
     }
-    const s = samples[bestIdx];
-    const sNext = samples[closed ? ((bestIdx + 1) % SAMPLE_COUNT) : Math.min(SAMPLE_COUNT - 1, bestIdx + 1)];
-    const sPrev = samples[closed ? ((bestIdx - 1 + SAMPLE_COUNT) % SAMPLE_COUNT) : Math.max(0, bestIdx - 1)];
-    _tmpVec.subVectors(worldPos, s.point);
-    const lat = _tmpVec.dot(s.right);
-    const along = _tmpVec.dot(s.tangent);
 
-    let interpY = s.point.y;
-    let slopePitch = 0;
-    if (along >= 0) {
-      const segLen = Math.max(0.1, s.point.distanceTo(sNext.point));
-      const frac = THREE.MathUtils.clamp(along / segLen, 0, 1);
-      interpY = THREE.MathUtils.lerp(s.point.y, sNext.point.y, frac);
-      slopePitch = Math.atan2(sNext.point.y - s.point.y, segLen);
+    // Continuous projection onto adjacent segment [i0 -> i1] (zero discrete sample-seam snapping!)
+    const iPrev = _wrapSampleIdx(bestIdx - 1);
+    const iNext = _wrapSampleIdx(bestIdx + 1);
+    const pCur = samples[bestIdx].point;
+    const pNext = samples[iNext].point;
+    const pPrev = samples[iPrev].point;
+
+    const ax = pNext.x - pCur.x;
+    const az = pNext.z - pCur.z;
+    const aLenSq = ax * ax + az * az;
+    const tNext = aLenSq > 1e-5 ? THREE.MathUtils.clamp(((wx - pCur.x) * ax + (wz - pCur.z) * az) / aLenSq, 0, 1) : 0;
+    const nx = pCur.x + ax * tNext;
+    const nz = pCur.z + az * tNext;
+    const dNextSq = (wx - nx) * (wx - nx) + (wz - nz) * (wz - nz);
+
+    const bx = pCur.x - pPrev.x;
+    const bz = pCur.z - pPrev.z;
+    const bLenSq = bx * bx + bz * bz;
+    const tPrev = bLenSq > 1e-5 ? THREE.MathUtils.clamp(((wx - pPrev.x) * bx + (wz - pPrev.z) * bz) / bLenSq, 0, 1) : 1;
+    const px = pPrev.x + bx * tPrev;
+    const pz = pPrev.z + bz * tPrev;
+    const dPrevSq = (wx - px) * (wx - px) + (wz - pz) * (wz - pz);
+
+    let i0, i1, frac, projX, projZ, segLen;
+    if (dNextSq <= dPrevSq || (!closed && bestIdx === 0)) {
+      i0 = bestIdx;
+      i1 = iNext;
+      frac = tNext;
+      projX = nx;
+      projZ = nz;
+      segLen = Math.max(0.1, Math.sqrt(aLenSq));
     } else {
-      const segLen = Math.max(0.1, s.point.distanceTo(sPrev.point));
-      const frac = THREE.MathUtils.clamp(-along / segLen, 0, 1);
-      interpY = THREE.MathUtils.lerp(s.point.y, sPrev.point.y, frac);
-      slopePitch = Math.atan2(s.point.y - sPrev.point.y, segLen);
+      i0 = iPrev;
+      i1 = bestIdx;
+      frac = tPrev;
+      projX = px;
+      projZ = pz;
+      segLen = Math.max(0.1, Math.sqrt(bLenSq));
     }
 
-    queryOut.point.copy(s.point);
-    queryOut.point.y = interpY;
-    queryOut.tangent.copy(s.tangent);
-    queryOut.right.copy(s.right);
-    queryOut.normal.copy(s.normal);
-    queryOut.lateralOffset = lat;
-    queryOut.absLateral = Math.abs(lat);
+    const s0 = samples[i0];
+    const s1 = samples[i1];
+    const rx = THREE.MathUtils.lerp(s0.right.x, s1.right.x, frac);
+    const rz = THREE.MathUtils.lerp(s0.right.z, s1.right.z, frac);
+    const rLen = Math.hypot(rx, rz) || 1;
+    const lat = ((wx - projX) * rx + (wz - projZ) * rz) / rLen;
+
+    _projOut.i0 = i0;
+    _projOut.i1 = i1;
+    _projOut.frac = frac;
+    _projOut.segLen = segLen;
+    _projOut.lat = lat;
+    _projOut.bestIdx = bestIdx;
+    return _projOut;
+  }
+
+  function sampleNearest(worldPos, hintIdx = -1) {
+    const pr = _projectOntoTrack(worldPos.x, worldPos.z, hintIdx, 20);
+    const s0 = samples[pr.i0];
+    const s1 = samples[pr.i1];
+    const sm1 = samples[_wrapSampleIdx(pr.i0 - 1)];
+    const sp2 = samples[_wrapSampleIdx(pr.i1 + 1)];
+    const frac = pr.frac;
+
+    const interpY = _catmullRom(sm1.point.y, s0.point.y, s1.point.y, sp2.point.y, frac);
+    const dyDt = _catmullRomDeriv(sm1.point.y, s0.point.y, s1.point.y, sp2.point.y, frac);
+    const slopePitch = Math.atan2(dyDt, pr.segLen);
+
+    queryOut.point.set(
+      THREE.MathUtils.lerp(s0.point.x, s1.point.x, frac),
+      interpY,
+      THREE.MathUtils.lerp(s0.point.z, s1.point.z, frac)
+    );
+    queryOut.tangent.lerpVectors(s0.tangent, s1.tangent, frac).normalize();
+    queryOut.right.lerpVectors(s0.right, s1.right, frac).normalize();
+    queryOut.normal.lerpVectors(s0.normal, s1.normal, frac).normalize();
+    queryOut.lateralOffset = pr.lat;
+    queryOut.absLateral = Math.abs(pr.lat);
     queryOut.offRoad = queryOut.absLateral > roadHalfW;
-    queryOut.sampleIdx = bestIdx;
-    queryOut.progress = s.progress;
+    queryOut.sampleIdx = pr.bestIdx;
+    queryOut.progress = THREE.MathUtils.lerp(s0.progress, s1.progress >= s0.progress ? s1.progress : s0.progress, frac);
     queryOut.surfaceHeight = interpY + 0.03;
     queryOut.slopePitch = slopePitch;
-    const roadU = (lat / (roadHalfW + 0.85) + 1.0) * 0.5;
-    const roadV = (s.dist + along) * vScale;
+    const roadU = (pr.lat / (roadHalfW + 0.85) + 1.0) * 0.5;
+    const roadV = (s0.dist + pr.segLen * frac) * vScale;
     queryOut.puddleWetness = queryOut.offRoad ? 0 : samplePuddleWetness(roadU, roadV);
     queryOut.isBermEdge = !queryOut.offRoad && queryOut.absLateral > roadHalfW * 0.62;
     return queryOut;
   }
 
   function sampleWheelGround(wx, wz, hintIdx = -1, bumpScale = 1.0, out = {}) {
-    let bestIdx = startIdx;
-    let bestDistSq = Infinity;
-    if (hintIdx >= 0 && hintIdx < SAMPLE_COUNT) {
-      for (let off = -16; off <= 16; off++) {
-        const rawIdx = hintIdx + off;
-        if (!closed && (rawIdx < 0 || rawIdx >= SAMPLE_COUNT)) continue;
-        const idx = closed ? ((rawIdx + SAMPLE_COUNT) % SAMPLE_COUNT) : rawIdx;
-        const sp = samples[idx].point;
-        const dx = wx - sp.x;
-        const dz = wz - sp.z;
-        const dSq = dx * dx + dz * dz;
-        if (dSq < bestDistSq) { bestDistSq = dSq; bestIdx = idx; }
-      }
-    }
-    if (bestDistSq > 900) {
-      for (let i = 0; i < SAMPLE_COUNT; i++) {
-        const sp = samples[i].point;
-        const dx = wx - sp.x;
-        const dz = wz - sp.z;
-        const dSq = dx * dx + dz * dz;
-        if (dSq < bestDistSq) { bestDistSq = dSq; bestIdx = i; }
-      }
-    }
-    const s = samples[bestIdx];
-    const sNext = samples[closed ? ((bestIdx + 1) % SAMPLE_COUNT) : Math.min(SAMPLE_COUNT - 1, bestIdx + 1)];
-    const sPrev = samples[closed ? ((bestIdx - 1 + SAMPLE_COUNT) % SAMPLE_COUNT) : Math.max(0, bestIdx - 1)];
-    const rx = wx - s.point.x;
-    const rz = wz - s.point.z;
-    const lat = rx * s.right.x + rz * s.right.z;
-    const along = rx * s.tangent.x + rz * s.tangent.z;
-    let interpY = s.point.y;
-    if (along >= 0) {
-      const segLen = Math.max(0.1, s.point.distanceTo(sNext.point));
-      interpY = THREE.MathUtils.lerp(s.point.y, sNext.point.y, THREE.MathUtils.clamp(along / segLen, 0, 1));
-    } else {
-      const segLen = Math.max(0.1, s.point.distanceTo(sPrev.point));
-      interpY = THREE.MathUtils.lerp(s.point.y, sPrev.point.y, THREE.MathUtils.clamp(-along / segLen, 0, 1));
-    }
+    const pr = _projectOntoTrack(wx, wz, hintIdx, 16);
+    const s0 = samples[pr.i0];
+    const s1 = samples[pr.i1];
+    const sm1 = samples[_wrapSampleIdx(pr.i0 - 1)];
+    const sp2 = samples[_wrapSampleIdx(pr.i1 + 1)];
+    const frac = pr.frac;
 
-    const camberAngle = along >= 0
-      ? THREE.MathUtils.lerp(s.camberAngle, sNext.camberAngle, THREE.MathUtils.clamp(along / Math.max(0.1, s.point.distanceTo(sNext.point)), 0, 1))
-      : THREE.MathUtils.lerp(s.camberAngle, sPrev.camberAngle, THREE.MathUtils.clamp(-along / Math.max(0.1, s.point.distanceTo(sPrev.point)), 0, 1));
+    const interpY = _catmullRom(sm1.point.y, s0.point.y, s1.point.y, sp2.point.y, frac);
+    const camberAngle = THREE.MathUtils.lerp(s0.camberAngle, s1.camberAngle, frac);
 
+    const lat = pr.lat;
     const absLat = Math.abs(lat);
     const absNorm = absLat / Math.max(roadHalfW, 1);
     const offRoad = absLat > roadHalfW;
@@ -1240,11 +1285,11 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
     const rutFactor = offRoad ? 0.0 : evalRoadRutFactor(absNorm);
     const profileY = offRoad ? -0.028 : evalRoadCrossProfileY(absNorm);
     const bankOffsetY = lat * Math.sin(camberAngle);
-    const baseAmp = offRoad ? 0.085 : (0.026 + edgeFactor * 0.032 - rutFactor * 0.008) * bumpScale;
+    // Smooth rolling gravel undulation (no high-frequency 3.8m washboard buzz)
+    const baseAmp = offRoad ? 0.045 : (0.011 + edgeFactor * 0.018 - rutFactor * 0.004) * bumpScale;
     const bump =
-      (Math.sin(wx * 0.42 + wz * 0.37) * 0.55 +
-        Math.cos(wx * 0.95 - wz * 0.82) * 0.30 +
-        Math.sin(wx * 1.65 + wz * 1.48) * 0.15) * baseAmp;
+      (Math.sin(wx * 0.24 + wz * 0.21) * 0.65 +
+        Math.cos(wx * 0.52 - wz * 0.45) * 0.35) * baseAmp;
 
     out.height = interpY + 0.025 + profileY + bankOffsetY + bump;
     out.offRoad = offRoad;

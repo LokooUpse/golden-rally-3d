@@ -228,10 +228,11 @@ export class CameraShake {
   constructor(options = {}) {
     this.trauma = 0;
     this.time = 0;
-    this.decayPerSec = Number.isFinite(options.decayPerSec) ? options.decayPerSec : 1.9;
-    this.maxPosOffset = Number.isFinite(options.maxPosOffset) ? options.maxPosOffset : 0.28;
-    this.maxRollRad = Number.isFinite(options.maxRollRad) ? options.maxRollRad : 0.042;
-    this.cockpitScale = 0.38;
+    this.decayPerSec = Number.isFinite(options.decayPerSec) ? options.decayPerSec : 2.2;
+    this.maxPosOffset = Number.isFinite(options.maxPosOffset) ? options.maxPosOffset : 0.22;
+    this.maxRollRad = Number.isFinite(options.maxRollRad) ? options.maxRollRad : 0.032;
+    this.cockpitPosScale = 0.14;
+    this.cockpitRollScale = 0.28;
 
     // Reused output object to guarantee zero per-frame allocations
     this._out = { ox: 0, oy: 0, oz: 0, rollRad: 0 };
@@ -269,15 +270,15 @@ export class CameraShake {
     }
 
     const shake = this.trauma * this.trauma;
-    const modeScale = isCockpit ? this.cockpitScale : 1.0;
-    const posAmp = this.maxPosOffset * shake * modeScale;
-    const rollAmp = this.maxRollRad * shake * modeScale;
+    const posAmp = this.maxPosOffset * shake * (isCockpit ? this.cockpitPosScale : 1.0);
+    const rollAmp = this.maxRollRad * shake * (isCockpit ? this.cockpitRollScale : 1.0);
     const t = this.time;
 
-    out.ox = (Math.sin(t * 37.3) * 0.65 + Math.sin(t * 61.9 + 1.3) * 0.35) * posAmp;
-    out.oy = (Math.cos(t * 43.7 + 0.7) * 0.68 + Math.sin(t * 71.1 + 2.1) * 0.32) * posAmp;
-    out.oz = (Math.sin(t * 29.1 + 2.4) * 0.60 + Math.cos(t * 53.3 + 0.4) * 0.40) * posAmp * 0.5;
-    out.rollRad = (Math.sin(t * 31.7 + 0.9) * 0.72 + Math.cos(t * 57.5 + 1.8) * 0.28) * rollAmp;
+    // Nyquist-safe 2.5 - 5.2 Hz frequencies (zero 30-60 FPS aliasing buzz)
+    out.ox = (Math.sin(t * 17.3) * 0.68 + Math.sin(t * 29.1 + 1.3) * 0.32) * posAmp;
+    out.oy = (Math.cos(t * 21.7 + 0.7) * 0.70 + Math.sin(t * 33.4 + 2.1) * 0.30) * posAmp;
+    out.oz = (Math.sin(t * 14.9 + 2.4) * 0.65 + Math.cos(t * 25.3 + 0.4) * 0.35) * posAmp * 0.45;
+    out.rollRad = (Math.sin(t * 15.8 + 0.9) * 0.72 + Math.cos(t * 27.5 + 1.8) * 0.28) * rollAmp;
 
     const nextTrauma = this.trauma - this.decayPerSec * clampedDt;
     this.trauma = nextTrauma > 0 ? nextTrauma : 0;

@@ -561,20 +561,19 @@ export class RallyCarPhysics {
     // -------------------------------------------------------------------------
     const rawSteer = THREE.MathUtils.clamp(input.steer || 0, -1, 1);
     const speedNorm = smoothstep(5.0, 38.0, this.speedMs);
-    let rampRate = THREE.MathUtils.lerp(7.2, 5.4, speedNorm);
+    let rampRate = THREE.MathUtils.lerp(8.5, 6.2, speedNorm);
     if (Math.abs(rawSteer) < 0.04) {
-      rampRate = 14.5;
+      rampRate = 9.0;
     } else if (Math.sign(rawSteer) !== Math.sign(this.steerInputSmoothed) && Math.abs(this.steerInputSmoothed) > 0.04) {
-      rampRate = 20.0; // Snappy flicks in S-chicanes and counter-steers!
+      rampRate = 11.5; // Smooth, responsive counter-steers without abrupt snaps
     }
     const maxStep = rampRate * clampedDt;
     this.steerInputSmoothed += THREE.MathUtils.clamp(rawSteer - this.steerInputSmoothed, -maxStep, maxStep);
 
-    // Progressive non-linear curve (1.32) gives surgical micro-corrections on straights for touch/keyboard taps while hitting 100% full lock!
-    const steerCurved = Math.sign(this.steerInputSmoothed) * Math.pow(Math.abs(this.steerInputSmoothed), 1.32);
+    // Input controller already applies analog/progressive shaping -> keep physics mapping linear (no double power-curve!)
+    const steerCurved = this.steerInputSmoothed;
     const hbLockBonus = 1 + this.handbrakePressure * 0.35;
 
-    // Generous DiRT speed-sensitive turn-in (~19 deg at 70 km/h, ~12 deg at 120 km/h) + planted reverse lock!
     const isReversingNow = this.forwardSpeed < -0.4;
     const baseTurnInRad = isReversingNow
       ? THREE.MathUtils.degToRad(20) / (1 + Math.pow(Math.abs(this.forwardSpeed) / 5.5, 1.1))
@@ -583,33 +582,27 @@ export class RallyCarPhysics {
       ? Math.atan2(this.lateralSpeed, Math.max(4.5, Math.abs(this.forwardSpeed)))
       : 0;
     const absCarSlipDeg = Math.abs(THREE.MathUtils.radToDeg(carSlipRad));
-    // Right-hand oversteer -> lateralSpeed < 0 -> carSlipRad < 0 -> counter-steer is LEFT (steerCurved < 0)
-    const isCounterSteering = absCarSlipDeg > 6 && Math.sign(steerCurved) === Math.sign(carSlipRad);
+    // Continuous counter-steer blend (zero 6-deg hard threshold jump)
+    const counterDir = (Math.sign(steerCurved) === Math.sign(carSlipRad) && Math.abs(steerCurved) > 0.02) ? 1 : 0;
+    const counterBlend = counterDir * smoothstep(5, 11, absCarSlipDeg);
     const maxLockRad = THREE.MathUtils.degToRad(ch.maxLockDeg + 4);
-    const effectiveMaxSteerRad = isCounterSteering
-      ? Math.min(maxLockRad, Math.max(baseTurnInRad, Math.abs(carSlipRad) * 1.15 + THREE.MathUtils.degToRad(14)))
-      : baseTurnInRad;
+    const counterMaxSteerRad = Math.min(maxLockRad, Math.max(baseTurnInRad, Math.abs(carSlipRad) * 1.12 + THREE.MathUtils.degToRad(13)));
+    const effectiveMaxSteerRad = THREE.MathUtils.lerp(baseTurnInRad, counterMaxSteerRad, counterBlend);
     const playerSteerRad = steerCurved * effectiveMaxSteerRad;
 
-    // DiRT self-aligning counter-steer assist: ONLY helps straighten/catch slides — NEVER fights normal turn-in!
+    // Continuous self-aligning counter-steer assist (zero step cliff at |rawSteer| = 0.05)
     let counterAssistRad = 0;
     if (this.forwardSpeed > 4.0 && (this.wheelContact[0] || this.wheelContact[1])) {
       const assistFade = smoothstep(4.5, 14.0, this.forwardSpeed) * (1 - this.handbrakePressure * 0.75);
-      let slipGain = 0;
-      if (Math.abs(rawSteer) < 0.05) {
-        slipGain = 0.82; // Real caster self-alignment: hands off points front wheels down the velocity vector!
-      } else if (isCounterSteering) {
-        slipGain = 0.45; // Actively catching a slide -> smooth assist without snapping
-      } else if (absCarSlipDeg > 22) {
-        // Deep drift while still holding turn-in -> gentle progressive balance past 22 deg only!
-        slipGain = smoothstep(22, 38, absCarSlipDeg) * 0.42;
-      }
-      counterAssistRad = THREE.MathUtils.clamp(carSlipRad * slipGain * assistFade, -THREE.MathUtils.degToRad(28), THREE.MathUtils.degToRad(28));
+      const handsOffBlend = 1 - smoothstep(0.03, 0.16, Math.abs(this.steerInputSmoothed));
+      const deepDriftGain = smoothstep(22, 38, absCarSlipDeg) * 0.42;
+      const activeGain = THREE.MathUtils.lerp(deepDriftGain, 0.45, counterBlend);
+      const slipGain = THREE.MathUtils.lerp(activeGain, 0.78, handsOffBlend);
+      counterAssistRad = THREE.MathUtils.clamp(carSlipRad * slipGain * assistFade, -THREE.MathUtils.degToRad(26), THREE.MathUtils.degToRad(26));
     }
 
     const targetWheelRad = THREE.MathUtils.clamp(playerSteerRad + counterAssistRad + (this.damageSteerBias || 0), -maxLockRad, maxLockRad);
-    const maxWheelStep = THREE.MathUtils.degToRad(440) * clampedDt;
-    this.wheelSteerRad += THREE.MathUtils.clamp(targetWheelRad - this.wheelSteerRad, -maxWheelStep, maxWheelStep);
+    this.wheelSteerRad += (targetWheelRad - this.wheelSteerRad) * (1 - Math.exp(-22 * clampedDt));
     this.steerAngle = THREE.MathUtils.clamp(this.wheelSteerRad / THREE.MathUtils.degToRad(28), -1, 1);
 
     // -------------------------------------------------------------------------
@@ -707,16 +700,19 @@ export class RallyCarPhysics {
         if (distToGround < restLen) {
           groundedCount++;
           this.wheelContact[i] = true;
-          const comp = THREE.MathUtils.clamp(restLen - distToGround, 0, maxTravel);
+          const rawComp = THREE.MathUtils.clamp(restLen - distToGround, 0, maxTravel);
+          // Low-pass filter suspension compression & clamp damper velocity to stop high-G seam spikes
+          const compAlpha = 1 - Math.exp(-subDt * 65);
+          const comp = this.wheelComp[i] + (rawComp - this.wheelComp[i]) * compAlpha;
           this.wheelComp[i] = comp;
 
-          const compVel = (comp - this.wheelPrevComp[i]) / subDt;
+          const compVel = THREE.MathUtils.clamp((comp - this.wheelPrevComp[i]) / subDt, -2.5, 2.5);
           const damperC = compVel >= 0 ? cBump : cRebound;
 
           let fSpring = kSpring * comp;
           const stopStart = maxTravel * 0.82;
           if (comp > stopStart) {
-            fSpring += kSpring * 4.5 * (comp - stopStart);
+            fSpring += kSpring * 2.8 * (comp - stopStart);
           }
 
           let fVert = fSpring + damperC * compVel;
@@ -765,7 +761,7 @@ export class RallyCarPhysics {
           if (this.velocity.y < -2.2) {
             this.landingEvent = Math.max(this.landingEvent, Math.min(1, Math.abs(this.velocity.y) / 9.0));
           }
-          if (this.velocity.y < 0) this.velocity.y *= -0.12;
+          if (this.velocity.y < 0) this.velocity.y = 0;
         }
       }
       if (this._wasAirborne && !this.isAirborne && prevSubVelY < -1.8) {
@@ -965,7 +961,7 @@ export class RallyCarPhysics {
         const effectiveFz = Fz > 50 ? nomFz * Math.pow(Fz / nomFz, 0.88) : 0;
 
         // Crisp standing-launch slip denominator (1.1 m/s floor instead of mushy 2.2 m/s)
-        const vSlipDenom = Math.max(Math.abs(vWheelLong), 1.15);
+        const vSlipDenom = Math.max(Math.abs(vWheelLong), 1.65);
         const kappa = THREE.MathUtils.clamp((this.wheelOmega[i] * WHEEL_RADIUS - vWheelLong) / vSlipDenom, -1.5, 1.5);
         this.wheelSlipRatio[i] = kappa;
 
@@ -1066,7 +1062,9 @@ export class RallyCarPhysics {
         const absSlipDeg = Math.abs(THREE.MathUtils.radToDeg(subSlipRad));
         // Right-hand oversteer: subSlipRad < 0, spinning deeper means angularVel < 0
         const spinningDeeper = Math.sign(this.angularVel) === Math.sign(subSlipRad);
-        const guardStart = this.handbrakePressure > 0.25 ? 34 : (Math.abs(rawSteer) < 0.05 ? 10 : 18);
+        const handsOffG = 1 - smoothstep(0.03, 0.16, Math.abs(this.steerInputSmoothed));
+        const baseGuard = THREE.MathUtils.lerp(18, 11, handsOffG);
+        const guardStart = THREE.MathUtils.lerp(baseGuard, 34, smoothstep(0.15, 0.45, this.handbrakePressure));
         if (absSlipDeg > guardStart && spinningDeeper) {
           const excess = THREE.MathUtils.clamp((absSlipDeg - guardStart) / 18, 0, 1.8);
           spinGuardTau = -Math.sign(this.angularVel) * excess * (2800 + Math.abs(this.angularVel) * 3800);
@@ -1119,16 +1117,17 @@ export class RallyCarPhysics {
           this._flickSnapEnergy = 0;
         }
 
-        // B. Trail-braking & lift-off weight transfer rotation (front nose dive loads front tires & unloads rear!)
-        if (Math.abs(rawSteer) > 0.20 && this.handbrakePressure < 0.2) {
+        // B. Trail-braking & lift-off weight transfer rotation (smoothly scaled by steerInputSmoothed)
+        const absSmoothSteer = Math.abs(this.steerInputSmoothed);
+        if (absSmoothSteer > 0.10 && this.handbrakePressure < 0.25) {
+          const steerWeight = smoothstep(0.10, 0.35, absSmoothSteer);
           const offThrottle = THREE.MathUtils.clamp((0.28 - throttle) / 0.28, 0, 1);
           const trailBrake = THREE.MathUtils.clamp(this.brakePressure * 1.25, 0, 1);
           const noseDiveLoad = Math.max(0, weightShiftF);
           const weightShift = Math.max(offThrottle * 0.68, trailBrake, noseDiveLoad * 0.85);
           if (weightShift > 0.05) {
             const slipFade = 1 - smoothstep(16, 27, subSlipDegAbs);
-            // Turning RIGHT (rawSteer > 0) wants negative yaw torque (clockwise)
-            liftOffTau = -Math.sign(rawSteer) * weightShift * speedGate * slipFade * 1550;
+            liftOffTau = -Math.sign(this.steerInputSmoothed) * steerWeight * weightShift * speedGate * slipFade * 1550;
           }
         }
       } else {
@@ -1157,10 +1156,10 @@ export class RallyCarPhysics {
       this.angularVel = THREE.MathUtils.clamp(this.angularVel, -3.6, 3.6);
       this.yaw += this.angularVel * subDt;
 
-      let latDamp = 1.0;
-      if (Math.abs(nextVFwd) < 1.8) latDamp = Math.exp(-9 * subDt);
-      else if (nextVFwd < -0.3) latDamp = Math.exp(-12 * subDt); // Planted, zero-ice reverse!
-      const finalVLat = nextVLat * latDamp;
+      const lowSpdBlend = 1 - smoothstep(0.6, 2.4, Math.abs(nextVFwd));
+      const revBlend = nextVFwd < -0.1 ? smoothstep(0.1, 0.6, -nextVFwd) : 0;
+      const latDampRate = Math.max(lowSpdBlend * 9.0, revBlend * 12.0);
+      const finalVLat = latDampRate > 0.01 ? nextVLat * Math.exp(-latDampRate * subDt) : nextVLat;
 
       const sinY2 = Math.sin(this.yaw);
       const cosY2 = Math.cos(this.yaw);
@@ -1298,8 +1297,9 @@ export class RallyCarPhysics {
       THREE.MathUtils.lerp(this._prevPos.y, this.position.y, a),
       THREE.MathUtils.lerp(this._prevPos.z, this.position.z, a)
     );
-    let dyaw = ((this.yaw - this._prevYaw + Math.PI) % (Math.PI * 2)) - Math.PI;
-    if (dyaw < -Math.PI) dyaw += Math.PI * 2;
+    let dyaw = this.yaw - this._prevYaw;
+    while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+    while (dyaw < -Math.PI) dyaw += Math.PI * 2;
     carMesh.rotation.order = 'YXZ';
     carMesh.rotation.set(
       THREE.MathUtils.lerp(this._prevPitch, this.chassisPitch, a),

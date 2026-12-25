@@ -8,6 +8,10 @@
  *  - Outlined Cartoon Trees, Bushes, Tall Sunflowers, Swaying Golden Wheat Fields, Red Barns, Spinning Windmills, Hay Bales & Wooden Fences
  */
 import * as THREE from 'three';
+import { buildFarmBarnHero } from './hero/FarmBarnHero.js';
+import { buildFarmWindmillHero } from './hero/FarmWindmillHero.js';
+import { buildCartoonTractorHero } from './hero/CartoonTractorHero.js';
+import { buildHaystackHero, buildHayBaleHero } from './hero/HayPropsHero.js';
 
 const _animatedWindmills = [];
 const _animatedBirds = [];
@@ -1191,117 +1195,26 @@ function addOutlined(parent, geo, mat, scaleOut = 1.055, castShadow = false) {
  * Classic Outlined Red Farm Barn (Golden Harvest style!)
  */
 export function buildFarmBarn(scale = 1.0) {
-  const g = new THREE.Group();
-  const M = getMats();
-
-  const body = addOutlined(g, new THREE.BoxGeometry(8.5, 5.2, 11.5), M.barnRed, 1.03, true);
-  body.position.y = 2.6;
-
-  // Sloped pitched roof
-  const roofL = addOutlined(g, new THREE.BoxGeometry(5.6, 0.45, 12.4), M.barnRoof, 1.03, true);
-  roofL.position.set(-2.25, 6.45, 0);
-  roofL.rotation.z = 0.48;
-  const roofR = addOutlined(g, new THREE.BoxGeometry(5.6, 0.45, 12.4), M.barnRoof, 1.03, true);
-  roofR.position.set(2.25, 6.45, 0);
-  roofR.rotation.z = -0.48;
-
-  // White X-braced barn doors on front & back
-  for (const sz of [-5.78, 5.78]) {
-    const frame = new THREE.Mesh(new THREE.BoxGeometry(3.8, 3.6, 0.16), M.creamTrim);
-    frame.position.set(0, 1.85, sz);
-    g.add(frame);
-    const doorIn = new THREE.Mesh(new THREE.BoxGeometry(3.3, 3.2, 0.22), M.barnRed);
-    doorIn.position.set(0, 1.85, sz);
-    g.add(doorIn);
-    const x1 = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.22, 0.28), M.creamTrim);
-    x1.position.set(0, 1.85, sz);
-    x1.rotation.z = 0.72;
-    g.add(x1);
-    const x2 = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.22, 0.28), M.creamTrim);
-    x2.position.set(0, 1.85, sz);
-    x2.rotation.z = -0.72;
-    g.add(x2);
-  }
-
-  // Classic Cylindrical Red Farm Silo with Domed Metal Roof right beside the Barn!
-  const siloBody = addOutlined(g, new THREE.CylinderGeometry(1.75, 1.85, 8.6, 10), M.barnRed, 1.035, true);
-  siloBody.position.set(-5.8, 4.3, -1.8);
-  const siloDome = addOutlined(g, new THREE.SphereGeometry(1.82, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), M.barnRoof, 1.04, true);
-  siloDome.position.set(-5.8, 8.5, -1.8);
-  for (const ry of [2.2, 4.6, 7.0]) {
-    const band = new THREE.Mesh(new THREE.TorusGeometry(1.82, 0.06, 6, 14), M.creamTrim);
-    band.rotation.x = Math.PI / 2;
-    band.position.set(-5.8, ry, -1.8);
-    g.add(band);
-  }
-
-  g.scale.setScalar(scale);
-  return g;
+  return buildFarmBarnHero(THREE, { M: getMats(), gradMap: createToonGradientMap(), addOutlined }, scale);
 }
 
 /**
  * Iconic Golden Harvest Spinning Wooden Windmill!
  */
 export function buildFarmWindmill(scale = 1.0) {
-  const g = new THREE.Group();
-  const M = getMats();
-
-  const base = addOutlined(g, new THREE.CylinderGeometry(2.3, 3.3, 9.2, 8), M.stoneWall, 1.04, true);
-  base.position.y = 4.6;
-
-  const cap = addOutlined(g, new THREE.ConeGeometry(2.75, 2.8, 8), M.barnRed, 1.04, true);
-  cap.position.y = 10.6;
-
-  const door = new THREE.Mesh(new THREE.BoxGeometry(1.3, 2.2, 0.35), M.woodDark);
-  door.position.set(0, 1.1, 3.0);
-  g.add(door);
-
-  // Rotating 4-sail rotor (marked noMerge so it animates smoothly!)
-  const rotor = new THREE.Group();
-  rotor.userData.noMerge = true;
-  rotor.position.set(0, 8.6, 2.55);
-  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.9, 8), M.woodDark);
-  hub.rotation.x = Math.PI / 2;
-  rotor.add(hub);
-
-  for (let i = 0; i < 4; i++) {
-    const arm = new THREE.Group();
-    arm.rotation.z = (i * Math.PI) / 2;
-    const spar = new THREE.Mesh(new THREE.BoxGeometry(0.24, 5.4, 0.20), M.woodDark);
-    spar.position.y = 2.7;
-    arm.add(spar);
-    const sail = new THREE.Mesh(new THREE.BoxGeometry(1.35, 4.2, 0.08), M.sailCream);
-    sail.position.set(0.68, 3.1, 0.04);
-    arm.add(sail);
-    rotor.add(arm);
-  }
-  g.add(rotor);
-  _animatedWindmills.push(rotor);
-
-  g.scale.setScalar(scale);
-  return g;
+  return buildFarmWindmillHero(THREE, {
+    M: getMats(),
+    gradMap: createToonGradientMap(),
+    addOutlined,
+    registerWindmillRotor: (rotor) => _animatedWindmills.push(rotor),
+  }, scale);
 }
 
 /**
  * Golden Rolled Hay Bale with Twine Bands & Ink Outline!
  */
 export function buildHayBale(scale = 1.0) {
-  const g = new THREE.Group();
-  const M = getMats();
-  const cylGeo = new THREE.CylinderGeometry(0.88, 0.88, 1.55, 10);
-  cylGeo.rotateZ(Math.PI / 2);
-  const bale = addOutlined(g, cylGeo, M.hayGold, 1.06, false);
-  bale.position.y = 0.88;
-
-  for (const sx of [-0.42, 0.42]) {
-    const band = new THREE.Mesh(new THREE.TorusGeometry(0.89, 0.045, 6, 12), M.hayBand);
-    band.rotation.y = Math.PI / 2;
-    band.position.set(sx, 0.88, 0);
-    band.castShadow = false;
-    g.add(band);
-  }
-  g.scale.setScalar(scale);
-  return g;
+  return buildHayBaleHero(THREE, { M: getMats(), gradMap: createToonGradientMap(), addOutlined }, scale);
 }
 
 /**
@@ -1841,18 +1754,7 @@ export function buildRoadsideGrassTufts(tuftSpots) {
  * Outlined Golden Harvest Conical Haystack (matches Preview #2!)
  */
 export function buildHaystack(scale = 1.0) {
-  const g = new THREE.Group();
-  const M = getMats();
-  const base = addOutlined(g, new THREE.CylinderGeometry(1.15, 1.45, 1.35, 9), M.hayGold, 1.05);
-  base.position.y = 0.67;
-  const top = addOutlined(g, new THREE.ConeGeometry(1.22, 1.45, 9), M.hayGold, 1.05);
-  top.position.y = 2.05;
-  const band = new THREE.Mesh(new THREE.TorusGeometry(1.22, 0.06, 6, 12), M.hayBand);
-  band.rotation.x = Math.PI / 2;
-  band.position.y = 1.15;
-  g.add(band);
-  g.scale.setScalar(scale);
-  return g;
+  return buildHaystackHero(THREE, { M: getMats(), gradMap: createToonGradientMap(), addOutlined }, scale);
 }
 
 /**
@@ -1872,47 +1774,7 @@ function getTractorMats() {
 }
 
 export function buildCartoonTractor(scale = 1.0) {
-  const g = new THREE.Group();
-  const { tractorGreen, rimYellow, tireDark, glassBlue } = getTractorMats();
-
-  // Hood & engine block
-  const hood = addOutlined(g, new THREE.BoxGeometry(1.35, 1.1, 2.2), tractorGreen, 1.045, true);
-  hood.position.set(0, 1.25, 0.85);
-  // Cab
-  const cab = addOutlined(g, new THREE.BoxGeometry(1.55, 1.45, 1.45), glassBlue, 1.04, true);
-  cab.position.set(0, 2.15, -0.55);
-  const roof = addOutlined(g, new THREE.BoxGeometry(1.75, 0.22, 1.65), tractorGreen, 1.04, true);
-  roof.position.set(0, 2.95, -0.55);
-  // Exhaust pipe
-  const pipe = addOutlined(g, new THREE.CylinderGeometry(0.08, 0.09, 1.45, 7), tireDark, 1.08, false);
-  pipe.position.set(0.55, 2.35, 1.45);
-  // Big rear wheels + smaller front wheels
-  const rearGeo = new THREE.CylinderGeometry(0.92, 0.92, 0.52, 12);
-  rearGeo.rotateZ(Math.PI / 2);
-  const rearRimGeo = new THREE.CylinderGeometry(0.48, 0.48, 0.56, 10);
-  rearRimGeo.rotateZ(Math.PI / 2);
-  for (const sx of [-0.95, 0.95]) {
-    const rw = addOutlined(g, rearGeo, tireDark, 1.05, false);
-    rw.position.set(sx, 0.92, -0.55);
-    const rr = new THREE.Mesh(rearRimGeo, rimYellow);
-    rr.position.set(sx, 0.92, -0.55);
-    rr.castShadow = false;
-    g.add(rr);
-  }
-  const frontGeo = new THREE.CylinderGeometry(0.56, 0.56, 0.36, 10);
-  frontGeo.rotateZ(Math.PI / 2);
-  const frontRimGeo = new THREE.CylinderGeometry(0.28, 0.28, 0.40, 8);
-  frontRimGeo.rotateZ(Math.PI / 2);
-  for (const sx of [-0.82, 0.82]) {
-    const fw = addOutlined(g, frontGeo, tireDark, 1.06, false);
-    fw.position.set(sx, 0.56, 1.42);
-    const fr = new THREE.Mesh(frontRimGeo, rimYellow);
-    fr.position.set(sx, 0.56, 1.42);
-    fr.castShadow = false;
-    g.add(fr);
-  }
-  g.scale.setScalar(scale);
-  return g;
+  return buildCartoonTractorHero(THREE, { M: getMats(), gradMap: createToonGradientMap(), addOutlined }, scale);
 }
 
 /**

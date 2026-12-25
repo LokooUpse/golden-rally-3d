@@ -423,8 +423,8 @@ export function resolveObstacleCollisions(physics, grid, damageState, dt = 1 / 6
 
       if (bestPen <= 0.0005) continue;
 
-      // 1. Clean positional push-out along minimum separation normal (+tiny slop)
-      const pushDist = bestPen + 0.015;
+      // 1. Clean positional push-out along minimum separation normal (+minimal slop)
+      const pushDist = bestPen + 0.002;
       pos.x += bestNx * pushDist;
       pos.z += bestNz * pushDist;
       passMoved = true;
@@ -442,8 +442,9 @@ export function resolveObstacleCollisions(physics, grid, damageState, dt = 1 / 6
 
       if (vn < 0) {
         const impactSpd = -vn;
-        // 2. Normal bounce impulse
-        const j = -(1 + mat.restitution) * vn;
+        // 2. Normal impulse (zero elastic bounce on gentle wall rubs < 1.2 m/s!)
+        const effRest = impactSpd < 1.2 ? 0 : mat.restitution * clamp((impactSpd - 1.2) / 3.0, 0, 1);
+        const j = -(1 + effRest) * vn;
         vel.x += bestNx * j;
         vel.z += bestNz * j;
 
@@ -452,23 +453,24 @@ export function resolveObstacleCollisions(physics, grid, damageState, dt = 1 / 6
         const tz = bestNx;
         const vt = vel.x * tx + vel.z * tz;
         const dampFactor = clamp(mat.damp, 0.55, 0.96);
-        const scrapeLoss = vt * (1 - dampFactor) * Math.min(1, 0.35 + impactSpd * 0.06);
+        const scrapeLoss = vt * (1 - dampFactor) * Math.min(1, 0.20 + impactSpd * 0.06);
         vel.x -= tx * scrapeLoss;
         vel.z -= tz * scrapeLoss;
 
-        // 4. Realistic bumper yaw deflection (off-center front/rear hits rotate the nose)
-        const cross = fwdX * bestNz - fwdZ * bestNx;
-        const yawImpulse = (leverZ * cross * impactSpd * 0.11) + (localHitX * impactSpd * 0.035);
-        if (typeof physics.angularVel === 'number') {
-          physics.angularVel = clamp(physics.angularVel + yawImpulse, -3.6, 3.6);
-        }
-
-        // Subtle chassis jolt
-        if (typeof physics.chassisPitchVel === 'number') {
-          physics.chassisPitchVel += clamp(bestSign * impactSpd * 0.08, -1.2, 1.2);
-        }
-        if (typeof physics.chassisRollVel === 'number') {
-          physics.chassisRollVel += clamp(-localHitX * impactSpd * 0.09, -1.5, 1.5);
+        // 4. Bumper yaw deflection & chassis jolt (gated to genuine impacts > 0.8 m/s)
+        if (impactSpd > 0.8) {
+          const joltScale = clamp((impactSpd - 0.8) / 2.2, 0, 1);
+          const cross = fwdX * bestNz - fwdZ * bestNx;
+          const yawImpulse = ((leverZ * cross * impactSpd * 0.11) + (localHitX * impactSpd * 0.035)) * joltScale;
+          if (typeof physics.angularVel === 'number') {
+            physics.angularVel = clamp(physics.angularVel + yawImpulse, -3.6, 3.6);
+          }
+          if (typeof physics.chassisPitchVel === 'number') {
+            physics.chassisPitchVel += clamp(bestSign * impactSpd * 0.065 * joltScale, -1.0, 1.0);
+          }
+          if (typeof physics.chassisRollVel === 'number') {
+            physics.chassisRollVel += clamp(-localHitX * impactSpd * 0.075 * joltScale, -1.2, 1.2);
+          }
         }
 
         const severity = clamp((impactSpd / 20.0) * mat.dmgScale, 0, 1);
@@ -609,7 +611,7 @@ export function resolveRivalCollision(physics, rivalPos, rivalYaw, rivalSpeedMs,
 
   if (vRelN < 0) {
     const impactSpd = -vRelN;
-    const restitution = 0.34;
+    const restitution = impactSpd < 1.2 ? 0 : 0.34 * clamp((impactSpd - 1.2) / 3.0, 0, 1);
     const jImp = (1 + restitution) * impactSpd;
 
     // 2. Momentum exchange on player car
@@ -638,8 +640,7 @@ export function resolveRivalCollision(physics, rivalPos, rivalYaw, rivalSpeedMs,
     physics.speedKmh = Math.round(physics.speedMs * 3.6);
   } else {
     // Keep slight lateral damping when scraping alongside rival
-    const stepDt = clamp(dt, 0.001, 0.05);
-    pushLat += -(hitNx * rRightX + hitNz * rRightZ) * (deepestPen * 0.15 / Math.max(0.016, stepDt) * 0.05);
+    pushLat += -(hitNx * rRightX + hitNz * rRightZ) * (deepestPen * 0.45);
   }
 
   _rivalHitOut.hit = true;
