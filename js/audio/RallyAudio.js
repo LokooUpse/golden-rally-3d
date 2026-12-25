@@ -228,6 +228,10 @@ export class RallyAudio {
     this.paused = !!paused;
     if (this.master && this.ctx) {
       this.master.gain.setTargetAtTime((this.muted || this.paused) ? 0 : (0.48 * this.volume), this.ctx.currentTime, 0.05);
+      try {
+        if (this.paused && this.ctx.state === 'running') this.ctx.suspend().catch(() => {});
+        else if (!this.paused && this.unlocked && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+      } catch (_) {}
     }
   }
 

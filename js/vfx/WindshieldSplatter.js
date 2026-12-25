@@ -106,6 +106,7 @@ export class WindshieldSplatter {
     this._lastSplash = 0;
     this._puddleExitTimer = -1;
     if (this.ctx) this.ctx.clearRect(0, 0, this._width, this._height);
+    this._setVisible(false);
   }
 
   update(dt, opts = {}) {
@@ -247,18 +248,23 @@ export class WindshieldSplatter {
   }
 
   _eraseDropsInWiperArc(prevNorm, currNorm) {
+    const w = this._width || 1280;
+    const h = this._height || 720;
     const lo = Math.min(prevNorm, currNorm) - 0.06;
     const hi = Math.max(prevNorm, currNorm) + 0.06;
-    const pivots = [0.29, 0.71];
-    const armR = 0.58;
+    const pivots = [w * 0.29, w * 0.71];
+    const py = h * 1.04;
+    const armR = Math.min(w, h) * 0.58;
+    const minR = armR * 0.14;
     for (let i = 0; i < MAX_DROPS; i++) {
       const d = this.drops[i];
       if (!d.active) continue;
+      const px = d.x * w;
+      const dy = py - d.y * h;
       for (let p = 0; p < 2; p++) {
-        const dx = d.x - pivots[p];
-        const dy = 1.04 - d.y;
+        const dx = px - pivots[p];
         const dist = Math.hypot(dx, dy);
-        if (dist > armR || dist < 0.08) continue;
+        if (dist > armR || dist < minR) continue;
         const ang = Math.atan2(dy, dx);
         const norm = (ang - 0.32) / (Math.PI - 0.64);
         if (norm >= lo && norm <= hi) {

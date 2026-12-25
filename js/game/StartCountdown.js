@@ -29,7 +29,7 @@ function ensureStyles() {
       justify-content: flex-start;
       padding-top: clamp(54px, 11vh, 110px);
       pointer-events: none;
-      z-index: 60;
+      z-index: 65;
       user-select: none;
       font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
     }

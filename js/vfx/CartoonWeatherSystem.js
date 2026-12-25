@@ -491,7 +491,7 @@ export class CartoonWeatherSystem {
     }
 
     // 5) Update 2D Screen / Windshield Raindrops Overlay
-    this._updateScreenOverlay(step, Boolean(opts.isCockpit), opts.wiperSweep || 0);
+    this._updateScreenOverlay(step, Boolean(opts.isCockpit), opts.wiperSweep || 0, opts.screenDropScale ?? 1.0);
 
     return this.getState(phaseChanged, thunderTrigger);
   }
@@ -501,9 +501,15 @@ export class CartoonWeatherSystem {
     const w = this._canvas.width;
     const h = this._canvas.height;
     const ctx = this._ctx;
+    if (this.rainIntensity < 0.04 && this.lightningFlash < 0.05) {
+      if (this._overlayDirty) {
+        ctx.clearRect(0, 0, w, h);
+        this._overlayDirty = false;
+      }
+      return;
+    }
+    this._overlayDirty = true;
     ctx.clearRect(0, 0, w, h);
-
-    if (this.rainIntensity < 0.04 && this.lightningFlash < 0.05) return;
 
     // Subtle cartoon lightning screen edge flash
     if (this.lightningFlash > 0.05) {
@@ -588,6 +594,14 @@ export class CartoonWeatherSystem {
     this._boltLife = 0;
     this._pendingThunder = -1;
     this._boltGroup.visible = false;
+    this._lightningCooldown = 4.5;
+    if (this._rainMesh) this._rainMesh.visible = false;
+    if (this._splashMesh) this._splashMesh.visible = false;
+    if (this._rainbowMesh) this._rainbowMesh.visible = false;
+    if (this._screenDrops) {
+      for (let i = 0; i < this._screenDrops.length; i++) this._screenDrops[i].active = false;
+    }
+    this._overlayDirty = false;
     if (this.mode === 'auto') {
       this.cycleTime = 0;
       this.phase = 'clear';

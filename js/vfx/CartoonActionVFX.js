@@ -565,7 +565,7 @@ export class CartoonActionVFX {
     }
     this._prevBoosting = isBoosting;
 
-    if (isAirborne && !this._prevAirbornePopup && (physics?.vel?.y || 0) > 2.2) {
+    if (isAirborne && !this._prevAirbornePopup && ((physics?.velocity?.y ?? physics?.vel?.y) || 0) > 2.2) {
       this.triggerComicPopup('air', 'AIR!', '#e0f2fe', '#0284c7', 0.58, 1.85, 1.0);
     }
     this._prevAirbornePopup = isAirborne;
@@ -589,6 +589,17 @@ export class CartoonActionVFX {
     const ctx = this._ctx;
     const w = this._canvas.width;
     const h = this._canvas.height;
+    const hasActiveOverlay = (sun2d && sun2d.visible && sun2d.intensity > 0.04 && this._qualityTier !== 0)
+      || speedKmh > 65 || turboBoost > 0.25 || isBoosting || isAirborne || alsPulse > 0.05
+      || (this._impactRingLife > 0) || (this._comicPopups && this._comicPopups.some((p) => p.active));
+    if (!hasActiveOverlay) {
+      if (this._overlayDirty) {
+        ctx.clearRect(0, 0, w, h);
+        this._overlayDirty = false;
+      }
+      return;
+    }
+    this._overlayDirty = true;
     ctx.clearRect(0, 0, w, h);
 
     this._drawComicSunFlare(ctx, w, h, sun2d);

@@ -372,13 +372,14 @@ export function bootTestDrive() {
 
   const cycleCam = () => {
     const mode = raceScene.cycleCameraMode();
-    elCamBtn.textContent = mode.id === 'chase' ? '🎥' : (mode.id === 'cockpit' ? '🚘' : (mode.id === 'hood' ? '🏎️' : '🚁'));
+    if (elCamBtn) elCamBtn.textContent = mode.id === 'chase' ? '🎥' : (mode.id === 'cockpit' ? '🚘' : (mode.id === 'hood' ? '🏎️' : '🚁'));
   };
-  elCamBtn.addEventListener('click', cycleCam);
+  if (elCamBtn) elCamBtn.addEventListener('click', cycleCam);
   input.onCameraToggle = cycleCam;
 
   const resetOnTrack = () => raceScene.respawnCar();
-  document.getElementById('btn-reset').addEventListener('click', resetOnTrack);
+  const elResetBtn = document.getElementById('btn-reset');
+  if (elResetBtn) elResetBtn.addEventListener('click', resetOnTrack);
   input.onResetTrack = resetOnTrack;
 
   const elAutoGasBtn = document.getElementById('btn-autogas');
@@ -548,11 +549,13 @@ export function bootTestDrive() {
     useBloom = !!settings.bloom && !!composer;
     renderer.toneMappingExposure = Math.max(0.65, Math.min(1.5, (Number(settings.exposure) || 102) / 100));
 
-    audio.setVolume((Number(settings.volume) || 0) / 100);
-    coDriver.setEnabled(!!settings.coDriverVoice && (Number(settings.volume) || 0) > 0);
-    countdown.setVolume(audio.muted ? 0 : (Number(settings.volume) || 0) / 100);
+    const volNorm = (Number(settings.volume) || 0) / 100;
+    audio.setVolume(volNorm);
+    coDriver.volume = volNorm;
+    coDriver.setEnabled(!!settings.coDriverVoice && volNorm > 0);
+    countdown.setVolume(audio.muted ? 0 : volNorm);
     if (raceScene.setDamageEnabled) raceScene.setDamageEnabled(!!settings.vehicleDamage);
-    if (elHudIntegrityWrap) elHudIntegrityWrap.style.display = settings.vehicleDamage ? 'block' : 'none';
+    if (elHudIntegrityWrap) elHudIntegrityWrap.style.display = settings.vehicleDamage ? 'flex' : 'none';
     input.analogSteer = settings.analogSteer !== false;
     input.autoGas = !!settings.autoGas;
     if (elFpsBadge) elFpsBadge.classList.toggle('show', !!settings.showFps);
@@ -599,7 +602,10 @@ export function bootTestDrive() {
   const closeSettings = () => {
     settingsOpen = false;
     if (elSettingsModal) elSettingsModal.classList.remove('open');
-    if (gameState === 'playing' && !isGeneratingTrack) audio.setPaused(false); coDriver.setPaused(false);
+    if (gameState === 'playing' && !isGeneratingTrack) {
+      audio.setPaused(false);
+      coDriver.setPaused(false);
+    }
   };
   const enterStartMenu = () => {
     countdown.cancel();
@@ -741,7 +747,28 @@ export function bootTestDrive() {
     if (elLoaderElevLine) elLoaderElevLine.style.strokeDashoffset = String((1 - p).toFixed(3));
   };
 
+  const _loaderTimers = [];
+  const _clearLoaderTimers = () => {
+    while (_loaderTimers.length) clearTimeout(_loaderTimers.pop());
+  };
+
+  const showLoaderError = (err) => {
+    _clearLoaderTimers();
+    const msg = (err && err.message) ? err.message : String(err || 'Неизвестная ошибка загрузки');
+    if (elLoader) {
+      elLoader.style.display = 'flex';
+      elLoader.classList.remove('hidden');
+    }
+    setLoaderProgress(100, `Ошибка: ${msg}`);
+    if (elLoaderTip) {
+      elLoaderTip.innerHTML = `<span style="color:#ff8a65;font-weight:800;">⚠️ Ошибка загрузки 3D-сцены: ${msg.replace(/</g, '&lt;')}</span> <button id="btn-loader-retry" style="margin-left:8px;padding:4px 10px;border-radius:6px;border:1px solid #ffd04d;background:#ff8c32;color:#111;font-weight:900;cursor:pointer;">ПОВТОРИТЬ</button>`;
+      const retryBtn = document.getElementById('btn-loader-retry');
+      if (retryBtn) retryBtn.addEventListener('click', () => location.reload());
+    }
+  };
+
   const showLoaderOverlay = (layout) => {
+    _clearLoaderTimers();
     if (elLoaderTip) elLoaderTip.textContent = `💡 ${pickLoadingTip(layout?.seed || selectedSeed)}`;
     if (!elLoader) return;
     elLoader.style.display = 'flex';
@@ -751,14 +778,15 @@ export function bootTestDrive() {
   };
 
   const hideLoaderOverlay = () => {
+    _clearLoaderTimers();
     if (!elLoader) return;
     setLoaderProgress(100, 'Готово! Запуск 3D-двигателя...');
-    setTimeout(() => {
+    _loaderTimers.push(setTimeout(() => {
       elLoader.classList.add('hidden');
-      setTimeout(() => {
+      _loaderTimers.push(setTimeout(() => {
         if (elLoader.classList.contains('hidden')) elLoader.style.display = 'none';
-      }, 450);
-    }, 260);
+      }, 450));
+    }, 260));
   };
 
   let cachedPreviewLayout = null;
@@ -825,7 +853,22 @@ export function bootTestDrive() {
     });
   });
 
-  const nextPaintFrame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  const nextPaintFrame = () => new Promise((r) => {
+    let done = false;
+    const finish = () => { if (!done) { done = true; r(); } };
+    const timer = setTimeout(finish, 90);
+    requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(timer); finish(); }));
+  });
+
+  const resetHudState = () => {
+    if (typeof hudCache === 'object' && hudCache) {
+      for (const k of Object.keys(hudCache)) hudCache[k] = '';
+    }
+    if (elOfftrackBanner) elOfftrackBanner.classList.remove('show');
+    if (elActionCallout) elActionCallout.classList.remove('show', 'callout-drift', 'callout-air');
+    if (elBrakeVig) elBrakeVig.style.opacity = '0';
+    if (input && input.resetInputs) input.resetInputs();
+  };
 
   const rebuildTrackWithLoader = async (seed, mode, enterPlayingAfter = false) => {
     const mySeq = ++genSeq;
@@ -834,54 +877,65 @@ export function bootTestDrive() {
     stageFinishShown = false;
     if (elStageFinishModal) elStageFinishModal.classList.remove('open');
 
-    const normSeed = normalizeSeed(seed);
-    const normMode = mode === 'stage' ? 'stage' : 'circuit';
-    const layout = (cachedPreviewLayout && cachedPreviewLayout.seed === normSeed && cachedPreviewLayout.mode === normMode)
-      ? cachedPreviewLayout
-      : generateTrackLayout(normSeed, normMode);
+    try {
+      const normSeed = normalizeSeed(seed);
+      const normMode = mode === 'stage' ? 'stage' : 'circuit';
+      const layout = (cachedPreviewLayout && cachedPreviewLayout.seed === normSeed && cachedPreviewLayout.mode === normMode)
+        ? cachedPreviewLayout
+        : generateTrackLayout(normSeed, normMode);
 
-    showLoaderOverlay(layout);
-    await nextPaintFrame();
-    if (mySeq !== genSeq) return;
-
-    await raceScene.loadStageAsync('canyon', { seed: normSeed, mode: normMode, layout }, ({ pct, label, layout: lo }) => {
+      showLoaderOverlay(layout);
+      await nextPaintFrame();
       if (mySeq !== genSeq) return;
-      if (lo) populateLoaderTelemetry(lo);
-      setLoaderProgress(pct, label);
-    });
-    if (mySeq !== genSeq) return;
 
-    loadedSeed = normSeed;
-    loadedMode = normMode;
-    applySettings(false);
-    setLoaderProgress(96, 'Компиляция шейдеров и прогрев кадра...');
-    await nextPaintFrame();
-    if (mySeq !== genSeq) return;
+      await raceScene.loadStageAsync('canyon', { seed: normSeed, mode: normMode, layout }, ({ pct, label, layout: lo }) => {
+        if (mySeq !== genSeq) return;
+        if (lo) populateLoaderTelemetry(lo);
+        setLoaderProgress(pct, label);
+      });
+      if (mySeq !== genSeq) return;
 
-    try { renderer.compile(raceScene.scene, camera); } catch (_) {}
-    if (useBloom && composer) composer.render(); else renderer.render(raceScene.scene, camera);
+      loadedSeed = normSeed;
+      loadedMode = normMode;
+      applySettings(false);
+      setLoaderProgress(96, 'Компиляция шейдеров и прогрев кадра...');
+      await nextPaintFrame();
+      if (mySeq !== genSeq) return;
 
-    isGeneratingTrack = false;
-    if (enterPlayingAfter) {
-      raceScene.resetRace();
-      coDriver.reset();
-      splatter.clear();
-      telemetry.reset();
-      if (elFinScorecard) elFinScorecard.innerHTML = '';
-      runSectorTimes = [];
-      lastRecordedSector = -1;
-      sectorDeltaTimer = 0;
-      if (elHudSeedPb) {
-        const rec = seedRecords.getRecord(loadedSeed, loadedMode);
-        elHudSeedPb.textContent = rec ? `PB: ${formatTime(rec.bestTime)}` : 'PB: --:--.--';
+      try { renderer.compile(raceScene.scene, camera); } catch (_) {}
+      try {
+        if (useBloom && composer) composer.render(); else renderer.render(raceScene.scene, camera);
+      } catch (renderErr) {
+        console.warn('[GoldenHarvest] Warm-up render failed:', renderErr);
       }
-      gameState = 'playing';
-      audio.setPaused(false); coDriver.setPaused(false);
-      document.body.classList.remove('in-menu');
-      if (elStartMenu) elStartMenu.classList.add('hidden');
-      countdown.start();
+
+      if (enterPlayingAfter) {
+        raceScene.resetRace();
+        resetHudState();
+        coDriver.reset();
+        splatter.clear();
+        telemetry.reset();
+        if (elFinScorecard) elFinScorecard.innerHTML = '';
+        runSectorTimes = [];
+        lastRecordedSector = -1;
+        sectorDeltaTimer = 0;
+        if (elHudSeedPb) {
+          const rec = seedRecords.getRecord(loadedSeed, loadedMode);
+          elHudSeedPb.textContent = rec ? `PB: ${formatTime(rec.bestTime)}` : 'PB: --:--.--';
+        }
+        gameState = 'playing';
+        audio.setPaused(false); coDriver.setPaused(false);
+        document.body.classList.remove('in-menu');
+        if (elStartMenu) elStartMenu.classList.add('hidden');
+        countdown.start();
+      }
+      hideLoaderOverlay();
+    } catch (err) {
+      console.error('[GoldenHarvest] Track rebuild failed:', err);
+      showLoaderError(err);
+    } finally {
+      if (mySeq === genSeq) isGeneratingTrack = false;
     }
-    hideLoaderOverlay();
   };
 
   // Initial menu preview + animated boot load of saved/default seed!
@@ -890,8 +944,8 @@ export function bootTestDrive() {
     rebuildTrackWithLoader(selectedSeed, selectedMode, false);
   } else {
     showLoaderOverlay(cachedPreviewLayout);
-    setTimeout(() => setLoaderProgress(68, 'Сборка гравийного полотна и окружения...'), 120);
-    setTimeout(() => hideLoaderOverlay(), 480);
+    _loaderTimers.push(setTimeout(() => setLoaderProgress(68, 'Сборка гравийного полотна и окружения...'), 120));
+    _loaderTimers.push(setTimeout(() => hideLoaderOverlay(), 480));
   }
 
   const startRace = async () => {
@@ -905,6 +959,7 @@ export function bootTestDrive() {
       return;
     }
     raceScene.resetRace();
+    resetHudState();
     coDriver.reset();
     coDriver.setPaused(false);
     splatter.clear();
@@ -928,6 +983,7 @@ export function bootTestDrive() {
     if (elStageFinishModal) elStageFinishModal.classList.remove('open');
     stageFinishShown = false;
     raceScene.resetRace();
+    resetHudState();
     coDriver.reset();
     splatter.clear();
     telemetry.reset();
@@ -1139,6 +1195,11 @@ export function bootTestDrive() {
     const ctrl = stageFinishShown
       ? { steer: 0, throttle: 0, brake: 0.72, handbrake: false, nitro: false }
       : input.poll(dt, raceScene.physics.speedKmh || 0);
+
+    const manualGas = !!(input.touchState?.gas || input.keys?.has('KeyW') || input.keys?.has('ArrowUp'));
+    if (countdown.state === 'counting' && input.autoGas && !manualGas) {
+      ctrl.throttle = 0;
+    }
 
     const cdState = countdown.update(dt, ctrl, audio.muted ? null : audio.ctx);
     if (cdState.justLaunched && cdState.falseStartPenaltySec > 0) {
@@ -1359,7 +1420,7 @@ export function bootTestDrive() {
           const xpBanner = `<div style="margin-top:6px;padding:5px 8px;border-radius:6px;background:rgba(255,208,77,0.14);border:1px solid rgba(255,208,77,0.38);font-size:11px;font-weight:800;color:#ffd04d;display:flex;justify-content:space-between;"><span>+${xpRes.gainedXp} XP · +${xpRes.gainedScore} ОЧК.${xpRes.leveledUp ? ' 🎉 НОВЫЙ УРОВЕНЬ!' : ''}</span><span>УР. ${xpRes.level}</span></div>`;
           elFinScorecard.innerHTML += xpBanner + champHtml;
           elFinScorecard.querySelectorAll('[data-champ-action]').forEach((btn) => {
-            btn.addEventListener('click', () => {
+            btn.addEventListener('click', async () => {
               const doRepair = btn.getAttribute('data-champ-action') === 'repair';
               const rep = championship.applyServiceRepair(doRepair);
               const nextSt = championship.advanceStage();
@@ -1368,10 +1429,10 @@ export function bootTestDrive() {
               if (elSeedInput) elSeedInput.value = nextSt.seed;
               const tBtn = document.getElementById(nextSt.sunset ? 'menu-time-sunset' : 'menu-time-day');
               if (tBtn) tBtn.click();
+              await startRace();
               if (raceScene.damageState && typeof rep.carriedIntegrity === 'number') {
                 raceScene.damageState.integrity = rep.carriedIntegrity;
               }
-              startRace();
             });
           });
         }
@@ -1512,4 +1573,13 @@ export function bootTestDrive() {
   animate();
 }
 
-bootTestDrive();
+bootTestDrive().catch((err) => {
+  console.error('[GoldenHarvest] Fatal boot error:', err);
+  const elL = document.getElementById('rally-loader');
+  const elS = document.getElementById('loader-stage-text') || document.getElementById('loader-sub');
+  const elT = document.getElementById('loader-tip');
+  if (elL) { elL.style.display = 'flex'; elL.classList.remove('hidden'); }
+  const msg = (err && err.message) ? err.message : String(err || 'Ошибка запуска');
+  if (elS) elS.textContent = `Ошибка запуска: ${msg}`;
+  if (elT) elT.innerHTML = `<span style="color:#ff8a65;font-weight:800;">⚠️ ${msg.replace(/</g, '&lt;')}</span> <button onclick="location.reload()" style="margin-left:8px;padding:4px 10px;border-radius:6px;border:1px solid #ffd04d;background:#ff8c32;color:#111;font-weight:900;cursor:pointer;">ПОВТОРИТЬ</button>`;
+});

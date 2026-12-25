@@ -1036,8 +1036,8 @@ export class RallyVFX {
     this.brakeGlowMat = brakeMat;
     this.brakeGroup = new THREE.Group();
     this.brakeGroup.rotation.order = 'YXZ';
-    const bL = new THREE.Sprite(brakeMat); bL.position.set(-0.62, 0.54, 1.98); bL.scale.set(1.02, 0.44, 1);
-    const bR = new THREE.Sprite(brakeMat); bR.position.set(0.62, 0.54, 1.98); bR.scale.set(1.02, 0.44, 1);
+    const bL = new THREE.Sprite(brakeMat); bL.position.set(-0.70, 0.73, 2.05); bL.scale.set(1.02, 0.44, 1);
+    const bR = new THREE.Sprite(brakeMat); bR.position.set( 0.70, 0.73, 2.05); bR.scale.set(1.02, 0.44, 1);
     this.brakeGroup.add(bL, bR);
     this.group.add(this.brakeGroup);
 
@@ -1166,6 +1166,36 @@ export class RallyVFX {
       this.wakeLeafMesh.setMatrixAt(i, this.skidDummy.matrix);
     }
     this.wakeLeafMesh.instanceMatrix.needsUpdate = true;
+
+    if (this.heatRings && this.heatRingMesh) {
+      for (let i = 0; i < this.heatRings.length; i++) {
+        this.heatRings[i].active = false;
+        this.heatRingMesh.setMatrixAt(i, this.skidDummy.matrix);
+      }
+      this.heatRingMesh.instanceMatrix.needsUpdate = true;
+    }
+    if (this.shockRings && this.shockRingMesh) {
+      for (let i = 0; i < this.shockRings.length; i++) {
+        this.shockRings[i].active = false;
+        this.shockRingMesh.setMatrixAt(i, this.skidDummy.matrix);
+      }
+      this.shockRingMesh.instanceMatrix.needsUpdate = true;
+    }
+    if (this.sprays && this.sprayMesh) {
+      for (let i = 0; i < this.sprays.length; i++) {
+        this.sprays[i].active = false;
+        this.sprayMesh.setMatrixAt(i, this.skidDummy.matrix);
+      }
+      this.sprayMesh.instanceMatrix.needsUpdate = true;
+    }
+    if (this.prevWheelSkid) this.prevWheelSkid.fill(null);
+    this.brakeHeatFront = 0;
+    this.brakeHeatRear = 0;
+    this.emitAccum = 0;
+    this.rockAccum = 0;
+    this.sparkAccum = 0;
+    this._sprayAccum = 0;
+    this._brakeSparkAccum = 0;
   }
 
   _spawn(x, y, z, vx, vy, vz, maxAge, startScale, endScale, baseOpacity, tintHex = null) {
@@ -1493,7 +1523,12 @@ export class RallyVFX {
     const cosY = Math.cos(physics.yaw);
 
     const maxSpin = physics.wheelSlipRatio
-      ? Math.max(Math.abs(physics.wheelSlipRatio[0]), Math.abs(physics.wheelSlipRatio[2]))
+      ? Math.max(
+          Math.abs(physics.wheelSlipRatio[0] || 0),
+          Math.abs(physics.wheelSlipRatio[1] || 0),
+          Math.abs(physics.wheelSlipRatio[2] || 0),
+          Math.abs(physics.wheelSlipRatio[3] || 0)
+        )
       : 0;
 
     // 1. Thick Stylized Cartoon Per-Wheel Gravel Roost & Drift Billows (grounded!)
@@ -2009,8 +2044,10 @@ export class RallyVFX {
       if (exhaustPivot) {
         exhaustPivot.getWorldPosition(_vPos);
         exhaustPivot.getWorldQuaternion(_quat);
-        this.flameGroup.position.copy(_vPos);
         this.flameGroup.quaternion.copy(_quat);
+        this.flameGroup.rotateY(Math.PI);
+        this.flameGroup.position.copy(_vPos);
+        this.flameGroup.translateZ(0.42);
       } else {
         this.flameGroup.position.set(px + sinY * 1.98, py + 0.29, pz + cosY * 1.98);
         this.flameGroup.rotation.set(physics.chassisPitch || 0, physics.yaw, physics.chassisRoll || 0);

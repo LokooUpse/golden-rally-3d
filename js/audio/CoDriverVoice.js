@@ -28,7 +28,7 @@ const URGENT_DIST_M = 50;
 export class CoDriverVoice {
   constructor(options = {}) {
     this.enabled = options.enabled !== undefined ? Boolean(options.enabled) : true;
-    this.paused = false;
+    this.paused = true;
     this.rate = options.rate ?? 1.18;
     this.pitch = options.pitch ?? 0.96;
     this.volume = options.volume ?? 0.95;

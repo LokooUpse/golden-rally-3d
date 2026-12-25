@@ -114,6 +114,23 @@ function transformModule(code, dir) {
     });
     return '';
   });
+  out = out.replace(/^export\s+default\s+class\s+(\w+)/gm, (_, name) => {
+    exportedNames.add(`default: ${name}`);
+    return `class ${name}`;
+  });
+  out = out.replace(/^export\s+default\s+function\s+(\w+)/gm, (_, name) => {
+    exportedNames.add(`default: ${name}`);
+    return `function ${name}`;
+  });
+  out = out.replace(/^export\s+default\s+([^;\n]+);?/gm, (_, expr) => {
+    const clean = expr.trim();
+    if (/^\w+$/.test(clean)) {
+      exportedNames.add(`default: ${clean}`);
+      return '';
+    }
+    exportedNames.add('default: __defaultExport');
+    return `const __defaultExport = ${clean};`;
+  });
 
   const exportObj = Array.from(exportedNames).join(', ');
   return `${out}\nreturn { ${exportObj} };`;

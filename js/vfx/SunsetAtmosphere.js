@@ -551,10 +551,19 @@ export class SunsetAtmosphere {
         this._godRayGroup.position.set(cx, cy, cz);
         this._rayQuat.setFromUnitVectors(this._rayUp, this._sunDir);
         const offs = this._godRayOffsets;
+        const rightX = -this._camForward.z;
+        const rightZ = this._camForward.x;
         for (let i = 0; i < this._godRayCount; i++) {
           const m = this._godRayMeshes[i];
           const b = i * 3;
-          m.position.set(offs[b], offs[b + 1], offs[b + 2]);
+          const lat = offs[b];
+          const h = offs[b + 1];
+          const fwd = -offs[b + 2];
+          m.position.set(
+            this._camForward.x * fwd + rightX * lat,
+            h,
+            this._camForward.z * fwd + rightZ * lat
+          );
           m.quaternion.copy(this._rayQuat);
         }
         this._godRayMat.uniforms.uTime.value = this._time;
@@ -652,8 +661,10 @@ export class SunsetAtmosphere {
     this.sunHaloMesh.visible = this._enabled;
     this.motesPoints.visible = this._enabled;
     if (this._godRayGroup) this._godRayGroup.visible = this._enabled && this._rayAlpha > 0.008;
-    if (this._leafMesh) this._leafMesh.visible = this._enabled;
-    if (this._skimMesh) this._skimMesh.visible = this._enabled;
+    if (!this._enabled) {
+      if (this._leafMesh) this._leafMesh.visible = false;
+      if (this._skimMesh) this._skimMesh.visible = false;
+    }
   }
 
   dispose() {

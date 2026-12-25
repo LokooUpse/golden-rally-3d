@@ -224,16 +224,17 @@ function injectCarDirtShader(mat, dirtUniforms, isGlass) {
       ? `
         if (uDirtAmount > 0.005 || uMudAmount > 0.005) {
           float nG = carDirtFbm(vCarDirtPos * 4.5);
-          // Front windshield twin wiper-blade clean arcs (model +Z is nose)
+          // Front windshield twin wiper-blade clean arcs (carMesh -Z is nose, so zNose = -vCarDirtPos.z)
+          float zNose = -vCarDirtPos.z;
           float wiperMask = 1.0;
-          if (vCarDirtPos.z > 0.25 && vCarDirtPos.y > 0.80) {
+          if (zNose > 0.25 && vCarDirtPos.y > 0.80) {
             float dL = length((vCarDirtPos.xy - vec2(-0.34, 0.88)) * vec2(1.0, 1.35));
             float dR = length((vCarDirtPos.xy - vec2(0.24, 0.88)) * vec2(1.0, 1.35));
             float arcL = smoothstep(0.50, 0.58, dL);
             float arcR = smoothstep(0.50, 0.58, dR);
             wiperMask = min(arcL, arcR);
           }
-          float rearBoost = smoothstep(-0.2, -1.35, vCarDirtPos.z) * 0.45;
+          float rearBoost = smoothstep(-0.2, -1.35, zNose) * 0.45;
           float glassDust = clamp((uDirtAmount * 0.62 + rearBoost * uDirtAmount) * (0.55 + 0.75 * nG) * wiperMask, 0.0, 0.78);
           vec3 dustCol = vec3(0.76, 0.61, 0.39);
           diffuseColor.rgb = mix(diffuseColor.rgb, dustCol, glassDust);
@@ -258,16 +259,17 @@ function injectCarDirtShader(mat, dirtUniforms, isGlass) {
           float upperClean = smoothstep(0.86, 0.64, vCarDirtPos.y);
           float sideEdge = smoothstep(0.58, 0.92, abs(vCarDirtPos.x));
 
-          // Diagonal upward-sweeping spray fans behind front & rear tires
-          float backF = clamp(1.18 - vCarDirtPos.z, 0.0, 1.85);
-          float fanF = smoothstep(1.24, 0.96, vCarDirtPos.z) * smoothstep(-0.55, 0.25, vCarDirtPos.z)
+          // Diagonal upward-sweeping spray fans behind front & rear tires (zNose = -vCarDirtPos.z)
+          float zNose = -vCarDirtPos.z;
+          float backF = clamp(1.18 - zNose, 0.0, 1.85);
+          float fanF = smoothstep(1.24, 0.96, zNose) * smoothstep(-0.55, 0.25, zNose)
                      * smoothstep(0.48 + backF * 0.28, 0.22, vCarDirtPos.y) * sideEdge;
-          float backR = clamp(-1.24 - vCarDirtPos.z, 0.0, 1.10);
-          float fanR = smoothstep(-1.18, -1.42, vCarDirtPos.z)
+          float backR = clamp(-1.24 - zNose, 0.0, 1.10);
+          float fanR = smoothstep(-1.18, -1.42, zNose)
                      * smoothstep(0.54 + backR * 0.34, 0.22, vCarDirtPos.y) * sideEdge;
 
           float lowSill = smoothstep(0.54, 0.20, vCarDirtPos.y);
-          float rearLower = smoothstep(-1.44, -1.96, vCarDirtPos.z) * smoothstep(0.76, 0.26, vCarDirtPos.y);
+          float rearLower = smoothstep(-1.44, -1.96, zNose) * smoothstep(0.76, 0.26, vCarDirtPos.y);
 
           // Layer 1: Warm dry terracotta-ochre gravel dust rim + dried-mud edge halo
           float dustPattern = smoothstep(0.28, 0.74, nMacro * 0.72 + nStreak * 0.28);
@@ -643,8 +645,8 @@ class TaillightBrakeRibbons {
     this.alpha = 0;
     this._tmpL = new THREE.Vector3();
     this._tmpR = new THREE.Vector3();
-    this._tmpLocalL = new THREE.Vector3(-0.66, 0.56, 2.02);
-    this._tmpLocalR = new THREE.Vector3(0.66, 0.56, 2.02);
+    this._tmpLocalL = new THREE.Vector3(-0.70, 0.73, 2.04);
+    this._tmpLocalR = new THREE.Vector3( 0.70, 0.73, 2.04);
 
     this.mat = new THREE.ShaderMaterial({
       transparent: true,
@@ -919,7 +921,7 @@ export class RallyRaceScene {
 
     this.sunLight = new THREE.DirectionalLight(0xffebbf, 1.35);
     this.sunLight.castShadow = true;
-    const shRes = ('ontouchstart' in window) ? 1536 : 2048;
+    const shRes = (typeof window !== 'undefined' && 'ontouchstart' in window) ? 1536 : 2048;
     this.sunLight.shadow.mapSize.set(shRes, shRes);
     this.sunLight.shadow.camera.near = 2;
     this.sunLight.shadow.camera.far = 185;
@@ -1099,6 +1101,11 @@ export class RallyRaceScene {
     if (this.skidmarks) this.skidmarks.clear();
     if (this.cartoonVfx) this.cartoonVfx.reset();
     if (this.weather) this.weather.reset();
+    if (this.puddleVfx?.clear) this.puddleVfx.clear();
+    if (this.brakeRibbons?.reset) this.brakeRibbons.reset();
+    this._hitStopTimer = 0;
+    this._hitStopCd = 0;
+    this._lastLandingImpact = 0;
     this.physics.damageEngineMul = 1.0;
     this.physics.damageSteerBias = 0.0;
     this.physics.lastSampleIdx = this.track.startIdx || 0;
@@ -1116,11 +1123,6 @@ export class RallyRaceScene {
     this.camInitialized = false;
     this.raceTime = 0;
     this.raceStarted = false;
-    this.stageFinished = false;
-    this.stageFinishTime = null;
-    this.physics.stageFinished = false;
-    this.physics.lastSampleIdx = this.track?.startIdx || 0;
-    this.rivalSampleF = (this.track?.startIdx || 0) + 3.0;
     this.stageFinished = false;
     this.stageFinishTime = null;
     this.currentLapStart = 0;
@@ -1232,6 +1234,18 @@ export class RallyRaceScene {
     this.rivalSampleF = (this.track.startIdx || 0) + 3.0;
     this.rivalLatOffset = 2.0;
     this.rivalLatVel = 0;
+    if (this.damageState) this.damageState.reset();
+    if (this.cameraShake) this.cameraShake.reset();
+    if (this.skidmarks) this.skidmarks.clear();
+    if (this.cartoonVfx) this.cartoonVfx.reset();
+    if (this.weather) this.weather.reset();
+    if (this.puddleVfx?.clear) this.puddleVfx.clear();
+    if (this.brakeRibbons?.reset) this.brakeRibbons.reset();
+    this.physics.damageEngineMul = 1.0;
+    this.physics.damageSteerBias = 0.0;
+    this._hitStopTimer = 0;
+    this._hitStopCd = 0;
+    this._lastLandingImpact = 0;
     if (this.carMesh?.userData?.setDirtLevels) this.carMesh.userData.setDirtLevels(0, 0);
     if (this.vfx?.setBiome) this.vfx.setBiome(this.stageId);
     this.camYaw = spawn.yaw;
@@ -1987,11 +2001,11 @@ export class RallyRaceScene {
         const pyaw = this.physics.yaw || 0;
         const psin = Math.sin(pyaw), pcos = Math.cos(pyaw);
         const px0 = this.physics.position.x, py0 = this.physics.position.y, pz0 = this.physics.position.z;
-        // 4 wheel world positions: FL, FR, RL, RR
-        this._skidWheelPts[0].set(px0 + pcos * -0.78 + psin * 1.24, py0, pz0 - psin * -0.78 + pcos * 1.24);
-        this._skidWheelPts[1].set(px0 + pcos * 0.78 + psin * 1.24, py0, pz0 - psin * 0.78 + pcos * 1.24);
-        this._skidWheelPts[2].set(px0 + pcos * -0.80 + psin * -1.24, py0, pz0 - psin * -0.80 + pcos * -1.24);
-        this._skidWheelPts[3].set(px0 + pcos * 0.80 + psin * -1.24, py0, pz0 - psin * 0.80 + pcos * -1.24);
+        // 4 wheel world positions: FL, FR, RL, RR (forward = -sinY,-cosY; rear = +sinY,+cosY)
+        this._skidWheelPts[0].set(px0 + pcos * -0.78 + psin * -1.24, py0, pz0 - psin * -0.78 + pcos * -1.24);
+        this._skidWheelPts[1].set(px0 + pcos *  0.78 + psin * -1.24, py0, pz0 - psin *  0.78 + pcos * -1.24);
+        this._skidWheelPts[2].set(px0 + pcos * -0.80 + psin *  1.24, py0, pz0 - psin * -0.80 + pcos *  1.24);
+        this._skidWheelPts[3].set(px0 + pcos *  0.80 + psin *  1.24, py0, pz0 - psin *  0.80 + pcos *  1.24);
         const slipDeg = Math.abs(this.physics.signedSlipDeg || 0);
         const slipInt = Math.min(1, Math.max(
           this.physics.isDrifting ? 0.55 : 0,

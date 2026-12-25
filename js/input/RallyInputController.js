@@ -86,6 +86,11 @@ export class RallyInputController {
       const el = this._holdButtonEls[i];
       if (el) el.classList.remove('pressed');
     }
+    if (this._holdResetFns) {
+      for (let i = 0; i < this._holdResetFns.length; i++) {
+        this._holdResetFns[i]();
+      }
+    }
     this.state.steer = 0;
     this.state.throttle = 0;
     this.state.brake = 0;
@@ -135,7 +140,7 @@ export class RallyInputController {
       if (containerEl.setPointerCapture) {
         try { containerEl.setPointerCapture(e.pointerId); } catch (_) {}
       }
-      if (navigator.vibrate) { try { navigator.vibrate(8); } catch (_) {} }
+      if (typeof navigator !== 'undefined' && navigator.vibrate) { try { navigator.vibrate(8); } catch (_) {} }
       applyFromX(e.clientX);
     });
     containerEl.addEventListener('pointermove', (e) => {
@@ -156,11 +161,16 @@ export class RallyInputController {
   bindHoldButton(el, actionKey) {
     if (!el) return;
     this._holdButtonEls.push(el);
+    if (!this._holdResetFns) this._holdResetFns = [];
     let activePointerId = null;
     const setActive = (on) => {
       this.touchState[actionKey] = on;
       el.classList.toggle('pressed', on);
     };
+    this._holdResetFns.push(() => {
+      activePointerId = null;
+      setActive(false);
+    });
     el.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       if (activePointerId !== null && activePointerId !== e.pointerId) return;
@@ -168,7 +178,7 @@ export class RallyInputController {
       if (el.setPointerCapture) {
         try { el.setPointerCapture(e.pointerId); } catch (_) {}
       }
-      if (navigator.vibrate) { try { navigator.vibrate(10); } catch (_) {} }
+      if (typeof navigator !== 'undefined' && navigator.vibrate) { try { navigator.vibrate(10); } catch (_) {} }
       setActive(true);
     });
     const release = (e) => {
@@ -187,7 +197,9 @@ export class RallyInputController {
 
   _pollGamepad() {
     if (typeof navigator === 'undefined' || !navigator.getGamepads) return null;
-    const pads = navigator.getGamepads();
+    let pads;
+    try { pads = navigator.getGamepads(); } catch (_) { return null; }
+    if (!pads) return null;
     for (let i = 0; i < pads.length; i++) {
       const gp = pads[i];
       if (!gp || !gp.connected) continue;

@@ -73,12 +73,15 @@ export class RallySkidmarks {
     if (!wheelPositions || wheelPositions.length === 0) return;
 
     const wheelCount = wheelPositions.length;
-    while (this.prevPos.length < wheelCount) this.prevPos.push(null);
+    while (this.prevPos.length < wheelCount) this.prevPos.push(new THREE.Vector3());
+    if (this.prevActive.length < wheelCount) {
+      const next = new Uint8Array(wheelCount);
+      next.set(this.prevActive);
+      this.prevActive = next;
+    }
 
     if (!isGrounded || slipIntensity < 0.16) {
-      for (let i = 0; i < this.prevPos.length; i++) {
-        this.prevPos[i] = null;
-      }
+      this.prevActive.fill(0);
       return;
     }
 
@@ -108,7 +111,8 @@ export class RallySkidmarks {
         continue;
       }
 
-      const prev = this.prevPos[i];
+      let prev = this.prevPos[i];
+      if (!prev) prev = this.prevPos[i] = new THREE.Vector3();
       if (!this.prevActive[i]) {
         prev.copy(curr);
         this.prevActive[i] = 1;
@@ -174,9 +178,7 @@ export class RallySkidmarks {
     this.posAttr.needsUpdate = true;
     this.colAttr.needsUpdate = true;
     this.head = 0;
-    for (let i = 0; i < this.prevPos.length; i++) {
-      this.prevPos[i] = null;
-    }
+    this.prevActive.fill(0);
   }
 
   dispose() {
@@ -215,7 +217,7 @@ export class ImpactSparks {
     this.mesh.frustumCulled = false;
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
 
-    _mInst.makeScale(0, 0, 0);
+    _mInst.makeScale(0.0001, 0.0001, 0.0001);
     this.particles = new Array(this.poolSize);
     for (let i = 0; i < this.poolSize; i++) {
       this.particles[i] = {
@@ -289,7 +291,7 @@ export class ImpactSparks {
 
       if (p.life <= 0) {
         p.active = false;
-        _mInst.makeScale(0, 0, 0);
+        _mInst.makeScale(0.0001, 0.0001, 0.0001);
         this.mesh.setMatrixAt(i, _mInst);
         continue;
       }

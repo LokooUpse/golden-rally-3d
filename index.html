@@ -6,7 +6,7 @@
   <meta http-equiv="Expires" content="0" />
   <script>
     (function(){
-      var BUILD_VER = '6.7';
+      var BUILD_VER = '7.3';
       window.__GHR_BUILD__ = BUILD_VER;
       try {
         if ('serviceWorker' in navigator) {
@@ -35,7 +35,7 @@
   </script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>GOLDEN HARVEST RALLY 3D — Большой фикс (v37)</title>
+  <title>GOLDEN HARVEST RALLY 3D — Group B Rally (v7.3)</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
     html, body {
@@ -1556,7 +1556,7 @@
         radial-gradient(65% 95% at 0% 48%, rgba(255, 130, 42, 0.34) 0%, rgba(232, 90, 42, 0.12) 42%, transparent 72%),
         radial-gradient(60% 90% at 100% 52%, rgba(92, 108, 188, 0.26) 0%, rgba(44, 62, 118, 0.12) 46%, transparent 74%),
         #0e1824 !important;
-      display: flex !important;
+      display: flex;
       flex-direction: column !important;
       justify-content: space-between !important;
       padding: clamp(10px, 2.2vh, 26px) clamp(14px, 2.8vw, 38px) !important;
@@ -1693,6 +1693,17 @@
       .gh-load-diorama-badge { display: none; }
       .gh-load-minimap-box { width: 106px; }
       #loader-elev-svg { width: 106px; height: 22px; }
+    }
+    @media (max-width: 600px) and (orientation: portrait) {
+      #start-menu {
+        grid-template-columns: 1fr !important;
+        grid-template-areas: "logo" "profile" "nav" "event" "meta" !important;
+        overflow-y: auto !important;
+        padding: 10px 12px !important;
+      }
+      .gh-drawer { left: 10px !important; right: 10px !important; width: auto !important; max-width: none !important; }
+      .hud-top-left, .hud-top-center { transform: scale(0.86); transform-origin: top left; }
+      .hud-top-center { transform-origin: top center; }
     }
 
   </style>
@@ -1833,7 +1844,7 @@
           </div>
           <svg width="36" height="26" viewBox="0 0 64 46" aria-hidden="true"><path d="M8,6 Q26,2 42,8 Q52,12 60,8 L54,36 Q44,40 34,36 Q20,30 4,34 Z" fill="#fff" stroke="#121a27" stroke-width="4"/><g fill="#121a27"><polygon points="10,8 22,7 20,16 8,17"/><polygon points="34,8 46,10 44,19 32,17"/><polygon points="20,16 32,17 30,26 18,25"/><polygon points="44,19 56,17 54,26 42,28"/></g></svg>
         </div>
-        <span class="gh-menu-logo-ribbon">GROUP B · WEBGL · v6.5</span>
+        <span class="gh-menu-logo-ribbon">GROUP B · WEBGL · v7.3</span>
       </div>
 
       <nav class="gh-menu-nav">
@@ -1957,7 +1968,7 @@
     </div>
 
     <div class="gh-menu-meta">
-      <div>GOLDEN HARVEST RALLY 3D · v7.2</div>
+      <div>GOLDEN HARVEST RALLY 3D · v7.3</div>
       <div><b>WASD / СТРЕЛКИ / ТАЧ</b></div>
     </div>
   </div>
@@ -3543,12 +3554,15 @@ class RallySkidmarks {
     if (!wheelPositions || wheelPositions.length === 0) return;
 
     const wheelCount = wheelPositions.length;
-    while (this.prevPos.length < wheelCount) this.prevPos.push(null);
+    while (this.prevPos.length < wheelCount) this.prevPos.push(new THREE.Vector3());
+    if (this.prevActive.length < wheelCount) {
+      const next = new Uint8Array(wheelCount);
+      next.set(this.prevActive);
+      this.prevActive = next;
+    }
 
     if (!isGrounded || slipIntensity < 0.16) {
-      for (let i = 0; i < this.prevPos.length; i++) {
-        this.prevPos[i] = null;
-      }
+      this.prevActive.fill(0);
       return;
     }
 
@@ -3578,7 +3592,8 @@ class RallySkidmarks {
         continue;
       }
 
-      const prev = this.prevPos[i];
+      let prev = this.prevPos[i];
+      if (!prev) prev = this.prevPos[i] = new THREE.Vector3();
       if (!this.prevActive[i]) {
         prev.copy(curr);
         this.prevActive[i] = 1;
@@ -3644,9 +3659,7 @@ class RallySkidmarks {
     this.posAttr.needsUpdate = true;
     this.colAttr.needsUpdate = true;
     this.head = 0;
-    for (let i = 0; i < this.prevPos.length; i++) {
-      this.prevPos[i] = null;
-    }
+    this.prevActive.fill(0);
   }
 
   dispose() {
@@ -3685,7 +3698,7 @@ class ImpactSparks {
     this.mesh.frustumCulled = false;
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
 
-    _mInst.makeScale(0, 0, 0);
+    _mInst.makeScale(0.0001, 0.0001, 0.0001);
     this.particles = new Array(this.poolSize);
     for (let i = 0; i < this.poolSize; i++) {
       this.particles[i] = {
@@ -3759,7 +3772,7 @@ class ImpactSparks {
 
       if (p.life <= 0) {
         p.active = false;
-        _mInst.makeScale(0, 0, 0);
+        _mInst.makeScale(0.0001, 0.0001, 0.0001);
         this.mesh.setMatrixAt(i, _mInst);
         continue;
       }
@@ -4362,10 +4375,19 @@ class SunsetAtmosphere {
         this._godRayGroup.position.set(cx, cy, cz);
         this._rayQuat.setFromUnitVectors(this._rayUp, this._sunDir);
         const offs = this._godRayOffsets;
+        const rightX = -this._camForward.z;
+        const rightZ = this._camForward.x;
         for (let i = 0; i < this._godRayCount; i++) {
           const m = this._godRayMeshes[i];
           const b = i * 3;
-          m.position.set(offs[b], offs[b + 1], offs[b + 2]);
+          const lat = offs[b];
+          const h = offs[b + 1];
+          const fwd = -offs[b + 2];
+          m.position.set(
+            this._camForward.x * fwd + rightX * lat,
+            h,
+            this._camForward.z * fwd + rightZ * lat
+          );
           m.quaternion.copy(this._rayQuat);
         }
         this._godRayMat.uniforms.uTime.value = this._time;
@@ -4463,8 +4485,10 @@ class SunsetAtmosphere {
     this.sunHaloMesh.visible = this._enabled;
     this.motesPoints.visible = this._enabled;
     if (this._godRayGroup) this._godRayGroup.visible = this._enabled && this._rayAlpha > 0.008;
-    if (this._leafMesh) this._leafMesh.visible = this._enabled;
-    if (this._skimMesh) this._skimMesh.visible = this._enabled;
+    if (!this._enabled) {
+      if (this._leafMesh) this._leafMesh.visible = false;
+      if (this._skimMesh) this._skimMesh.visible = false;
+    }
   }
 
   dispose() {
@@ -5066,7 +5090,7 @@ class CartoonActionVFX {
     }
     this._prevBoosting = isBoosting;
 
-    if (isAirborne && !this._prevAirbornePopup && (physics?.vel?.y || 0) > 2.2) {
+    if (isAirborne && !this._prevAirbornePopup && ((physics?.velocity?.y ?? physics?.vel?.y) || 0) > 2.2) {
       this.triggerComicPopup('air', 'AIR!', '#e0f2fe', '#0284c7', 0.58, 1.85, 1.0);
     }
     this._prevAirbornePopup = isAirborne;
@@ -5090,6 +5114,17 @@ class CartoonActionVFX {
     const ctx = this._ctx;
     const w = this._canvas.width;
     const h = this._canvas.height;
+    const hasActiveOverlay = (sun2d && sun2d.visible && sun2d.intensity > 0.04 && this._qualityTier !== 0)
+      || speedKmh > 65 || turboBoost > 0.25 || isBoosting || isAirborne || alsPulse > 0.05
+      || (this._impactRingLife > 0) || (this._comicPopups && this._comicPopups.some((p) => p.active));
+    if (!hasActiveOverlay) {
+      if (this._overlayDirty) {
+        ctx.clearRect(0, 0, w, h);
+        this._overlayDirty = false;
+      }
+      return;
+    }
+    this._overlayDirty = true;
     ctx.clearRect(0, 0, w, h);
 
     this._drawComicSunFlare(ctx, w, h, sun2d);
@@ -5384,9 +5419,9 @@ class CartoonActionVFX {
   }
 }
 
-export default CartoonActionVFX;
 
-return { CartoonActionVFX };
+
+return { CartoonActionVFX, default: CartoonActionVFX };
 })();
 
 // === js/vfx/CartoonWeatherSystem.js ===
@@ -5884,7 +5919,7 @@ class CartoonWeatherSystem {
     }
 
     // 5) Update 2D Screen / Windshield Raindrops Overlay
-    this._updateScreenOverlay(step, Boolean(opts.isCockpit), opts.wiperSweep || 0);
+    this._updateScreenOverlay(step, Boolean(opts.isCockpit), opts.wiperSweep || 0, opts.screenDropScale ?? 1.0);
 
     return this.getState(phaseChanged, thunderTrigger);
   }
@@ -5894,9 +5929,15 @@ class CartoonWeatherSystem {
     const w = this._canvas.width;
     const h = this._canvas.height;
     const ctx = this._ctx;
+    if (this.rainIntensity < 0.04 && this.lightningFlash < 0.05) {
+      if (this._overlayDirty) {
+        ctx.clearRect(0, 0, w, h);
+        this._overlayDirty = false;
+      }
+      return;
+    }
+    this._overlayDirty = true;
     ctx.clearRect(0, 0, w, h);
-
-    if (this.rainIntensity < 0.04 && this.lightningFlash < 0.05) return;
 
     // Subtle cartoon lightning screen edge flash
     if (this.lightningFlash > 0.05) {
@@ -5981,6 +6022,14 @@ class CartoonWeatherSystem {
     this._boltLife = 0;
     this._pendingThunder = -1;
     this._boltGroup.visible = false;
+    this._lightningCooldown = 4.5;
+    if (this._rainMesh) this._rainMesh.visible = false;
+    if (this._splashMesh) this._splashMesh.visible = false;
+    if (this._rainbowMesh) this._rainbowMesh.visible = false;
+    if (this._screenDrops) {
+      for (let i = 0; i < this._screenDrops.length; i++) this._screenDrops[i].active = false;
+    }
+    this._overlayDirty = false;
     if (this.mode === 'auto') {
       this.cycleTime = 0;
       this.phase = 'clear';
@@ -6027,9 +6076,9 @@ class CartoonWeatherSystem {
   }
 }
 
-export default CartoonWeatherSystem;
 
-return { CartoonWeatherSystem, WEATHER_MODES, WEATHER_LABELS };
+
+return { CartoonWeatherSystem, WEATHER_MODES, WEATHER_LABELS, default: CartoonWeatherSystem };
 })();
 
 // === js/assets/models/hero/FarmBarnHero.js ===
@@ -23154,8 +23203,8 @@ class RallyVFX {
     this.brakeGlowMat = brakeMat;
     this.brakeGroup = new THREE.Group();
     this.brakeGroup.rotation.order = 'YXZ';
-    const bL = new THREE.Sprite(brakeMat); bL.position.set(-0.62, 0.54, 1.98); bL.scale.set(1.02, 0.44, 1);
-    const bR = new THREE.Sprite(brakeMat); bR.position.set(0.62, 0.54, 1.98); bR.scale.set(1.02, 0.44, 1);
+    const bL = new THREE.Sprite(brakeMat); bL.position.set(-0.70, 0.73, 2.05); bL.scale.set(1.02, 0.44, 1);
+    const bR = new THREE.Sprite(brakeMat); bR.position.set( 0.70, 0.73, 2.05); bR.scale.set(1.02, 0.44, 1);
     this.brakeGroup.add(bL, bR);
     this.group.add(this.brakeGroup);
 
@@ -23284,6 +23333,36 @@ class RallyVFX {
       this.wakeLeafMesh.setMatrixAt(i, this.skidDummy.matrix);
     }
     this.wakeLeafMesh.instanceMatrix.needsUpdate = true;
+
+    if (this.heatRings && this.heatRingMesh) {
+      for (let i = 0; i < this.heatRings.length; i++) {
+        this.heatRings[i].active = false;
+        this.heatRingMesh.setMatrixAt(i, this.skidDummy.matrix);
+      }
+      this.heatRingMesh.instanceMatrix.needsUpdate = true;
+    }
+    if (this.shockRings && this.shockRingMesh) {
+      for (let i = 0; i < this.shockRings.length; i++) {
+        this.shockRings[i].active = false;
+        this.shockRingMesh.setMatrixAt(i, this.skidDummy.matrix);
+      }
+      this.shockRingMesh.instanceMatrix.needsUpdate = true;
+    }
+    if (this.sprays && this.sprayMesh) {
+      for (let i = 0; i < this.sprays.length; i++) {
+        this.sprays[i].active = false;
+        this.sprayMesh.setMatrixAt(i, this.skidDummy.matrix);
+      }
+      this.sprayMesh.instanceMatrix.needsUpdate = true;
+    }
+    if (this.prevWheelSkid) this.prevWheelSkid.fill(null);
+    this.brakeHeatFront = 0;
+    this.brakeHeatRear = 0;
+    this.emitAccum = 0;
+    this.rockAccum = 0;
+    this.sparkAccum = 0;
+    this._sprayAccum = 0;
+    this._brakeSparkAccum = 0;
   }
 
   _spawn(x, y, z, vx, vy, vz, maxAge, startScale, endScale, baseOpacity, tintHex = null) {
@@ -23611,7 +23690,12 @@ class RallyVFX {
     const cosY = Math.cos(physics.yaw);
 
     const maxSpin = physics.wheelSlipRatio
-      ? Math.max(Math.abs(physics.wheelSlipRatio[0]), Math.abs(physics.wheelSlipRatio[2]))
+      ? Math.max(
+          Math.abs(physics.wheelSlipRatio[0] || 0),
+          Math.abs(physics.wheelSlipRatio[1] || 0),
+          Math.abs(physics.wheelSlipRatio[2] || 0),
+          Math.abs(physics.wheelSlipRatio[3] || 0)
+        )
       : 0;
 
     // 1. Thick Stylized Cartoon Per-Wheel Gravel Roost & Drift Billows (grounded!)
@@ -24127,8 +24211,10 @@ class RallyVFX {
       if (exhaustPivot) {
         exhaustPivot.getWorldPosition(_vPos);
         exhaustPivot.getWorldQuaternion(_quat);
-        this.flameGroup.position.copy(_vPos);
         this.flameGroup.quaternion.copy(_quat);
+        this.flameGroup.rotateY(Math.PI);
+        this.flameGroup.position.copy(_vPos);
+        this.flameGroup.translateZ(0.42);
       } else {
         this.flameGroup.position.set(px + sinY * 1.98, py + 0.29, pz + cosY * 1.98);
         this.flameGroup.rotation.set(physics.chassisPitch || 0, physics.yaw, physics.chassisRoll || 0);
@@ -24700,16 +24786,17 @@ function injectCarDirtShader(mat, dirtUniforms, isGlass) {
       ? `
         if (uDirtAmount > 0.005 || uMudAmount > 0.005) {
           float nG = carDirtFbm(vCarDirtPos * 4.5);
-          // Front windshield twin wiper-blade clean arcs (model +Z is nose)
+          // Front windshield twin wiper-blade clean arcs (carMesh -Z is nose, so zNose = -vCarDirtPos.z)
+          float zNose = -vCarDirtPos.z;
           float wiperMask = 1.0;
-          if (vCarDirtPos.z > 0.25 && vCarDirtPos.y > 0.80) {
+          if (zNose > 0.25 && vCarDirtPos.y > 0.80) {
             float dL = length((vCarDirtPos.xy - vec2(-0.34, 0.88)) * vec2(1.0, 1.35));
             float dR = length((vCarDirtPos.xy - vec2(0.24, 0.88)) * vec2(1.0, 1.35));
             float arcL = smoothstep(0.50, 0.58, dL);
             float arcR = smoothstep(0.50, 0.58, dR);
             wiperMask = min(arcL, arcR);
           }
-          float rearBoost = smoothstep(-0.2, -1.35, vCarDirtPos.z) * 0.45;
+          float rearBoost = smoothstep(-0.2, -1.35, zNose) * 0.45;
           float glassDust = clamp((uDirtAmount * 0.62 + rearBoost * uDirtAmount) * (0.55 + 0.75 * nG) * wiperMask, 0.0, 0.78);
           vec3 dustCol = vec3(0.76, 0.61, 0.39);
           diffuseColor.rgb = mix(diffuseColor.rgb, dustCol, glassDust);
@@ -24734,16 +24821,17 @@ function injectCarDirtShader(mat, dirtUniforms, isGlass) {
           float upperClean = smoothstep(0.86, 0.64, vCarDirtPos.y);
           float sideEdge = smoothstep(0.58, 0.92, abs(vCarDirtPos.x));
 
-          // Diagonal upward-sweeping spray fans behind front & rear tires
-          float backF = clamp(1.18 - vCarDirtPos.z, 0.0, 1.85);
-          float fanF = smoothstep(1.24, 0.96, vCarDirtPos.z) * smoothstep(-0.55, 0.25, vCarDirtPos.z)
+          // Diagonal upward-sweeping spray fans behind front & rear tires (zNose = -vCarDirtPos.z)
+          float zNose = -vCarDirtPos.z;
+          float backF = clamp(1.18 - zNose, 0.0, 1.85);
+          float fanF = smoothstep(1.24, 0.96, zNose) * smoothstep(-0.55, 0.25, zNose)
                      * smoothstep(0.48 + backF * 0.28, 0.22, vCarDirtPos.y) * sideEdge;
-          float backR = clamp(-1.24 - vCarDirtPos.z, 0.0, 1.10);
-          float fanR = smoothstep(-1.18, -1.42, vCarDirtPos.z)
+          float backR = clamp(-1.24 - zNose, 0.0, 1.10);
+          float fanR = smoothstep(-1.18, -1.42, zNose)
                      * smoothstep(0.54 + backR * 0.34, 0.22, vCarDirtPos.y) * sideEdge;
 
           float lowSill = smoothstep(0.54, 0.20, vCarDirtPos.y);
-          float rearLower = smoothstep(-1.44, -1.96, vCarDirtPos.z) * smoothstep(0.76, 0.26, vCarDirtPos.y);
+          float rearLower = smoothstep(-1.44, -1.96, zNose) * smoothstep(0.76, 0.26, vCarDirtPos.y);
 
           // Layer 1: Warm dry terracotta-ochre gravel dust rim + dried-mud edge halo
           float dustPattern = smoothstep(0.28, 0.74, nMacro * 0.72 + nStreak * 0.28);
@@ -25119,8 +25207,8 @@ class TaillightBrakeRibbons {
     this.alpha = 0;
     this._tmpL = new THREE.Vector3();
     this._tmpR = new THREE.Vector3();
-    this._tmpLocalL = new THREE.Vector3(-0.66, 0.56, 2.02);
-    this._tmpLocalR = new THREE.Vector3(0.66, 0.56, 2.02);
+    this._tmpLocalL = new THREE.Vector3(-0.70, 0.73, 2.04);
+    this._tmpLocalR = new THREE.Vector3( 0.70, 0.73, 2.04);
 
     this.mat = new THREE.ShaderMaterial({
       transparent: true,
@@ -25395,7 +25483,7 @@ class RallyRaceScene {
 
     this.sunLight = new THREE.DirectionalLight(0xffebbf, 1.35);
     this.sunLight.castShadow = true;
-    const shRes = ('ontouchstart' in window) ? 1536 : 2048;
+    const shRes = (typeof window !== 'undefined' && 'ontouchstart' in window) ? 1536 : 2048;
     this.sunLight.shadow.mapSize.set(shRes, shRes);
     this.sunLight.shadow.camera.near = 2;
     this.sunLight.shadow.camera.far = 185;
@@ -25575,6 +25663,11 @@ class RallyRaceScene {
     if (this.skidmarks) this.skidmarks.clear();
     if (this.cartoonVfx) this.cartoonVfx.reset();
     if (this.weather) this.weather.reset();
+    if (this.puddleVfx?.clear) this.puddleVfx.clear();
+    if (this.brakeRibbons?.reset) this.brakeRibbons.reset();
+    this._hitStopTimer = 0;
+    this._hitStopCd = 0;
+    this._lastLandingImpact = 0;
     this.physics.damageEngineMul = 1.0;
     this.physics.damageSteerBias = 0.0;
     this.physics.lastSampleIdx = this.track.startIdx || 0;
@@ -25592,11 +25685,6 @@ class RallyRaceScene {
     this.camInitialized = false;
     this.raceTime = 0;
     this.raceStarted = false;
-    this.stageFinished = false;
-    this.stageFinishTime = null;
-    this.physics.stageFinished = false;
-    this.physics.lastSampleIdx = this.track?.startIdx || 0;
-    this.rivalSampleF = (this.track?.startIdx || 0) + 3.0;
     this.stageFinished = false;
     this.stageFinishTime = null;
     this.currentLapStart = 0;
@@ -25708,6 +25796,18 @@ class RallyRaceScene {
     this.rivalSampleF = (this.track.startIdx || 0) + 3.0;
     this.rivalLatOffset = 2.0;
     this.rivalLatVel = 0;
+    if (this.damageState) this.damageState.reset();
+    if (this.cameraShake) this.cameraShake.reset();
+    if (this.skidmarks) this.skidmarks.clear();
+    if (this.cartoonVfx) this.cartoonVfx.reset();
+    if (this.weather) this.weather.reset();
+    if (this.puddleVfx?.clear) this.puddleVfx.clear();
+    if (this.brakeRibbons?.reset) this.brakeRibbons.reset();
+    this.physics.damageEngineMul = 1.0;
+    this.physics.damageSteerBias = 0.0;
+    this._hitStopTimer = 0;
+    this._hitStopCd = 0;
+    this._lastLandingImpact = 0;
     if (this.carMesh?.userData?.setDirtLevels) this.carMesh.userData.setDirtLevels(0, 0);
     if (this.vfx?.setBiome) this.vfx.setBiome(this.stageId);
     this.camYaw = spawn.yaw;
@@ -26463,11 +26563,11 @@ class RallyRaceScene {
         const pyaw = this.physics.yaw || 0;
         const psin = Math.sin(pyaw), pcos = Math.cos(pyaw);
         const px0 = this.physics.position.x, py0 = this.physics.position.y, pz0 = this.physics.position.z;
-        // 4 wheel world positions: FL, FR, RL, RR
-        this._skidWheelPts[0].set(px0 + pcos * -0.78 + psin * 1.24, py0, pz0 - psin * -0.78 + pcos * 1.24);
-        this._skidWheelPts[1].set(px0 + pcos * 0.78 + psin * 1.24, py0, pz0 - psin * 0.78 + pcos * 1.24);
-        this._skidWheelPts[2].set(px0 + pcos * -0.80 + psin * -1.24, py0, pz0 - psin * -0.80 + pcos * -1.24);
-        this._skidWheelPts[3].set(px0 + pcos * 0.80 + psin * -1.24, py0, pz0 - psin * 0.80 + pcos * -1.24);
+        // 4 wheel world positions: FL, FR, RL, RR (forward = -sinY,-cosY; rear = +sinY,+cosY)
+        this._skidWheelPts[0].set(px0 + pcos * -0.78 + psin * -1.24, py0, pz0 - psin * -0.78 + pcos * -1.24);
+        this._skidWheelPts[1].set(px0 + pcos *  0.78 + psin * -1.24, py0, pz0 - psin *  0.78 + pcos * -1.24);
+        this._skidWheelPts[2].set(px0 + pcos * -0.80 + psin *  1.24, py0, pz0 - psin * -0.80 + pcos *  1.24);
+        this._skidWheelPts[3].set(px0 + pcos *  0.80 + psin *  1.24, py0, pz0 - psin *  0.80 + pcos *  1.24);
         const slipDeg = Math.abs(this.physics.signedSlipDeg || 0);
         const slipInt = Math.min(1, Math.max(
           this.physics.isDrifting ? 0.55 : 0,
@@ -26884,6 +26984,11 @@ class RallyInputController {
       const el = this._holdButtonEls[i];
       if (el) el.classList.remove('pressed');
     }
+    if (this._holdResetFns) {
+      for (let i = 0; i < this._holdResetFns.length; i++) {
+        this._holdResetFns[i]();
+      }
+    }
     this.state.steer = 0;
     this.state.throttle = 0;
     this.state.brake = 0;
@@ -26933,7 +27038,7 @@ class RallyInputController {
       if (containerEl.setPointerCapture) {
         try { containerEl.setPointerCapture(e.pointerId); } catch (_) {}
       }
-      if (navigator.vibrate) { try { navigator.vibrate(8); } catch (_) {} }
+      if (typeof navigator !== 'undefined' && navigator.vibrate) { try { navigator.vibrate(8); } catch (_) {} }
       applyFromX(e.clientX);
     });
     containerEl.addEventListener('pointermove', (e) => {
@@ -26954,11 +27059,16 @@ class RallyInputController {
   bindHoldButton(el, actionKey) {
     if (!el) return;
     this._holdButtonEls.push(el);
+    if (!this._holdResetFns) this._holdResetFns = [];
     let activePointerId = null;
     const setActive = (on) => {
       this.touchState[actionKey] = on;
       el.classList.toggle('pressed', on);
     };
+    this._holdResetFns.push(() => {
+      activePointerId = null;
+      setActive(false);
+    });
     el.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       if (activePointerId !== null && activePointerId !== e.pointerId) return;
@@ -26966,7 +27076,7 @@ class RallyInputController {
       if (el.setPointerCapture) {
         try { el.setPointerCapture(e.pointerId); } catch (_) {}
       }
-      if (navigator.vibrate) { try { navigator.vibrate(10); } catch (_) {} }
+      if (typeof navigator !== 'undefined' && navigator.vibrate) { try { navigator.vibrate(10); } catch (_) {} }
       setActive(true);
     });
     const release = (e) => {
@@ -26985,7 +27095,9 @@ class RallyInputController {
 
   _pollGamepad() {
     if (typeof navigator === 'undefined' || !navigator.getGamepads) return null;
-    const pads = navigator.getGamepads();
+    let pads;
+    try { pads = navigator.getGamepads(); } catch (_) { return null; }
+    if (!pads) return null;
     for (let i = 0; i < pads.length; i++) {
       const gp = pads[i];
       if (!gp || !gp.connected) continue;
@@ -27312,6 +27424,10 @@ class RallyAudio {
     this.paused = !!paused;
     if (this.master && this.ctx) {
       this.master.gain.setTargetAtTime((this.muted || this.paused) ? 0 : (0.48 * this.volume), this.ctx.currentTime, 0.05);
+      try {
+        if (this.paused && this.ctx.state === 'running') this.ctx.suspend().catch(() => {});
+        else if (!this.paused && this.unlocked && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+      } catch (_) {}
     }
   }
 
@@ -27759,7 +27875,7 @@ const URGENT_DIST_M = 50;
 class CoDriverVoice {
   constructor(options = {}) {
     this.enabled = options.enabled !== undefined ? Boolean(options.enabled) : true;
-    this.paused = false;
+    this.paused = true;
     this.rate = options.rate ?? 1.18;
     this.pitch = options.pitch ?? 0.96;
     this.volume = options.volume ?? 0.95;
@@ -28080,6 +28196,7 @@ class WindshieldSplatter {
     this._lastSplash = 0;
     this._puddleExitTimer = -1;
     if (this.ctx) this.ctx.clearRect(0, 0, this._width, this._height);
+    this._setVisible(false);
   }
 
   update(dt, opts = {}) {
@@ -28221,18 +28338,23 @@ class WindshieldSplatter {
   }
 
   _eraseDropsInWiperArc(prevNorm, currNorm) {
+    const w = this._width || 1280;
+    const h = this._height || 720;
     const lo = Math.min(prevNorm, currNorm) - 0.06;
     const hi = Math.max(prevNorm, currNorm) + 0.06;
-    const pivots = [0.29, 0.71];
-    const armR = 0.58;
+    const pivots = [w * 0.29, w * 0.71];
+    const py = h * 1.04;
+    const armR = Math.min(w, h) * 0.58;
+    const minR = armR * 0.14;
     for (let i = 0; i < MAX_DROPS; i++) {
       const d = this.drops[i];
       if (!d.active) continue;
+      const px = d.x * w;
+      const dy = py - d.y * h;
       for (let p = 0; p < 2; p++) {
-        const dx = d.x - pivots[p];
-        const dy = 1.04 - d.y;
+        const dx = px - pivots[p];
         const dist = Math.hypot(dx, dy);
-        if (dist > armR || dist < 0.08) continue;
+        if (dist > armR || dist < minR) continue;
         const ang = Math.atan2(dy, dx);
         const norm = (ang - 0.32) / (Math.PI - 0.64);
         if (norm >= lo && norm <= hi) {
@@ -28546,7 +28668,7 @@ function ensureStyles() {
       justify-content: flex-start;
       padding-top: clamp(54px, 11vh, 110px);
       pointer-events: none;
-      z-index: 60;
+      z-index: 65;
       user-select: none;
       font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
     }
@@ -30090,13 +30212,14 @@ function bootTestDrive() {
 
   const cycleCam = () => {
     const mode = raceScene.cycleCameraMode();
-    elCamBtn.textContent = mode.id === 'chase' ? '🎥' : (mode.id === 'cockpit' ? '🚘' : (mode.id === 'hood' ? '🏎️' : '🚁'));
+    if (elCamBtn) elCamBtn.textContent = mode.id === 'chase' ? '🎥' : (mode.id === 'cockpit' ? '🚘' : (mode.id === 'hood' ? '🏎️' : '🚁'));
   };
-  elCamBtn.addEventListener('click', cycleCam);
+  if (elCamBtn) elCamBtn.addEventListener('click', cycleCam);
   input.onCameraToggle = cycleCam;
 
   const resetOnTrack = () => raceScene.respawnCar();
-  document.getElementById('btn-reset').addEventListener('click', resetOnTrack);
+  const elResetBtn = document.getElementById('btn-reset');
+  if (elResetBtn) elResetBtn.addEventListener('click', resetOnTrack);
   input.onResetTrack = resetOnTrack;
 
   const elAutoGasBtn = document.getElementById('btn-autogas');
@@ -30266,11 +30389,13 @@ function bootTestDrive() {
     useBloom = !!settings.bloom && !!composer;
     renderer.toneMappingExposure = Math.max(0.65, Math.min(1.5, (Number(settings.exposure) || 102) / 100));
 
-    audio.setVolume((Number(settings.volume) || 0) / 100);
-    coDriver.setEnabled(!!settings.coDriverVoice && (Number(settings.volume) || 0) > 0);
-    countdown.setVolume(audio.muted ? 0 : (Number(settings.volume) || 0) / 100);
+    const volNorm = (Number(settings.volume) || 0) / 100;
+    audio.setVolume(volNorm);
+    coDriver.volume = volNorm;
+    coDriver.setEnabled(!!settings.coDriverVoice && volNorm > 0);
+    countdown.setVolume(audio.muted ? 0 : volNorm);
     if (raceScene.setDamageEnabled) raceScene.setDamageEnabled(!!settings.vehicleDamage);
-    if (elHudIntegrityWrap) elHudIntegrityWrap.style.display = settings.vehicleDamage ? 'block' : 'none';
+    if (elHudIntegrityWrap) elHudIntegrityWrap.style.display = settings.vehicleDamage ? 'flex' : 'none';
     input.analogSteer = settings.analogSteer !== false;
     input.autoGas = !!settings.autoGas;
     if (elFpsBadge) elFpsBadge.classList.toggle('show', !!settings.showFps);
@@ -30317,7 +30442,10 @@ function bootTestDrive() {
   const closeSettings = () => {
     settingsOpen = false;
     if (elSettingsModal) elSettingsModal.classList.remove('open');
-    if (gameState === 'playing' && !isGeneratingTrack) audio.setPaused(false); coDriver.setPaused(false);
+    if (gameState === 'playing' && !isGeneratingTrack) {
+      audio.setPaused(false);
+      coDriver.setPaused(false);
+    }
   };
   const enterStartMenu = () => {
     countdown.cancel();
@@ -30459,7 +30587,28 @@ function bootTestDrive() {
     if (elLoaderElevLine) elLoaderElevLine.style.strokeDashoffset = String((1 - p).toFixed(3));
   };
 
+  const _loaderTimers = [];
+  const _clearLoaderTimers = () => {
+    while (_loaderTimers.length) clearTimeout(_loaderTimers.pop());
+  };
+
+  const showLoaderError = (err) => {
+    _clearLoaderTimers();
+    const msg = (err && err.message) ? err.message : String(err || 'Неизвестная ошибка загрузки');
+    if (elLoader) {
+      elLoader.style.display = 'flex';
+      elLoader.classList.remove('hidden');
+    }
+    setLoaderProgress(100, `Ошибка: ${msg}`);
+    if (elLoaderTip) {
+      elLoaderTip.innerHTML = `<span style="color:#ff8a65;font-weight:800;">⚠️ Ошибка загрузки 3D-сцены: ${msg.replace(/</g, '&lt;')}</span> <button id="btn-loader-retry" style="margin-left:8px;padding:4px 10px;border-radius:6px;border:1px solid #ffd04d;background:#ff8c32;color:#111;font-weight:900;cursor:pointer;">ПОВТОРИТЬ</button>`;
+      const retryBtn = document.getElementById('btn-loader-retry');
+      if (retryBtn) retryBtn.addEventListener('click', () => location.reload());
+    }
+  };
+
   const showLoaderOverlay = (layout) => {
+    _clearLoaderTimers();
     if (elLoaderTip) elLoaderTip.textContent = `💡 ${pickLoadingTip(layout?.seed || selectedSeed)}`;
     if (!elLoader) return;
     elLoader.style.display = 'flex';
@@ -30469,14 +30618,15 @@ function bootTestDrive() {
   };
 
   const hideLoaderOverlay = () => {
+    _clearLoaderTimers();
     if (!elLoader) return;
     setLoaderProgress(100, 'Готово! Запуск 3D-двигателя...');
-    setTimeout(() => {
+    _loaderTimers.push(setTimeout(() => {
       elLoader.classList.add('hidden');
-      setTimeout(() => {
+      _loaderTimers.push(setTimeout(() => {
         if (elLoader.classList.contains('hidden')) elLoader.style.display = 'none';
-      }, 450);
-    }, 260);
+      }, 450));
+    }, 260));
   };
 
   let cachedPreviewLayout = null;
@@ -30543,7 +30693,22 @@ function bootTestDrive() {
     });
   });
 
-  const nextPaintFrame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  const nextPaintFrame = () => new Promise((r) => {
+    let done = false;
+    const finish = () => { if (!done) { done = true; r(); } };
+    const timer = setTimeout(finish, 90);
+    requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(timer); finish(); }));
+  });
+
+  const resetHudState = () => {
+    if (typeof hudCache === 'object' && hudCache) {
+      for (const k of Object.keys(hudCache)) hudCache[k] = '';
+    }
+    if (elOfftrackBanner) elOfftrackBanner.classList.remove('show');
+    if (elActionCallout) elActionCallout.classList.remove('show', 'callout-drift', 'callout-air');
+    if (elBrakeVig) elBrakeVig.style.opacity = '0';
+    if (input && input.resetInputs) input.resetInputs();
+  };
 
   const rebuildTrackWithLoader = async (seed, mode, enterPlayingAfter = false) => {
     const mySeq = ++genSeq;
@@ -30552,54 +30717,65 @@ function bootTestDrive() {
     stageFinishShown = false;
     if (elStageFinishModal) elStageFinishModal.classList.remove('open');
 
-    const normSeed = normalizeSeed(seed);
-    const normMode = mode === 'stage' ? 'stage' : 'circuit';
-    const layout = (cachedPreviewLayout && cachedPreviewLayout.seed === normSeed && cachedPreviewLayout.mode === normMode)
-      ? cachedPreviewLayout
-      : generateTrackLayout(normSeed, normMode);
+    try {
+      const normSeed = normalizeSeed(seed);
+      const normMode = mode === 'stage' ? 'stage' : 'circuit';
+      const layout = (cachedPreviewLayout && cachedPreviewLayout.seed === normSeed && cachedPreviewLayout.mode === normMode)
+        ? cachedPreviewLayout
+        : generateTrackLayout(normSeed, normMode);
 
-    showLoaderOverlay(layout);
-    await nextPaintFrame();
-    if (mySeq !== genSeq) return;
-
-    await raceScene.loadStageAsync('canyon', { seed: normSeed, mode: normMode, layout }, ({ pct, label, layout: lo }) => {
+      showLoaderOverlay(layout);
+      await nextPaintFrame();
       if (mySeq !== genSeq) return;
-      if (lo) populateLoaderTelemetry(lo);
-      setLoaderProgress(pct, label);
-    });
-    if (mySeq !== genSeq) return;
 
-    loadedSeed = normSeed;
-    loadedMode = normMode;
-    applySettings(false);
-    setLoaderProgress(96, 'Компиляция шейдеров и прогрев кадра...');
-    await nextPaintFrame();
-    if (mySeq !== genSeq) return;
+      await raceScene.loadStageAsync('canyon', { seed: normSeed, mode: normMode, layout }, ({ pct, label, layout: lo }) => {
+        if (mySeq !== genSeq) return;
+        if (lo) populateLoaderTelemetry(lo);
+        setLoaderProgress(pct, label);
+      });
+      if (mySeq !== genSeq) return;
 
-    try { renderer.compile(raceScene.scene, camera); } catch (_) {}
-    if (useBloom && composer) composer.render(); else renderer.render(raceScene.scene, camera);
+      loadedSeed = normSeed;
+      loadedMode = normMode;
+      applySettings(false);
+      setLoaderProgress(96, 'Компиляция шейдеров и прогрев кадра...');
+      await nextPaintFrame();
+      if (mySeq !== genSeq) return;
 
-    isGeneratingTrack = false;
-    if (enterPlayingAfter) {
-      raceScene.resetRace();
-      coDriver.reset();
-      splatter.clear();
-      telemetry.reset();
-      if (elFinScorecard) elFinScorecard.innerHTML = '';
-      runSectorTimes = [];
-      lastRecordedSector = -1;
-      sectorDeltaTimer = 0;
-      if (elHudSeedPb) {
-        const rec = seedRecords.getRecord(loadedSeed, loadedMode);
-        elHudSeedPb.textContent = rec ? `PB: ${formatTime(rec.bestTime)}` : 'PB: --:--.--';
+      try { renderer.compile(raceScene.scene, camera); } catch (_) {}
+      try {
+        if (useBloom && composer) composer.render(); else renderer.render(raceScene.scene, camera);
+      } catch (renderErr) {
+        console.warn('[GoldenHarvest] Warm-up render failed:', renderErr);
       }
-      gameState = 'playing';
-      audio.setPaused(false); coDriver.setPaused(false);
-      document.body.classList.remove('in-menu');
-      if (elStartMenu) elStartMenu.classList.add('hidden');
-      countdown.start();
+
+      if (enterPlayingAfter) {
+        raceScene.resetRace();
+        resetHudState();
+        coDriver.reset();
+        splatter.clear();
+        telemetry.reset();
+        if (elFinScorecard) elFinScorecard.innerHTML = '';
+        runSectorTimes = [];
+        lastRecordedSector = -1;
+        sectorDeltaTimer = 0;
+        if (elHudSeedPb) {
+          const rec = seedRecords.getRecord(loadedSeed, loadedMode);
+          elHudSeedPb.textContent = rec ? `PB: ${formatTime(rec.bestTime)}` : 'PB: --:--.--';
+        }
+        gameState = 'playing';
+        audio.setPaused(false); coDriver.setPaused(false);
+        document.body.classList.remove('in-menu');
+        if (elStartMenu) elStartMenu.classList.add('hidden');
+        countdown.start();
+      }
+      hideLoaderOverlay();
+    } catch (err) {
+      console.error('[GoldenHarvest] Track rebuild failed:', err);
+      showLoaderError(err);
+    } finally {
+      if (mySeq === genSeq) isGeneratingTrack = false;
     }
-    hideLoaderOverlay();
   };
 
   // Initial menu preview + animated boot load of saved/default seed!
@@ -30608,8 +30784,8 @@ function bootTestDrive() {
     rebuildTrackWithLoader(selectedSeed, selectedMode, false);
   } else {
     showLoaderOverlay(cachedPreviewLayout);
-    setTimeout(() => setLoaderProgress(68, 'Сборка гравийного полотна и окружения...'), 120);
-    setTimeout(() => hideLoaderOverlay(), 480);
+    _loaderTimers.push(setTimeout(() => setLoaderProgress(68, 'Сборка гравийного полотна и окружения...'), 120));
+    _loaderTimers.push(setTimeout(() => hideLoaderOverlay(), 480));
   }
 
   const startRace = async () => {
@@ -30623,6 +30799,7 @@ function bootTestDrive() {
       return;
     }
     raceScene.resetRace();
+    resetHudState();
     coDriver.reset();
     coDriver.setPaused(false);
     splatter.clear();
@@ -30646,6 +30823,7 @@ function bootTestDrive() {
     if (elStageFinishModal) elStageFinishModal.classList.remove('open');
     stageFinishShown = false;
     raceScene.resetRace();
+    resetHudState();
     coDriver.reset();
     splatter.clear();
     telemetry.reset();
@@ -30857,6 +31035,11 @@ function bootTestDrive() {
     const ctrl = stageFinishShown
       ? { steer: 0, throttle: 0, brake: 0.72, handbrake: false, nitro: false }
       : input.poll(dt, raceScene.physics.speedKmh || 0);
+
+    const manualGas = !!(input.touchState?.gas || input.keys?.has('KeyW') || input.keys?.has('ArrowUp'));
+    if (countdown.state === 'counting' && input.autoGas && !manualGas) {
+      ctrl.throttle = 0;
+    }
 
     const cdState = countdown.update(dt, ctrl, audio.muted ? null : audio.ctx);
     if (cdState.justLaunched && cdState.falseStartPenaltySec > 0) {
@@ -31077,7 +31260,7 @@ function bootTestDrive() {
           const xpBanner = `<div style="margin-top:6px;padding:5px 8px;border-radius:6px;background:rgba(255,208,77,0.14);border:1px solid rgba(255,208,77,0.38);font-size:11px;font-weight:800;color:#ffd04d;display:flex;justify-content:space-between;"><span>+${xpRes.gainedXp} XP · +${xpRes.gainedScore} ОЧК.${xpRes.leveledUp ? ' 🎉 НОВЫЙ УРОВЕНЬ!' : ''}</span><span>УР. ${xpRes.level}</span></div>`;
           elFinScorecard.innerHTML += xpBanner + champHtml;
           elFinScorecard.querySelectorAll('[data-champ-action]').forEach((btn) => {
-            btn.addEventListener('click', () => {
+            btn.addEventListener('click', async () => {
               const doRepair = btn.getAttribute('data-champ-action') === 'repair';
               const rep = championship.applyServiceRepair(doRepair);
               const nextSt = championship.advanceStage();
@@ -31086,10 +31269,10 @@ function bootTestDrive() {
               if (elSeedInput) elSeedInput.value = nextSt.seed;
               const tBtn = document.getElementById(nextSt.sunset ? 'menu-time-sunset' : 'menu-time-day');
               if (tBtn) tBtn.click();
+              await startRace();
               if (raceScene.damageState && typeof rep.carriedIntegrity === 'number') {
                 raceScene.damageState.integrity = rep.carriedIntegrity;
               }
-              startRace();
             });
           });
         }
@@ -31230,7 +31413,16 @@ function bootTestDrive() {
   animate();
 }
 
-bootTestDrive();
+bootTestDrive().catch((err) => {
+  console.error('[GoldenHarvest] Fatal boot error:', err);
+  const elL = document.getElementById('rally-loader');
+  const elS = document.getElementById('loader-stage-text') || document.getElementById('loader-sub');
+  const elT = document.getElementById('loader-tip');
+  if (elL) { elL.style.display = 'flex'; elL.classList.remove('hidden'); }
+  const msg = (err && err.message) ? err.message : String(err || 'Ошибка запуска');
+  if (elS) elS.textContent = `Ошибка запуска: ${msg}`;
+  if (elT) elT.innerHTML = `<span style="color:#ff8a65;font-weight:800;">⚠️ ${msg.replace(/</g, '&lt;')}</span> <button onclick="location.reload()" style="margin-left:8px;padding:4px 10px;border-radius:6px;border:1px solid #ffd04d;background:#ff8c32;color:#111;font-weight:900;cursor:pointer;">ПОВТОРИТЬ</button>`;
+});
 
 return { bootTestDrive };
 })();
