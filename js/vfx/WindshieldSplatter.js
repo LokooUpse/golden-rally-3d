@@ -1,9 +1,8 @@
 /**
- * GOLDEN HARVEST RALLY 3D — WindshieldSplatter.js
- * Lightweight screen-space 2D canvas overlay for cockpit-mode mud & water splatters
- * with synchronized dual curved wiper sweeps that physically erase droplets in their arc.
- *
- * Designed for zero per-frame canvas resize thrashing and clean pause outside cockpit view.
+ * GOLDEN HARVEST RALLY 3D — WindshieldSplatter.js (v7.2)
+ * Zero-allocation screen-space 2D canvas overlay for:
+ *  - Cockpit mode: full mud & water windshield splatters + curved wiper sweeps
+ *  - Chase/Hood mode: subtle outer-edge camera-lens mud specks & auto-clearing water streaks
  */
 
 const MAX_DROPS = 28;
@@ -11,16 +10,20 @@ const WIPER_DURATION_SEC = 1.15;
 const COVERAGE_WIPER_THRESHOLD = 6.2;
 
 export class WindshieldSplatter {
-  /**
-   * @param {HTMLElement|null} [parentEl] DOM container to mount overlay canvas into.
-   */
   constructor(parentEl = null) {
     this.parentEl = parentEl || (typeof document !== 'undefined' ? document.body : null);
     this.canvas = null;
     this.ctx = null;
 
-    this.drops = [];
     this.maxDrops = MAX_DROPS;
+    this.drops = new Array(MAX_DROPS);
+    for (let i = 0; i < MAX_DROPS; i++) {
+      this.drops[i] = {
+        active: false, x: 0, y: 0, r: 8, type: 'water',
+        alpha: 0, streakLen: 0, seed: i * 1.37, lensOnly: false,
+      };
+    }
+    this._dropCursor = 0;
 
     this._width = 0;
     this._height = 0;
@@ -61,364 +64,284 @@ export class WindshieldSplatter {
     }
   }
 
-  /** @returns {boolean} True while the wipers are mid-sweep (sync with RallyCar80s 3D wipers). */
-  getWiperActive() {
-    return this._wiperActive;
+  _syncCanvasSize(force = false) {
+    if (!this.canvas || typeof window === 'undefined') return;
+    const isTouch = 'ontouchstart' in window;
+    const dpr = Math.min(window.devicePixelRatio || 1, isTouch ? 1.25 : 1.5);
+    const cssW = Math.max(1, window.innerWidth || 1280);
+    const cssH = Math.max(1, window.innerHeight || 720);
+    const targetW = Math.round(cssW * dpr);
+    const targetH = Math.round(cssH * dpr);
+
+    if (force || targetW !== this._width || targetH !== this._height || dpr !== this._dpr) {
+      this._width = targetW;
+      this._height = targetH;
+      this._dpr = dpr;
+      this.canvas.width = targetW;
+      this.canvas.height = targetH;
+    }
   }
 
-  /** @returns {number} Current sweep phase in [0, 1]. */
-  getWiperPhase() {
-    return this._wiperPhase;
+  _setVisible(show) {
+    if (this._visible === show) return;
+    this._visible = show;
+    if (this.canvas) this.canvas.style.display = show ? 'block' : 'none';
   }
 
-  /** Manually kick off a wiper sweep if one is not already active. */
   triggerWiper() {
-    if (this._wiperActive) return false;
-    this._wiperActive = true;
-    this._wiperPhase = 0;
-    this._prevWiperNorm = 0;
-    this._puddleExitTimer = -1;
-    return true;
+    if (!this._wiperActive) {
+      this._wiperActive = true;
+      this._wiperPhase = 0;
+      this._prevWiperNorm = 0;
+    }
   }
 
-  /** Clear all drops and reset wiper state immediately. */
   clear() {
-    this.drops.length = 0;
+    for (let i = 0; i < MAX_DROPS; i++) this.drops[i].active = false;
     this._wiperActive = false;
     this._wiperPhase = 0;
     this._prevWiperNorm = 0;
     this._wiperCooldown = 0;
-    this._puddleExitTimer = -1;
     this._spawnAccum = 0;
     this._lastSplash = 0;
-    if (this.ctx && this._width > 0 && this._height > 0) {
-      this.ctx.clearRect(0, 0, this._width, this._height);
-    }
+    this._puddleExitTimer = -1;
+    if (this.ctx) this.ctx.clearRect(0, 0, this._width, this._height);
   }
 
-  /**
-   * Update and render screen-space splatters for the current frame.
-   * @param {number} dt Delta time in seconds.
-   * @param {object} [opts]
-   * @param {boolean} [opts.isCockpit=false] Overlay only renders when strictly true.
-   * @param {number} [opts.puddleSplashIntensity=0] Normalized puddle splash intensity [0..1+].
-   * @param {boolean} [opts.offRoad=false] Whether car is off-road (increases mud spray).
-   * @param {number} [opts.mudSprayIntensity=0] Optional explicit mud spray intensity [0..1+].
-   * @param {number} [opts.speedKmh=0] Vehicle speed in km/h for rain/water streak elongation.
-   */
   update(dt, opts = {}) {
-    const isCockpit = !!opts.isCockpit;
-    if (!this.canvas || !this.ctx) return;
+    const safeDt = Math.min(0.1, Math.max(0, Number(dt) || 0));
+    const isCockpit = Boolean(opts.isCockpit);
+    const camMode = opts.cameraMode || (isCockpit ? 'cockpit' : 'chase');
+    const qualityTier = opts.qualityTier !== undefined ? (opts.qualityTier | 0) : 2;
 
-    if (!isCockpit) {
-      if (this._visible) {
-        this._visible = false;
-        this.canvas.style.display = 'none';
-        this.ctx.clearRect(0, 0, this._width, this._height);
-      }
+    if (camMode === 'heli' || (!isCockpit && qualityTier === 0)) {
+      this._setVisible(false);
       return;
     }
 
-    if (!this._visible) {
-      this._visible = true;
-      this.canvas.style.display = 'block';
-      this._syncCanvasSize(false);
-    }
-
-    const safeDt = Math.max(0, Math.min(0.1, Number(dt) || 0));
-    const splash = Math.max(0, Number(opts.puddleSplashIntensity) || 0);
+    const splash = Math.max(0, Math.min(1, Number(opts.puddleSplashIntensity) || 0));
+    const offRoad = Boolean(opts.offRoad);
     const speedKmh = Math.max(0, Number(opts.speedKmh) || 0);
-    const offRoad = !!opts.offRoad;
-    const explicitMud = Math.max(0, Number(opts.mudSprayIntensity) || 0);
-    const mudSpray = Math.max(
-      explicitMud,
-      offRoad ? Math.min(1, Math.max(0, (speedKmh - 28) / 95)) : 0
-    );
+    const speedNorm = Math.min(1.5, speedKmh / 90);
 
-    if (this._wiperCooldown > 0) this._wiperCooldown = Math.max(0, this._wiperCooldown - safeDt);
+    const lensScale = isCockpit ? 1.0 : (qualityTier >= 2 ? 0.52 : 0.34);
+    let rate = 0;
+    let mudBias = 0.25;
+    if (splash > 0.08 && speedKmh > 14) {
+      rate += (7.5 + splash * 16.0) * (0.55 + speedNorm * 0.6) * lensScale;
+      mudBias = offRoad ? 0.45 : 0.22;
+    } else if (offRoad && speedKmh > 38) {
+      rate += (2.0 + speedNorm * 3.8) * lensScale;
+      mudBias = 0.78;
+    }
 
-    // 1. Spawn water & mud splatters when splashing through puddles or kicking up off-road mud
-    const wantsWater = splash > 0.15;
-    const wantsMud = mudSpray > 0.35;
-    if ((wantsWater || wantsMud) && this.drops.length < this.maxDrops) {
-      const rate = (wantsWater ? 14 * Math.min(1.6, splash) : 0) + (wantsMud ? 6.5 * mudSpray : 0);
+    if (rate > 0) {
       this._spawnAccum += rate * safeDt;
-      while (this._spawnAccum >= 1 && this.drops.length < this.maxDrops) {
+      const cap = isCockpit ? MAX_DROPS : (qualityTier >= 2 ? 14 : 10);
+      while (this._spawnAccum >= 1) {
         this._spawnAccum -= 1;
-        const type = wantsWater
-          ? (Math.random() < (offRoad ? 0.28 : 0.14) ? 'mud' : 'water')
-          : 'mud';
-        this._spawnDrop(type, speedKmh, splash);
+        this._spawnDrop(Math.random() < mudBias ? 'mud' : 'water', !isCockpit, cap);
       }
-    } else {
-      this._spawnAccum = 0;
     }
 
-    // 2. Detect puddle exit to auto-trigger a wiper sweep shortly after clearing water
-    if (this._lastSplash > 0.25 && splash < 0.12 && this.drops.length > 0 && !this._wiperActive) {
-      this._puddleExitTimer = 0.26;
-    }
-    this._lastSplash = splash;
-
-    if (this._puddleExitTimer >= 0) {
-      this._puddleExitTimer -= safeDt;
-      if (this._puddleExitTimer <= 0) {
-        this._puddleExitTimer = -1;
-        if (this.drops.length > 0 && !this._wiperActive) {
+    if (isCockpit) {
+      if (this._wiperCooldown > 0) this._wiperCooldown = Math.max(0, this._wiperCooldown - safeDt);
+      if (this._lastSplash > 0.25 && splash <= 0.08) {
+        this._puddleExitTimer = 0.45;
+      }
+      this._lastSplash = splash;
+      if (this._puddleExitTimer >= 0) {
+        this._puddleExitTimer -= safeDt;
+        if (this._puddleExitTimer < 0 && this._wiperCooldown <= 0) {
           this.triggerWiper();
+          this._wiperCooldown = 2.0;
         }
       }
+    } else {
+      this._wiperActive = false;
     }
 
-    // 3. Auto-trigger wipers if accumulated splatter coverage exceeds threshold
-    if (!this._wiperActive && this._wiperCooldown <= 0 && this.drops.length > 0) {
-      let coverage = 0;
-      for (let i = 0; i < this.drops.length; i++) {
-        const d = this.drops[i];
-        coverage += d.alpha * (d.type === 'mud' ? 0.85 : 0.55) * (0.65 + (d.r / 28) * 0.7);
+    let activeCount = 0;
+    let coverage = 0;
+    for (let i = 0; i < MAX_DROPS; i++) {
+      const d = this.drops[i];
+      if (!d.active) continue;
+      if (!isCockpit && !d.lensOnly) {
+        d.alpha -= safeDt * 1.4;
+      } else if (d.type === 'water') {
+        const grav = d.lensOnly ? 0.095 : (0.045 + speedNorm * 0.04);
+        d.y += grav * safeDt;
+        d.streakLen = Math.min(d.lensOnly ? 32 : 44, d.streakLen + (d.lensOnly ? 28 : 16) * safeDt);
+        d.alpha -= (d.lensOnly ? 0.36 : 0.095) * safeDt;
+      } else {
+        d.y += (d.lensOnly ? 0.014 : 0.004) * safeDt;
+        d.alpha -= (d.lensOnly ? 0.20 : 0.032) * safeDt;
       }
-      if (coverage >= COVERAGE_WIPER_THRESHOLD || this.drops.length >= this.maxDrops - 2) {
-        this.triggerWiper();
+      if (d.alpha <= 0.02 || d.y > 1.08) {
+        d.active = false;
+        continue;
       }
+      activeCount++;
+      coverage += (d.r / 12) * d.alpha;
     }
 
-    // 4. Advance wipers & physically erase drops swept by the two curved arcs
+    if (isCockpit && !this._wiperActive && this._wiperCooldown <= 0 && coverage >= COVERAGE_WIPER_THRESHOLD) {
+      this.triggerWiper();
+      this._wiperCooldown = 2.4;
+    }
+
     let wiperNorm = 0;
-    if (this._wiperActive) {
+    if (isCockpit && this._wiperActive) {
       this._wiperPhase += safeDt / WIPER_DURATION_SEC;
       if (this._wiperPhase >= 1) {
+        this._wiperActive = false;
         this._wiperPhase = 0;
         this._prevWiperNorm = 0;
-        this._wiperActive = false;
-        this._wiperCooldown = 0.85;
       } else {
-        // Smooth out-and-back sweep: 0 -> 1 -> 0
-        wiperNorm = Math.sin(this._wiperPhase * Math.PI);
+        const p = this._wiperPhase;
+        wiperNorm = p < 0.5 ? (p * 2) : ((1 - p) * 2);
         this._eraseDropsInWiperArc(this._prevWiperNorm, wiperNorm);
         this._prevWiperNorm = wiperNorm;
       }
     }
 
-    // 5. Subtle gravity/airflow streak growth & natural water evaporation
-    const speedFactor = Math.min(1.5, speedKmh / 120);
-    for (let i = this.drops.length - 1; i >= 0; i--) {
+    if (activeCount === 0 && !this._wiperActive) {
+      if (this._visible && this.ctx) this.ctx.clearRect(0, 0, this._width, this._height);
+      this._setVisible(false);
+      return;
+    }
+
+    this._setVisible(true);
+    this._render(isCockpit, wiperNorm);
+  }
+
+  _spawnDrop(type, lensOnly, cap) {
+    let active = 0;
+    let slot = null;
+    for (let i = 0; i < MAX_DROPS; i++) {
+      if (this.drops[i].active) active++;
+      else if (!slot) slot = this.drops[i];
+    }
+    if (active >= cap || !slot) {
+      slot = this.drops[this._dropCursor];
+      this._dropCursor = (this._dropCursor + 1) % MAX_DROPS;
+    }
+    slot.active = true;
+    slot.type = type;
+    slot.lensOnly = lensOnly;
+    if (lensOnly) {
+      const ang = Math.random() * Math.PI * 2;
+      const rad = 0.39 + Math.random() * 0.13;
+      slot.x = Math.max(0.03, Math.min(0.97, 0.5 + Math.cos(ang) * rad));
+      slot.y = Math.max(0.08, Math.min(0.92, 0.5 + Math.sin(ang) * rad));
+      slot.r = type === 'mud' ? (5.5 + Math.random() * 6.5) : (4.5 + Math.random() * 5.0);
+      slot.alpha = type === 'mud' ? (0.55 + Math.random() * 0.25) : (0.52 + Math.random() * 0.26);
+    } else {
+      slot.x = 0.08 + Math.random() * 0.84;
+      slot.y = 0.12 + Math.random() * 0.72;
+      slot.r = type === 'mud' ? (7 + Math.random() * 11) : (5 + Math.random() * 8);
+      slot.alpha = type === 'mud' ? (0.72 + Math.random() * 0.24) : (0.68 + Math.random() * 0.25);
+    }
+    slot.streakLen = 0;
+    slot.seed = Math.random() * Math.PI * 2;
+  }
+
+  _eraseDropsInWiperArc(prevNorm, currNorm) {
+    const lo = Math.min(prevNorm, currNorm) - 0.06;
+    const hi = Math.max(prevNorm, currNorm) + 0.06;
+    const pivots = [0.29, 0.71];
+    const armR = 0.58;
+    for (let i = 0; i < MAX_DROPS; i++) {
       const d = this.drops[i];
-      if (d.type === 'water') {
-        d.streakLen = Math.min(44, d.streakLen + (4 + 14 * speedFactor) * safeDt);
-        d.y -= 0.018 * speedFactor * safeDt;
-        d.alpha -= 0.045 * safeDt;
-      } else {
-        d.alpha -= 0.008 * safeDt;
-      }
-      if (d.alpha <= 0.03 || d.y < -0.05) {
-        this.drops.splice(i, 1);
-      }
-    }
-
-    // 6. Render overlay (only clears/draws when needed)
-    const ctx = this.ctx;
-    ctx.clearRect(0, 0, this._width, this._height);
-
-    if (this.drops.length > 0) {
-      for (let i = 0; i < this.drops.length; i++) {
-        this._drawDrop(ctx, this.drops[i]);
-      }
-    }
-    if (this._wiperActive) {
-      this._drawWipers(ctx, wiperNorm);
-    }
-  }
-
-  _syncCanvasSize(force) {
-    if (!this.canvas || !this.ctx || typeof window === 'undefined') return;
-    const w = Math.max(1, Math.round(this.parentEl?.clientWidth || window.innerWidth || 360));
-    const h = Math.max(1, Math.round(this.parentEl?.clientHeight || window.innerHeight || 640));
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-
-    if (!force && w === this._width && h === this._height && dpr === this._dpr) return;
-    this._width = w;
-    this._height = h;
-    this._dpr = dpr;
-
-    this.canvas.width = Math.round(w * dpr);
-    this.canvas.height = Math.round(h * dpr);
-    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  }
-
-  _spawnDrop(type, speedKmh, splash) {
-    const isMud = type === 'mud';
-    // Bias splashes toward the lower/outer windshield where real spray hits first
-    const x = 0.08 + Math.random() * 0.84;
-    const yBias = Math.pow(Math.random(), 0.72);
-    const y = 0.14 + yBias * 0.74;
-    const scaleBoost = Math.min(1.4, 0.85 + splash * 0.4);
-    const r = (isMud ? (9 + Math.random() * 19) : (6 + Math.random() * 14)) * scaleBoost;
-    const streakLen = isMud
-      ? (Math.random() * 8)
-      : (4 + Math.random() * 14 + Math.min(12, speedKmh * 0.07));
-    const alpha = isMud ? (0.62 + Math.random() * 0.28) : (0.42 + Math.random() * 0.34);
-
-    this.drops.push({
-      x,
-      y,
-      r,
-      type,
-      alpha,
-      streakLen,
-      seed: Math.random() * Math.PI * 2,
-    });
-  }
-
-  _getWiperGeometry() {
-    const w = this._width || 1;
-    const h = this._height || 1;
-    const bladeLen = Math.min(w * 0.48, h * 0.78);
-    // Two pivots positioned along lower cowl
-    return {
-      bladeLen,
-      pivots: [
-        { px: w * 0.26, py: h * 1.04, startDeg: -14, endDeg: -112 },
-        { px: w * 0.74, py: h * 1.04, startDeg: -14, endDeg: -112 },
-      ],
-    };
-  }
-
-  _eraseDropsInWiperArc(prevNorm, curNorm) {
-    const w = this._width || 1;
-    const h = this._height || 1;
-    const { bladeLen, pivots } = this._getWiperGeometry();
-    const minN = Math.min(prevNorm, curNorm) - 0.04;
-    const maxN = Math.max(prevNorm, curNorm) + 0.04;
-
-    for (let i = this.drops.length - 1; i >= 0; i--) {
-      const d = this.drops[i];
-      const dx = d.x * w;
-      const dy = d.y * h;
-      let hit = false;
-
-      for (let p = 0; p < pivots.length; p++) {
-        const pv = pivots[p];
-        const vx = dx - pv.px;
-        const vy = dy - pv.py;
-        const dist = Math.hypot(vx, vy);
-        if (dist > bladeLen + d.r * 0.6 || dist < bladeLen * 0.14) continue;
-
-        const angDeg = Math.atan2(vy, vx) * (180 / Math.PI);
-        const span = pv.endDeg - pv.startDeg;
-        const norm = (angDeg - pv.startDeg) / span;
-        if (norm >= minN && norm <= maxN) {
-          hit = true;
+      if (!d.active) continue;
+      for (let p = 0; p < 2; p++) {
+        const dx = d.x - pivots[p];
+        const dy = 1.04 - d.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > armR || dist < 0.08) continue;
+        const ang = Math.atan2(dy, dx);
+        const norm = (ang - 0.32) / (Math.PI - 0.64);
+        if (norm >= lo && norm <= hi) {
+          d.active = false;
           break;
         }
       }
-
-      if (hit) {
-        this.drops.splice(i, 1);
-      }
     }
   }
 
-  _drawDrop(ctx, d) {
-    const cx = d.x * this._width;
-    const cy = d.y * this._height;
-    const r = d.r;
+  _render(isCockpit, wiperNorm) {
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    const w = this._width;
+    const h = this._height;
+    ctx.clearRect(0, 0, w, h);
 
-    ctx.save();
-    ctx.globalAlpha = Math.max(0, Math.min(1, d.alpha));
+    for (let i = 0; i < MAX_DROPS; i++) {
+      const d = this.drops[i];
+      if (!d.active) continue;
+      const cx = d.x * w;
+      const cy = d.y * h;
+      const r = d.r * this._dpr;
 
-    if (d.type === 'mud') {
-      // Irregular earthy mud blotch with subtle darker rim
-      ctx.fillStyle = '#5c3c22';
-      ctx.beginPath();
-      const lobes = 7;
-      for (let i = 0; i <= lobes; i++) {
-        const a = (i / lobes) * Math.PI * 2;
-        const wobble = 0.78 + 0.34 * Math.sin(a * 3 + d.seed) * Math.cos(a * 2 - d.seed);
-        const px = cx + Math.cos(a) * r * wobble;
-        const py = cy + Math.sin(a) * r * wobble * 0.86;
-        if (i === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.strokeStyle = 'rgba(42, 24, 12, 0.55)';
-      ctx.lineWidth = 1.4;
-      ctx.stroke();
-
-      // Lighter wet grit speck inside blotch
-      ctx.fillStyle = 'rgba(138, 96, 56, 0.42)';
-      ctx.beginPath();
-      ctx.arc(cx - r * 0.2, cy - r * 0.16, r * 0.32, 0, Math.PI * 2);
-      ctx.fill();
-    } else {
-      // Translucent water droplet with airflow streak
-      if (d.streakLen > 1) {
-        const grad = ctx.createLinearGradient(cx, cy, cx, cy - d.streakLen);
-        grad.addColorStop(0, 'rgba(215, 240, 255, 0.52)');
-        grad.addColorStop(1, 'rgba(215, 240, 255, 0)');
-        ctx.strokeStyle = grad;
-        ctx.lineWidth = Math.max(1.5, r * 0.34);
-        ctx.lineCap = 'round';
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, Math.min(1, d.alpha));
+      if (d.type === 'mud') {
+        ctx.fillStyle = '#4e331e';
         ctx.beginPath();
-        ctx.moveTo(cx, cy);
-        ctx.lineTo(cx, cy - d.streakLen);
+        ctx.ellipse(cx, cy, r * 1.15, r * 0.88, d.seed, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.lineWidth = Math.max(1.2, 1.5 * this._dpr);
+        ctx.strokeStyle = 'rgba(24, 18, 16, 0.65)';
+        ctx.stroke();
+        ctx.fillStyle = '#7c5331';
+        ctx.beginPath();
+        ctx.arc(cx - r * 0.22, cy - r * 0.18, r * 0.42, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        if (d.streakLen > 1) {
+          ctx.strokeStyle = 'rgba(215, 240, 255, 0.40)';
+          ctx.lineWidth = Math.max(1.5, r * 0.28);
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(cx, cy);
+          ctx.lineTo(cx, cy - d.streakLen * this._dpr);
+          ctx.stroke();
+        }
+        ctx.fillStyle = 'rgba(186, 228, 250, 0.42)';
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, r * 0.85, r, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(24, 18, 16, 0.28)';
+        ctx.lineWidth = Math.max(1, 1.2 * this._dpr);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.84)';
+        ctx.beginPath();
+        ctx.arc(cx - r * 0.26, cy - r * 0.28, Math.max(1.2, r * 0.28), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    if (isCockpit && this._wiperActive) {
+      const ang = 0.32 + wiperNorm * (Math.PI - 0.64);
+      const armLen = Math.min(w, h) * 0.56;
+      const pivots = [w * 0.29, w * 0.71];
+      const py = h * 1.04;
+      ctx.save();
+      ctx.strokeStyle = '#181210';
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 2; i++) {
+        const px = pivots[i];
+        const tx = px + Math.cos(ang) * armLen;
+        const ty = py - Math.sin(ang) * armLen;
+        ctx.lineWidth = Math.max(5, 7 * this._dpr);
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(tx, ty);
         ctx.stroke();
       }
-
-      const dropGrad = ctx.createRadialGradient(
-        cx - r * 0.28, cy - r * 0.28, r * 0.1,
-        cx, cy, r
-      );
-      dropGrad.addColorStop(0, 'rgba(255, 255, 255, 0.72)');
-      dropGrad.addColorStop(0.55, 'rgba(186, 224, 245, 0.28)');
-      dropGrad.addColorStop(1, 'rgba(90, 128, 150, 0.38)');
-      ctx.fillStyle = dropGrad;
-      ctx.beginPath();
-      ctx.ellipse(cx, cy, r * 0.88, r, 0, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.restore();
     }
-
-    ctx.restore();
-  }
-
-  _drawWipers(ctx, wiperNorm) {
-    const { bladeLen, pivots } = this._getWiperGeometry();
-    ctx.save();
-
-    for (let p = 0; p < pivots.length; p++) {
-      const pv = pivots[p];
-      const angRad = (pv.startDeg + (pv.endDeg - pv.startDeg) * wiperNorm) * (Math.PI / 180);
-      const tx = pv.px + Math.cos(angRad) * bladeLen;
-      const ty = pv.py + Math.sin(angRad) * bladeLen;
-
-      // Subtle motion-sweep arc trail
-      ctx.strokeStyle = 'rgba(235, 248, 255, 0.16)';
-      ctx.lineWidth = 10;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.arc(pv.px, pv.py, bladeLen * 0.62, angRad - 0.08, angRad + 0.08);
-      ctx.stroke();
-
-      // Rubber wiper blade arm
-      ctx.strokeStyle = 'rgba(22, 22, 24, 0.82)';
-      ctx.lineWidth = 6.5;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(pv.px + Math.cos(angRad) * (bladeLen * 0.16), pv.py + Math.sin(angRad) * (bladeLen * 0.16));
-      ctx.lineTo(tx, ty);
-      ctx.stroke();
-
-      // Thin metallic spine highlight
-      ctx.strokeStyle = 'rgba(180, 190, 200, 0.45)';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(pv.px + Math.cos(angRad) * (bladeLen * 0.24), pv.py + Math.sin(angRad) * (bladeLen * 0.24));
-      ctx.lineTo(pv.px + Math.cos(angRad) * (bladeLen * 0.94), pv.py + Math.sin(angRad) * (bladeLen * 0.94));
-      ctx.stroke();
-    }
-
-    ctx.restore();
   }
 
   dispose() {
@@ -430,6 +353,5 @@ export class WindshieldSplatter {
     }
     this.canvas = null;
     this.ctx = null;
-    this.drops.length = 0;
   }
 }

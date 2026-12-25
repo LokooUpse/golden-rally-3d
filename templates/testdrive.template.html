@@ -6,7 +6,7 @@
   <meta http-equiv="Expires" content="0" />
   <script>
     (function(){
-      var BUILD_VER = '6.6';
+      var BUILD_VER = '6.7';
       window.__GHR_BUILD__ = BUILD_VER;
       try {
         if ('serviceWorker' in navigator) {
@@ -96,38 +96,147 @@
         0 4px 10px rgba(0, 0, 0, 0.45);
     }
 
-    /* TOP-LEFT: Bold outlined Stage / Lap / Split stack (no clunky box!) */
+    /* =====================================================================
+       v7.2 CARTOON 80s GROUP B RALLY HUD — Unified Cel-Shaded Design System
+       ===================================================================== */
+    :root {
+      --ink: #181210;
+      --cream: #fff8e8;
+      --rally-yellow: #fde047;
+      --rally-orange: #fb923c;
+      --rally-red: #ef4444;
+      --rally-green: #4ade80;
+      --rally-cyan: #22d3ee;
+      --plate-bg: rgba(24, 18, 16, 0.88);
+      --comic-shadow: 3px 3px 0 #181210;
+    }
+
+    /* TOP-LEFT: Skewed 80s WRC Rally Timing Plate */
     .hud-top-left {
       position: fixed;
       top: calc(env(safe-area-inset-top, 0px) + 12px);
-      left: 14px;
+      left: calc(env(safe-area-inset-left, 0px) + 14px);
       z-index: 16;
       pointer-events: none;
       display: flex;
       flex-direction: column;
-      gap: 1px;
-      line-height: 1.08;
+      gap: 3px;
+      padding: 7px 12px 8px 10px;
+      min-width: 152px;
+      background: linear-gradient(180deg, rgba(36, 28, 24, 0.90) 0%, rgba(20, 15, 13, 0.90) 100%);
+      border: 2.5px solid var(--ink);
+      border-left: 5px solid var(--rally-yellow);
+      border-radius: 6px;
+      box-shadow: var(--comic-shadow), inset 0 1px 0 rgba(255, 248, 232, 0.22);
+      transform: skewX(-6deg);
+    }
+    .hud-top-left > * { transform: skewX(6deg); }
+    .rally-plate-top {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding-bottom: 3px;
+      border-bottom: 2px solid rgba(253, 224, 71, 0.42);
+    }
+    .rally-plate-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 22px;
+      height: 22px;
+      border-radius: 5px;
+      background: var(--rally-yellow);
+      color: var(--ink);
+      border: 2px solid var(--ink);
+      box-shadow: 1.5px 1.5px 0 var(--ink);
+      font-size: 13px;
+      font-weight: 900;
+      line-height: 1;
+      flex-shrink: 0;
     }
     .hud-pos-line {
-      font-size: clamp(19px, 4.4vw, 30px);
+      font-size: clamp(16px, 2.2vw, 22px);
       font-variant-numeric: tabular-nums;
+      line-height: 1.05;
+      color: #ffffff;
+    }
+    .rally-plate-row {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      line-height: 1.1;
+    }
+    .rally-row-icon {
+      font-size: 11px;
+      width: 15px;
+      text-align: center;
+      flex-shrink: 0;
+      filter: drop-shadow(0 1px 0 #181210);
     }
     .hud-gap-line {
-      font-size: clamp(14px, 3.2vw, 21px);
+      font-size: clamp(12px, 1.5vw, 15px);
       color: #ff6b4a;
       font-variant-numeric: tabular-nums;
     }
-    .hud-gap-line.ahead { color: #4ade80; }
+    .hud-gap-line.ahead { color: var(--rally-green); }
     .hud-stage-line {
-      font-size: clamp(13px, 2.8vw, 18px);
-      color: #fff6e8;
+      font-size: clamp(10.5px, 1.2vw, 12.5px);
+      color: var(--cream);
       opacity: 0.96;
+      font-variant-numeric: tabular-nums;
+    }
+    #hud-seed-pb {
+      font-size: clamp(10.5px, 1.15vw, 12px);
+      color: var(--rally-yellow);
+      opacity: 0.98;
+      margin-top: 0;
     }
 
-    /* TOP-CENTER: Giant outlined Stage Timer + Live Split/Drift + Pacenote */
+    /* Segmented Vehicle Integrity Bar */
+    #hud-integrity-wrap {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      width: 100%;
+      height: auto;
+      margin-top: 4px;
+      background: none;
+      border: none;
+      border-radius: 0;
+      overflow: visible;
+    }
+    .integrity-icon { font-size: 11px; line-height: 1; flex-shrink: 0; }
+    .integrity-track {
+      position: relative;
+      flex: 1;
+      height: 10px;
+      background: rgba(12, 9, 8, 0.92);
+      border: 2px solid var(--ink);
+      border-radius: 3px;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 1.5px 1.5px 0 rgba(255, 248, 232, 0.18);
+      overflow: hidden;
+    }
+    #hud-integrity-bar {
+      width: 100%;
+      height: 100%;
+      background: var(--rally-green);
+      transition: width 0.16s ease, background-color 0.2s ease;
+    }
+    .integrity-segments {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background: repeating-linear-gradient(
+        90deg,
+        transparent 0 calc(20% - 2px),
+        var(--ink) calc(20% - 2px) 20%
+      );
+    }
+
+    /* TOP-CENTER: Chronometer Plate + Co-driver Pacenote Sign Card + Action Callout */
     .hud-top-center {
       position: fixed;
-      top: calc(env(safe-area-inset-top, 0px) + 10px);
+      top: calc(env(safe-area-inset-top, 0px) + 8px);
       left: 50%;
       transform: translateX(-50%);
       z-index: 16;
@@ -135,127 +244,327 @@
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 2px;
+      gap: 0;
     }
+    .hud-chrono-plate {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 4px 16px 3px;
+      background: var(--plate-bg);
+      border: 2.5px solid var(--ink);
+      border-radius: 6px;
+      box-shadow: var(--comic-shadow), inset 0 2px 0 rgba(255, 248, 232, 0.22);
+      transform: skewX(-6deg);
+    }
+    .hud-chrono-plate > * { transform: skewX(6deg); }
     #hud-time {
-      font-size: clamp(24px, 5.8vw, 42px);
+      font-size: clamp(22px, 3.6vw, 34px);
       font-variant-numeric: tabular-nums;
-      line-height: 1;
-      letter-spacing: 0.8px;
+      line-height: 1.02;
+      letter-spacing: 0.9px;
+      color: #ffffff;
     }
     #hud-subdelta {
-      font-size: clamp(13px, 3vw, 19px);
-      color: #ff6b4a;
-      min-height: 18px;
+      font-size: clamp(11px, 1.5vw, 13.5px);
+      color: #ff7a59;
+      min-height: 14px;
+      line-height: 1.1;
       font-variant-numeric: tabular-nums;
       transition: color 0.15s ease;
     }
-    #hud-subdelta.drift { color: #facc15; }
-    #hud-subdelta.ahead { color: #4ade80; }
+    #hud-subdelta.drift { color: var(--rally-yellow); }
+    #hud-subdelta.ahead { color: var(--rally-green); }
 
-    /* Compact WRC Pacenote Pill under Center Timer */
-    #offtrack-banner {
-      margin-top: 6px;
-      padding: 5px 14px;
-      border-radius: 999px;
-      font-size: 14px;
-      font-weight: 900;
-      letter-spacing: 0.4px;
-      color: #fff8e7;
-      background: linear-gradient(180deg, rgba(220, 38, 38, 0.94), rgba(153, 27, 27, 0.94));
-      border: 2px solid #fde047;
-      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
-      transition: opacity 0.15s ease;
-      pointer-events: none;
-    }
-    #pacenote-hud {
-      margin-top: 3px;
+    .hud-pace-lane {
+      margin-top: 8px;
       display: flex;
       align-items: center;
-      gap: 7px;
-      padding: 4px 12px;
-      border-radius: 999px;
-      background: rgba(24, 18, 16, 0.78);
-      border: 2px solid #ffffff;
-      box-shadow: 0 0 0 2px #181210, 0 4px 12px rgba(0, 0, 0, 0.42);
-      transition: opacity 0.16s ease, border-color 0.16s ease;
-      white-space: nowrap;
-    }
-    #pacenote-arrow { font-size: 18px; font-weight: 900; line-height: 1; }
-    #pacenote-label { font-size: 12.5px; font-weight: 900; letter-spacing: 0.4px; color: #fff8ee; }
-    #pacenote-dist {
-      font-size: 11.5px; font-weight: 800; color: #ffd79e;
-      padding-left: 6px; border-left: 1.5px solid rgba(255, 255, 255, 0.28);
+      justify-content: center;
+      gap: 8px;
+      flex-wrap: nowrap;
     }
 
-    /* TOP-RIGHT: Compact unobtrusive utility controls */
+    /* Co-driver Pacenote Sign Card */
+    #pacenote-hud {
+      margin-top: 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 12px 5px 6px;
+      border-radius: 6px;
+      background: rgba(24, 18, 16, 0.92);
+      border: 2.5px solid var(--ink);
+      box-shadow: var(--comic-shadow);
+      transform: skewX(-6deg);
+      transition: opacity 0.14s ease, background-color 0.14s ease, transform 0.14s ease;
+      white-space: nowrap;
+    }
+    #pacenote-hud > * { transform: skewX(6deg); }
+    .pn-arrow-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 30px;
+      height: 28px;
+      padding: 0 5px;
+      border-radius: 4px;
+      background: var(--rally-yellow);
+      color: var(--ink);
+      border: 2px solid var(--ink);
+      box-shadow: 1.5px 1.5px 0 var(--ink);
+    }
+    #pacenote-arrow {
+      font-size: 20px;
+      font-weight: 900;
+      line-height: 1;
+      color: var(--ink);
+    }
+    #pacenote-label {
+      font-size: 13px;
+      font-weight: 900;
+      letter-spacing: 0.5px;
+      color: var(--cream);
+      text-transform: uppercase;
+      text-shadow: 0 1.5px 0 var(--ink);
+    }
+    #pacenote-dist {
+      font-size: 12px;
+      font-weight: 900;
+      font-variant-numeric: tabular-nums;
+      color: var(--rally-yellow);
+      padding-left: 7px;
+      border-left: 2px solid rgba(255, 248, 232, 0.3);
+    }
+    #pacenote-hud.pn-sev-hairpin { background: #dc2626; }
+    #pacenote-hud.pn-sev-hairpin .pn-arrow-badge { background: #fef08a; color: var(--ink); }
+    #pacenote-hud.pn-sev-hairpin #pacenote-dist { color: #fef08a; }
+    #pacenote-hud.pn-sev-medium { background: #ea580c; }
+    #pacenote-hud.pn-sev-medium .pn-arrow-badge { background: #fff8e8; color: var(--ink); }
+    #pacenote-hud.pn-sev-medium #pacenote-dist { color: #fef08a; }
+    #pacenote-hud.pn-sev-fast { background: #181210; }
+    #pacenote-hud.pn-sev-fast .pn-arrow-badge { background: #bef264; color: var(--ink); }
+    #pacenote-hud.pn-sev-fast #pacenote-label { color: #ecfccb; }
+    #pacenote-hud.pn-sev-fast #pacenote-dist { color: #bef264; }
+    #pacenote-hud.pn-sev-jump { background: #0891b2; }
+    #pacenote-hud.pn-sev-jump .pn-arrow-badge { background: #cffafe; color: var(--ink); }
+    #pacenote-hud.pn-sev-jump #pacenote-dist { color: #fef08a; }
+    #pacenote-hud.pn-sev-finish { background: #181210; }
+    #pacenote-hud.pn-sev-finish .pn-arrow-badge { background: var(--rally-yellow); color: var(--ink); }
+    #pacenote-hud.pn-sev-finish #pacenote-label { color: var(--rally-yellow); }
+
+    /* Cartoon Action Callout Pill (DRIFT / AIR / LAUNCH) */
+    #hud-action-callout {
+      display: inline-flex;
+      align-items: center;
+      padding: 5px 12px;
+      border-radius: 999px;
+      border: 2.5px solid var(--ink);
+      box-shadow: var(--comic-shadow);
+      font-size: 13px;
+      font-weight: 900;
+      letter-spacing: 0.5px;
+      text-transform: uppercase;
+      white-space: nowrap;
+      opacity: 0;
+      transform: skewX(-6deg) scale(0.75);
+      transition: opacity 0.14s ease, transform 0.18s cubic-bezier(0.22, 1.35, 0.36, 1);
+      pointer-events: none;
+    }
+    #hud-action-callout.show { opacity: 1; transform: skewX(-6deg) scale(1); }
+    #hud-action-callout.callout-drift {
+      background: linear-gradient(180deg, #fde047 0%, #f59e0b 100%);
+      color: var(--ink);
+    }
+    #hud-action-callout.callout-air {
+      background: linear-gradient(180deg, #22d3ee 0%, #0284c7 100%);
+      color: #ffffff;
+      text-shadow: 0 1.5px 0 var(--ink);
+    }
+    #hud-action-callout.callout-launch {
+      background: linear-gradient(180deg, #fb7185 0%, #dc2626 100%);
+      color: #fff8e8;
+      text-shadow: 0 1.5px 0 var(--ink);
+    }
+
+    #offtrack-banner {
+      margin-top: 6px;
+      padding: 4px 14px;
+      border-radius: 999px;
+      background: rgba(220, 38, 38, 0.94);
+      border: 2.5px solid var(--ink);
+      box-shadow: var(--comic-shadow);
+      color: #ffffff;
+      font-size: 13px;
+      letter-spacing: 0.5px;
+      transform: skewX(-6deg);
+      transition: opacity 0.15s ease;
+    }
+
+    /* Weather Toast — cleanly positioned below pacenote lane */
+    #weather-toast {
+      position: fixed;
+      top: calc(env(safe-area-inset-top, 0px) + 114px);
+      left: 50%;
+      transform: translateX(-50%) translateY(-10px);
+      z-index: 35;
+      pointer-events: none;
+      opacity: 0;
+      max-width: min(88vw, 340px);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      transition: opacity 0.35s ease, transform 0.35s ease;
+      background: rgba(24, 18, 16, 0.90);
+      color: #fff7d6;
+      border: 2.5px solid #facc15;
+      border-radius: 999px;
+      padding: 5px 14px;
+      font-weight: 900;
+      font-size: 12px;
+      letter-spacing: 0.02em;
+      box-shadow: 0 3px 0 #181210, 0 6px 16px rgba(0, 0, 0, 0.38);
+    }
+
+    /* TOP-RIGHT: Uniform Tactile Comic Quick Buttons */
     .quick-btns {
       position: fixed;
       top: calc(env(safe-area-inset-top, 0px) + 12px);
-      right: 12px;
+      right: calc(env(safe-area-inset-right, 0px) + 14px);
       z-index: 20;
       display: flex;
-      flex-wrap: wrap;
+      flex-wrap: nowrap;
       justify-content: flex-end;
-      gap: 5px;
-      max-width: 155px;
+      gap: 6px;
     }
     .quick-btn {
       appearance: none;
-      border: 2px solid rgba(255, 255, 255, 0.85);
-      box-shadow: 0 0 0 1.5px #181210, 0 3px 8px rgba(0, 0, 0, 0.35);
-      background: rgba(24, 18, 16, 0.72);
-      color: #fff8ee;
-      border-radius: 10px;
-      padding: 5px 8px;
-      font-size: 10.5px;
+      width: 38px;
+      height: 38px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+      border-radius: 8px;
+      border: 2.5px solid var(--ink);
+      background: linear-gradient(180deg, #332924 0%, #1d1613 100%);
+      color: var(--cream);
+      font-size: 16px;
       font-weight: 900;
+      line-height: 1;
+      box-shadow: var(--comic-shadow), inset 0 1.5px 0 rgba(255, 248, 232, 0.25);
       cursor: pointer;
+      transition: transform 0.08s ease, box-shadow 0.08s ease, background 0.12s ease;
     }
-    .quick-btn:active { transform: scale(0.93); border-color: #facc15; }
+    .quick-btn:hover { background: linear-gradient(180deg, #473932 0%, #261d19 100%); }
+    .quick-btn:active {
+      transform: translate(2px, 2px);
+      box-shadow: 1px 1px 0 var(--ink);
+      background: var(--rally-yellow);
+      color: var(--ink);
+    }
     .quick-btn.active {
-      background: rgba(34, 197, 94, 0.88);
-      border-color: #fef08a;
-      color: #142212;
-      box-shadow: 0 0 0 1.5px #181210, 0 0 12px rgba(74, 222, 128, 0.65);
+      background: linear-gradient(180deg, #4ade80 0%, #16a34a 100%);
+      color: var(--ink);
+      box-shadow: var(--comic-shadow);
     }
 
-    /* BOTTOM-LEFT: Circular White-Bordered Rally Radar (reference-matched!) */
+    /* BOTTOM-LEFT: Comic Ink-Framed Rally Radar */
     .minimap-wrap {
       position: fixed;
       bottom: 18px;
-      left: 18px;
+      left: calc(env(safe-area-inset-left, 0px) + 18px);
       z-index: 15;
-      width: 118px;
-      height: 118px;
+      width: 122px;
+      height: 122px;
       border-radius: 50%;
-      border: 3px solid #ffffff;
-      box-shadow: 0 0 0 2.5px #181210, 0 8px 20px rgba(0, 0, 0, 0.48);
-      overflow: hidden;
+      border: 3.5px solid var(--ink);
+      box-shadow: 0 0 0 2.5px var(--cream), 4px 4px 0 2.5px var(--ink), 0 10px 22px rgba(0, 0, 0, 0.5);
+      overflow: visible;
       pointer-events: none;
-      background: rgba(28, 22, 20, 0.85);
+      background: rgba(24, 18, 16, 0.90);
     }
-    #minimap { width: 100%; height: 100%; display: block; }
+    #minimap { width: 100%; height: 100%; display: block; border-radius: 50%; }
+    .minimap-label {
+      position: absolute;
+      bottom: -6px;
+      right: -6px;
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: var(--rally-yellow);
+      color: var(--ink);
+      border: 2px solid var(--ink);
+      box-shadow: 1.5px 1.5px 0 var(--ink);
+      font-size: 9px;
+      font-weight: 900;
+      letter-spacing: 0.08em;
+      line-height: 1;
+      transform: skewX(-6deg);
+    }
 
-    /* BOTTOM-RIGHT: Custom SVG Analog Rally Tachometer + Gear + Speed + Nitro Arc + Tire Icon */
+    /* BOTTOM-RIGHT: v7.2 Cartoon 80s Group B Rally Tachometer & Instrument Cluster */
     .tach-wrap {
       position: fixed;
       bottom: 14px;
-      right: 16px;
+      right: calc(env(safe-area-inset-right, 0px) + 16px);
       z-index: 15;
-      width: 174px;
-      height: 152px;
+      width: 186px;
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 4px;
       pointer-events: none;
-      filter: drop-shadow(0 5px 10px rgba(0, 0, 0, 0.45));
+      filter: drop-shadow(3px 4px 0 #181210);
+      will-change: opacity, transform;
     }
-    .tach-wrap svg { width: 100%; height: 100%; overflow: visible; }
+    .shift-bar {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 4px;
+      padding: 3px 6px;
+      margin: 0 18px 0 32px;
+      background: #241b17;
+      border: 2.5px solid #181210;
+      border-radius: 7px;
+      box-shadow: 2px 2px 0 #181210;
+    }
+    .shift-led {
+      height: 7px;
+      border-radius: 3px;
+      border: 1.5px solid #181210;
+      background: #3b2f2a;
+      transition: background-color 0.05s linear, box-shadow 0.05s linear;
+    }
+    .shift-led.on.led-g { background: #22c55e; box-shadow: 0 0 6px #4ade80; }
+    .shift-led.on.led-y { background: #facc15; box-shadow: 0 0 6px #fde047; }
+    .shift-led.on.led-r { background: #ef4444; box-shadow: 0 0 8px #f87171; }
+    .shift-bar.flash .shift-led.led-r {
+      background: #ff2a2a;
+      animation: shiftFlash 0.14s steps(2, end) infinite;
+    }
+    @keyframes shiftFlash {
+      0%, 100% { background: #ff2a2a; box-shadow: 0 0 10px #ff5c5c; }
+      50% { background: #fff3d6; box-shadow: 0 0 10px #facc15; }
+    }
+    .tach-svg { width: 100%; height: auto; display: block; overflow: visible; }
+    .tach-brand {
+      font-family: "Arial Narrow", "Roboto Condensed", system-ui, sans-serif;
+      font-weight: 900;
+      font-size: 7.5px;
+      letter-spacing: 0.9px;
+      fill: #facc15;
+      stroke: #181210;
+      stroke-width: 2px;
+      paint-order: stroke fill;
+      text-anchor: middle;
+    }
     .tach-num {
       font-family: "Arial Narrow", "Roboto Condensed", system-ui, sans-serif;
       font-weight: 900;
       font-size: 14px;
-      fill: #ffffff;
+      fill: #fff3d6;
       stroke: #181210;
-      stroke-width: 3px;
+      stroke-width: 3.2px;
       paint-order: stroke fill;
       text-anchor: middle;
       dominant-baseline: central;
@@ -264,137 +573,399 @@
     #hud-gear {
       font-size: 46px;
       font-weight: 900;
-      fill: #ffffff;
+      fill: #fff3d6;
       stroke: #181210;
-      stroke-width: 5px;
+      stroke-width: 5.5px;
       paint-order: stroke fill;
       text-anchor: middle;
       dominant-baseline: central;
+      transform-box: fill-box;
+      transform-origin: center;
     }
-    #hud-gear.redline { fill: #ff4438; }
+    #hud-gear.redline { fill: #ef4444; }
+    #hud-gear.gear-pop-a { animation: gearPopA 0.16s cubic-bezier(0.2, 1.45, 0.35, 1); }
+    #hud-gear.gear-pop-b { animation: gearPopB 0.16s cubic-bezier(0.2, 1.45, 0.35, 1); }
+    @keyframes gearPopA { 0% { transform: scale(1.34); } 100% { transform: scale(1); } }
+    @keyframes gearPopB { 0% { transform: scale(1.34); } 100% { transform: scale(1); } }
     #hud-speed {
       font-size: 27px;
       font-weight: 900;
       fill: #ffffff;
       stroke: #181210;
-      stroke-width: 4px;
+      stroke-width: 4.2px;
       paint-order: stroke fill;
       text-anchor: middle;
       dominant-baseline: central;
     }
     .tach-unit {
-      font-size: 12px;
+      font-size: 10.5px;
       font-weight: 900;
-      fill: #fff6e8;
+      letter-spacing: 0.7px;
+      fill: #facc15;
       stroke: #181210;
-      stroke-width: 2.8px;
+      stroke-width: 2.6px;
       paint-order: stroke fill;
       text-anchor: middle;
     }
+    .tach-subrow { display: flex; align-items: center; gap: 5px; padding: 0 2px 0 8px; }
+    .boost-box {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 6px;
+      background: #241b17;
+      border: 2.5px solid #181210;
+      border-radius: 7px;
+      box-shadow: 2px 2px 0 #181210;
+      transition: background-color 0.08s ease, box-shadow 0.08s ease, border-color 0.08s ease;
+    }
+    .boost-box.als-pop {
+      background: #4f2014;
+      border-color: #facc15;
+      box-shadow: 2px 2px 0 #181210, 0 0 12px rgba(251, 146, 60, 0.9);
+    }
+    .boost-lbl { font-size: 8.5px; font-weight: 900; letter-spacing: 0.4px; color: #facc15; flex-shrink: 0; }
+    .boost-track {
+      flex: 1;
+      height: 7px;
+      background: #140f0c;
+      border: 1.5px solid #181210;
+      border-radius: 4px;
+      overflow: hidden;
+    }
+    .boost-fill {
+      width: 100%;
+      height: 100%;
+      background: linear-gradient(90deg, #facc15 0%, #f97316 60%, #ef4444 100%);
+      transform-origin: left center;
+      transform: scaleX(0);
+      will-change: transform;
+    }
+    .boost-val {
+      font-size: 9px;
+      font-weight: 900;
+      color: #fff3d6;
+      font-variant-numeric: tabular-nums;
+      min-width: 24px;
+      text-align: right;
+      flex-shrink: 0;
+    }
+    .grip-pill {
+      padding: 3px 6px;
+      border-radius: 7px;
+      border: 2.5px solid #181210;
+      box-shadow: 2px 2px 0 #181210;
+      font-size: 8.5px;
+      font-weight: 900;
+      letter-spacing: 0.5px;
+      line-height: 1.1;
+      text-transform: uppercase;
+      white-space: nowrap;
+      flex-shrink: 0;
+      background: #fff3d6;
+      color: #181210;
+    }
+    .grip-pill.state-gravel { background: #e7cfa0; color: #181210; }
+    .grip-pill.state-wet    { background: #38bdf8; color: #181210; }
+    .grip-pill.state-drift  { background: #facc15; color: #181210; }
+    .grip-pill.state-air    { background: #ef4444; color: #fff3d6; }
 
-    /* Mobile Multi-Touch Driving Controls (ergonomic thumb-slide steering + tactile pedals!) */
+    /* TACTILE CARTOON 80s ARCADE TOUCH CONTROLS */
     .touch-left {
       position: fixed;
-      bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
-      left: 14px;
+      bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
+      left: calc(env(safe-area-inset-left, 0px) + 12px);
       z-index: 22;
       display: flex;
       gap: 10px;
       padding: 6px;
       border-radius: 22px;
-      background: rgba(20, 26, 20, 0.28);
+      background: rgba(24, 18, 16, 0.28);
+      border: 2px solid rgba(255, 244, 214, 0.32);
       backdrop-filter: blur(4px);
       -webkit-backdrop-filter: blur(4px);
       touch-action: none;
     }
     .touch-right {
       position: fixed;
-      bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
-      right: 14px;
+      bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
+      right: calc(env(safe-area-inset-right, 0px) + 12px);
       z-index: 22;
       display: grid;
-      grid-template-columns: 56px 66px;
-      gap: 8px;
+      grid-template-columns: 58px 68px;
+      gap: 8px 9px;
       align-items: end;
+      touch-action: none;
     }
     .drive-pad {
-      appearance: none; touch-action: none;
-      border-radius: 17px;
-      border: 2.5px solid rgba(255, 255, 255, 0.90);
-      box-shadow: 0 0 0 2px #181210, 0 6px 16px rgba(0, 0, 0, 0.42);
-      background: rgba(22, 24, 20, 0.72);
-      color: #ffffff;
+      appearance: none;
+      -webkit-appearance: none;
+      touch-action: none;
+      position: relative;
+      border-radius: 15px;
+      border: 3px solid #181210;
+      box-shadow: 0 4px 0 #181210, 0 7px 14px rgba(0, 0, 0, 0.36);
+      font-family: "Arial Narrow", "Roboto Condensed", system-ui, sans-serif;
       font-weight: 900;
+      letter-spacing: 0.6px;
+      text-transform: uppercase;
       cursor: pointer;
-      display: flex; align-items: center; justify-content: center;
-      text-shadow: 0 1.5px 0 #181210;
-      transition: transform 0.06s ease, background 0.08s ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.055s ease, box-shadow 0.055s ease, filter 0.06s ease;
     }
-    .drive-pad.pressed {
-      transform: scale(0.92);
-      background: rgba(250, 204, 21, 0.86);
-      border-color: #fffef0;
+    .drive-pad::before {
+      content: "";
+      position: absolute;
+      top: 3px;
+      left: 6px;
+      right: 6px;
+      height: 26%;
+      border-radius: 8px 8px 50% 50%;
+      background: rgba(255, 255, 255, 0.30);
+      pointer-events: none;
+    }
+    .drive-pad:active, .drive-pad.pressed {
+      transform: translateY(3px);
+      box-shadow: 0 1px 0 #181210, 0 2px 6px rgba(0, 0, 0, 0.38);
+      filter: brightness(1.08);
+    }
+    .steer-btn {
+      width: 66px;
+      height: 60px;
+      font-size: 24px;
+      border-radius: 14px;
+      background: linear-gradient(180deg, #fff5d6 0%, #f5c97a 58%, #e4a347 100%);
+      color: #181210;
+      text-shadow: 0 1px 0 rgba(255, 255, 255, 0.65);
+      pointer-events: none;
+    }
+    .steer-btn.pressed { background: linear-gradient(180deg, #fde047 0%, #f59e0b 100%); color: #181210; }
+    .gas-btn {
+      height: 76px;
+      font-size: 13px;
+      color: #181210;
+      text-shadow: 0 1px 0 rgba(255, 255, 255, 0.45);
+      background-image:
+        repeating-linear-gradient(0deg, rgba(24, 18, 16, 0.14) 0px 2px, transparent 2px 10px),
+        linear-gradient(180deg, #6ee7b7 0%, #10b981 42%, #059669 100%);
+    }
+    .gas-btn.auto-on {
+      background-image:
+        repeating-linear-gradient(0deg, rgba(24, 18, 16, 0.14) 0px 2px, transparent 2px 10px),
+        linear-gradient(180deg, #fef08a 0%, #4ade80 55%, #16a34a 100%);
+      box-shadow: 0 4px 0 #181210, 0 0 14px rgba(250, 204, 21, 0.72);
+    }
+    .gas-btn:active, .gas-btn.pressed {
+      background-image:
+        repeating-linear-gradient(0deg, rgba(24, 18, 16, 0.16) 0px 2px, transparent 2px 10px),
+        linear-gradient(180deg, #fde047 0%, #22c55e 60%, #15803d 100%);
+      color: #181210;
+    }
+    .brake-btn {
+      height: 54px;
+      font-size: 11px;
+      color: #fff8ee;
+      text-shadow: 0 1.5px 0 #181210;
+      background-image:
+        repeating-linear-gradient(0deg, rgba(24, 18, 16, 0.16) 0px 2px, transparent 2px 9px),
+        linear-gradient(180deg, #ff7b6b 0%, #ef4444 46%, #b91c1c 100%);
+    }
+    .brake-btn:active, .brake-btn.pressed {
+      background-image:
+        repeating-linear-gradient(0deg, rgba(24, 18, 16, 0.16) 0px 2px, transparent 2px 9px),
+        linear-gradient(180deg, #fca5a5 0%, #dc2626 55%, #991b1b 100%);
+      color: #ffffff;
+    }
+    .drift-btn {
+      height: 44px;
+      font-size: 10.5px;
+      background: linear-gradient(180deg, #ff7a3d 0%, #ec4899 58%, #be185d 100%);
+      color: #fff8ee;
+      text-shadow: 0 1.5px 0 #181210;
+    }
+    .drift-btn:active, .drift-btn.pressed {
+      background: linear-gradient(180deg, #fdba74 0%, #f472b6 55%, #db2777 100%);
       color: #181210;
       text-shadow: none;
     }
-    .steer-btn { width: 68px; height: 64px; font-size: 22px; border-radius: 16px; pointer-events: none; }
-    .gas-btn { height: 80px; font-size: 13px; background: rgba(34, 165, 78, 0.72); border-color: #86efac; }
-    .gas-btn.auto-on { box-shadow: 0 0 0 2px #181210, 0 0 14px rgba(74, 222, 128, 0.72); border-color: #fef08a; }
-    .gas-btn.pressed { background: rgba(34, 210, 96, 0.94); color: #181210; }
-    .brake-btn { height: 54px; font-size: 11px; background: rgba(210, 54, 44, 0.72); border-color: #fca5a5; }
-    .brake-btn.pressed { background: rgba(239, 68, 68, 0.94); color: #ffffff; }
-    .drift-btn { height: 46px; font-size: 11px; background: rgba(220, 152, 24, 0.72); border-color: #fde047; }
-    .drift-btn.pressed { background: rgba(250, 204, 21, 0.94); color: #181210; }
-    .nitro-btn { height: 46px; font-size: 11px; background: rgba(14, 155, 212, 0.72); border-color: #7dd3fc; }
-    .nitro-btn.pressed { background: rgba(56, 189, 248, 0.94); color: #181210; }
+    .nitro-btn {
+      height: 44px;
+      font-size: 10.5px;
+      background: linear-gradient(180deg, #7dd3fc 0%, #0ea5e9 52%, #0369a1 100%);
+      color: #fff8ee;
+      text-shadow: 0 1.5px 0 #181210;
+    }
+    .nitro-btn:active, .nitro-btn.pressed {
+      background: linear-gradient(180deg, #e0f2fe 0%, #38bdf8 55%, #0284c7 100%);
+      color: #181210;
+      text-shadow: none;
+    }
 
-    /* Desktop (non-touch): hide mobile pads so radar & tachometer sit right in the bottom corners like the reference! */
     @media (hover: hover) and (pointer: fine) {
       .touch-left, .touch-right { display: none; }
     }
 
-    /* Portrait mobile: zero-overlap top bar, lifted circular radar & compact SVG tachometer! */
-    @media (orientation: portrait) {
-      .hud-top-left { top: calc(env(safe-area-inset-top, 0px) + 8px); left: 10px; gap: 0px; }
-      .hud-pos-line { font-size: 14px; }
-      .hud-gap-line { font-size: 11px; }
-      .hud-stage-line { font-size: 10.5px; }
-      .hud-top-center { top: calc(env(safe-area-inset-top, 0px) + 8px); left: 37%; }
-      #hud-time { font-size: 16px; }
-      #hud-subdelta { font-size: 11.5px; min-height: 14px; }
-      #pacenote-hud { margin-top: 6px; padding: 3px 10px; gap: 5px; }
-      #pacenote-arrow { font-size: 15px; }
-      #pacenote-label { font-size: 11px; }
-      #pacenote-dist { font-size: 10.5px; }
-      .quick-btns {
-        top: calc(env(safe-area-inset-top, 0px) + 8px);
-        right: 8px;
-        max-width: none;
-        flex-wrap: nowrap;
-        gap: 3px;
-      }
-      .quick-btn { padding: 3px 5px; font-size: 9.5px; border-radius: 7px; border-width: 1.5px; }
+    @media (hover: none) and (orientation: landscape) {
       .minimap-wrap {
-        bottom: calc(env(safe-area-inset-bottom, 0px) + 106px);
-        left: 14px;
-        width: 90px;
-        height: 90px;
+        bottom: calc(env(safe-area-inset-bottom, 0px) + 96px);
+        left: calc(env(safe-area-inset-left, 0px) + 14px);
+        width: 88px;
+        height: 88px;
       }
       .tach-wrap {
-        bottom: calc(env(safe-area-inset-bottom, 0px) + 158px);
-        right: 6px;
-        width: 108px;
-        height: 95px;
-        opacity: 0.92;
+        bottom: calc(env(safe-area-inset-bottom, 0px) + 148px);
+        right: calc(env(safe-area-inset-right, 0px) + 12px);
+        width: 142px;
+        gap: 2px;
+      }
+      .shift-bar { margin: 0 10px 0 20px; padding: 2px 4px; gap: 3px; border-width: 2px; }
+      .shift-led { height: 5px; }
+      .tach-subrow { padding: 0; gap: 3px; }
+      .boost-box { padding: 2px 4px; gap: 3px; border-width: 2px; }
+      .boost-lbl, .boost-val { font-size: 7.5px; }
+      .boost-val { min-width: 20px; }
+      .grip-pill { padding: 2px 4px; font-size: 7.5px; border-width: 2px; }
+    }
+
+    @media (orientation: landscape) and (max-height: 500px),
+           (orientation: landscape) and (max-width: 920px) {
+      .hud-top-left {
+        top: calc(env(safe-area-inset-top, 0px) + 6px);
+        left: calc(env(safe-area-inset-left, 0px) + 10px);
+        min-width: 128px;
+        padding: 4px 8px 5px 7px;
+        gap: 1.5px;
+      }
+      .rally-plate-badge { width: 17px; height: 17px; font-size: 10px; }
+      .hud-pos-line { font-size: 13.5px; }
+      .hud-gap-line { font-size: 11px; }
+      .hud-stage-line, #hud-seed-pb { font-size: 9.5px; }
+      .integrity-track { height: 7px; }
+
+      .hud-top-center { top: calc(env(safe-area-inset-top, 0px) + 5px); }
+      .hud-chrono-plate { padding: 2.5px 12px 2px; }
+      #hud-time { font-size: 19px; }
+      #hud-subdelta { font-size: 10px; min-height: 12px; }
+      .hud-pace-lane { margin-top: 5px; gap: 6px; }
+      #pacenote-hud { padding: 3px 9px 3px 5px; gap: 5px; }
+      .pn-arrow-badge { min-width: 22px; height: 21px; }
+      #pacenote-arrow { font-size: 14px; }
+      #pacenote-label { font-size: 10.5px; }
+      #pacenote-dist { font-size: 10px; padding-left: 5px; }
+      #hud-action-callout { font-size: 10.5px; padding: 3px 8px; }
+      #weather-toast { top: calc(env(safe-area-inset-top, 0px) + 88px); font-size: 11px; padding: 4px 11px; }
+
+      .quick-btns {
+        top: calc(env(safe-area-inset-top, 0px) + 6px);
+        right: calc(env(safe-area-inset-right, 0px) + 10px);
+        gap: 4px;
+      }
+      .quick-btn { width: 32px; height: 32px; font-size: 13.5px; border-radius: 7px; }
+
+      .touch-left {
+        bottom: calc(env(safe-area-inset-bottom, 0px) + 10px);
+        left: calc(env(safe-area-inset-left, 0px) + 10px);
+        gap: 8px;
+        padding: 5px;
+      }
+      .steer-btn { width: 58px; height: 52px; font-size: 21px; }
+      .touch-right {
+        bottom: calc(env(safe-area-inset-bottom, 0px) + 10px);
+        right: calc(env(safe-area-inset-right, 0px) + 10px);
+        grid-template-columns: 52px 60px;
+        gap: 6px 7px;
+      }
+      .gas-btn { height: 64px; font-size: 11.5px; }
+      .brake-btn { height: 48px; font-size: 10px; }
+      .drift-btn, .nitro-btn { height: 38px; font-size: 9.5px; border-radius: 12px; }
+
+      .minimap-wrap {
+        bottom: calc(env(safe-area-inset-bottom, 0px) + 84px);
+        left: calc(env(safe-area-inset-left, 0px) + 12px);
+        width: 78px;
+        height: 78px;
+      }
+      .minimap-label { font-size: 7.5px; padding: 1.5px 4px; bottom: -4px; right: -4px; }
+      .tach-wrap {
+        bottom: calc(env(safe-area-inset-bottom, 0px) + 126px);
+        right: calc(env(safe-area-inset-right, 0px) + 8px);
+        width: 126px;
+        opacity: 0.95;
       }
     }
 
-    /* Landscape mobile touch: lift radar & tach gently above pads */
-    @media (hover: none) and (orientation: landscape) {
-      .minimap-wrap { bottom: 92px; left: 14px; width: 92px; height: 92px; }
-      .tach-wrap { bottom: 146px; right: 14px; width: 140px; height: 122px; }
+    @media (orientation: landscape) and (max-height: 390px) {
+      .minimap-wrap { bottom: calc(env(safe-area-inset-bottom, 0px) + 80px); width: 68px; height: 68px; }
+      .tach-wrap { bottom: calc(env(safe-area-inset-bottom, 0px) + 118px); width: 116px; }
+      .touch-right { grid-template-columns: 48px 56px; }
+      .gas-btn { height: 58px; }
+      .brake-btn { height: 44px; }
+      .drift-btn, .nitro-btn { height: 34px; }
     }
-  
+
+    @media (orientation: portrait), (max-width: 600px) {
+      .hud-top-left {
+        top: calc(env(safe-area-inset-top, 0px) + 8px);
+        left: calc(env(safe-area-inset-left, 0px) + 8px);
+        min-width: 110px;
+        padding: 4px 7px 5px;
+        gap: 1px;
+      }
+      .rally-plate-badge { width: 16px; height: 16px; font-size: 10px; }
+      .hud-pos-line { font-size: 12px; }
+      .hud-gap-line { font-size: 10px; }
+      .hud-stage-line, #hud-seed-pb { font-size: 9.5px; }
+      .integrity-track { height: 7px; }
+
+      .hud-top-center { top: calc(env(safe-area-inset-top, 0px) + 8px); left: 50%; }
+      .hud-chrono-plate { padding: 3px 9px 2px; }
+      #hud-time { font-size: 16px; }
+      #hud-subdelta { font-size: 10px; min-height: 12px; }
+      .hud-pace-lane { margin-top: 6px; flex-direction: column; gap: 4px; }
+      #pacenote-hud { padding: 3px 8px 3px 4px; gap: 5px; }
+      .pn-arrow-badge { min-width: 22px; height: 20px; }
+      #pacenote-arrow { font-size: 14px; }
+      #pacenote-label { font-size: 10.5px; }
+      #pacenote-dist { font-size: 10px; }
+      #hud-action-callout { font-size: 10.5px; padding: 3px 8px; }
+      #weather-toast { top: calc(env(safe-area-inset-top, 0px) + 104px); max-width: 90vw; font-size: 11px; padding: 4px 10px; }
+
+      .quick-btns {
+        top: calc(env(safe-area-inset-top, 0px) + 8px);
+        right: calc(env(safe-area-inset-right, 0px) + 6px);
+        gap: 3px;
+      }
+      .quick-btn { width: 29px; height: 29px; font-size: 12.5px; border-radius: 6px; border-width: 2px; box-shadow: 2px 2px 0 var(--ink); }
+
+      .touch-left { bottom: calc(env(safe-area-inset-bottom, 0px) + 12px); left: calc(env(safe-area-inset-left, 0px) + 10px); gap: 8px; padding: 5px; }
+      .steer-btn { width: 62px; height: 58px; font-size: 22px; }
+      .touch-right { bottom: calc(env(safe-area-inset-bottom, 0px) + 12px); right: calc(env(safe-area-inset-right, 0px) + 10px); grid-template-columns: 54px 62px; gap: 7px; }
+      .gas-btn { height: 72px; font-size: 12px; }
+      .brake-btn { height: 50px; font-size: 10.5px; }
+      .drift-btn, .nitro-btn { height: 42px; font-size: 10px; border-radius: 13px; }
+
+      .minimap-wrap { bottom: calc(env(safe-area-inset-bottom, 0px) + 96px); left: calc(env(safe-area-inset-left, 0px) + 10px); width: 82px; height: 82px; }
+      .minimap-label { font-size: 7.5px; padding: 1.5px 4px; }
+      .tach-wrap {
+        bottom: calc(env(safe-area-inset-bottom, 0px) + 146px);
+        right: calc(env(safe-area-inset-right, 0px) + 6px);
+        width: 132px;
+        gap: 2.5px;
+        opacity: 0.94;
+      }
+      .shift-bar { margin: 0 10px 0 20px; padding: 2px 4px; gap: 3px; }
+      .shift-led { height: 5px; }
+      .tach-subrow { padding: 0; gap: 3px; }
+      .boost-box { padding: 2px 4px; gap: 3px; border-width: 2px; }
+      .boost-lbl, .boost-val { font-size: 7.5px; }
+      .boost-val { min-width: 20px; }
+      .grip-pill { padding: 2px 4px; font-size: 7.5px; border-width: 2px; }
+    }
+
     /* Hide race HUD cleanly while Start Menu is active */
     body.in-menu .hud-top-left,
     body.in-menu .hud-top-center,
@@ -499,6 +1070,8 @@
     }
     .pick-lbl { font-size: 10.5px; font-weight: 800; color: #f5d09b; letter-spacing: 0.8px; text-transform: uppercase; }
     .pick-row { display: flex; gap: 5px; }
+    .pick-grid-4 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+    .pick-grid-4 .pick-btn { font-size: 11px; padding: 6px 4px; white-space: nowrap; }
     .pick-btn {
       flex: 1; appearance: none; cursor: pointer;
       padding: 6px 6px; border-radius: 9px;
@@ -964,30 +1537,7 @@
   
     @media (orientation: landscape) and (max-height: 540px) {
       #fps-badge { top: 48px !important; font-size: 10px !important; }
-      #tach-wrap { transform: scale(0.76); transform-origin: right bottom; bottom: 138px !important; }
     }
-  
-  #hud-seed-pb {
-    font-size: 11px;
-    color: #fde047;
-    opacity: 0.92;
-    margin-top: 2px;
-  }
-  #hud-integrity-wrap {
-    width: 96px;
-    height: 7px;
-    margin-top: 4px;
-    background: rgba(18, 14, 12, 0.72);
-    border: 1.5px solid rgba(255, 255, 255, 0.32);
-    border-radius: 999px;
-    overflow: hidden;
-  }
-  #hud-integrity-bar {
-    width: 100%;
-    height: 100%;
-    background: #4ade80;
-    transition: width 0.16s ease, background-color 0.2s ease;
-  }
   #fin-pb-badge {
     font-size: 15px;
     font-weight: 800;
@@ -1155,6 +1705,9 @@
   <div id="vfx-sun-glow"></div>
   <div id="vfx-speed-lines"></div>
   <div id="vfx-brake-vignette"></div>
+  <canvas id="cartoon-speedlines" style="position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:11;"></canvas>
+  <canvas id="weather-overlay" style="position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:12;"></canvas>
+  <div id="weather-toast"></div>
 
   <!-- Animated Rally Loading Screen (v6.3 Sunset Diorama + Live SVG Track + Segmented Bar + Spinning Wheel) -->
   <div id="rally-loader">
@@ -1231,7 +1784,7 @@
           <h3 class="gh-load-grid-title">СТАРТОВАЯ РЕШЁТКА · GROUP B</h3>
           <div class="gh-load-grid-chips">
             <div class="gh-load-chip gh-load-chip--player"><span class="gh-load-chip-check">●</span><span class="gh-load-chip-label">ВЫ · GROUP B 4WD</span></div>
-            <div class="gh-load-chip"><span class="gh-load-chip-check">○</span><span class="gh-load-chip-label">СОПЕРНИК ИИ · #7</span></div>
+            <div class="gh-load-chip"><span class="gh-load-chip-check">○</span><span class="gh-load-chip-label" id="loader-rival-chip">СОПЕРНИК ИИ · #7</span></div>
             <div class="gh-load-chip"><span class="gh-load-chip-check">✓</span><span class="gh-load-chip-label">ЗЕРКАЛО И СЛЕДЫ: ВКЛ</span></div>
             <div class="gh-load-chip"><span class="gh-load-chip-check">✓</span><span class="gh-load-chip-label">ШТУРМАН: RU</span></div>
           </div>
@@ -1283,7 +1836,7 @@
         <button class="gh-mbtn mode-btn" id="menu-mode-stage"><span><span class="gh-mbtn-lbl">⚑ ТОЧКА A → Б</span><span class="gh-mbtn-badge">СУ</span></span></button>
         <button class="gh-mbtn" id="btn-start-championship" type="button"><span><span class="gh-mbtn-lbl">🏆 ЧЕМПИОНАТ</span><span class="gh-mbtn-badge" style="background:rgba(255,208,77,0.22);color:#ffd04d;border:1px solid rgba(255,208,77,0.5);">3 СУ</span></span></button>
         <button class="gh-mbtn" id="btn-drawer-seed" type="button"><span><span class="gh-mbtn-lbl">🗺 ВЫБОР СИДА</span><span class="gh-mbtn-badge" id="gh-seed-badge">HARVEST-84</span></span></button>
-        <button class="gh-mbtn" id="btn-drawer-garage" type="button"><span><span class="gh-mbtn-lbl">🚗 ГАРАЖ И ПОГОДА</span><span class="gh-mbtn-badge">#4</span></span></button>
+        <button class="gh-mbtn" id="btn-drawer-garage" type="button"><span><span class="gh-mbtn-lbl">🚗 ГАРАЖ И ПОГОДА</span><span class="gh-mbtn-badge" id="gh-garage-badge">4WD · Ралли</span></span></button>
         <button class="gh-mbtn" id="btn-open-settings" type="button"><span><span class="gh-mbtn-lbl">⚙️ НАСТРОЙКИ</span></span></button>
       </nav>
 
@@ -1352,8 +1905,18 @@
           <div class="pick-card">
             <div class="pick-lbl">Время суток</div>
             <div class="pick-row">
-              <button class="pick-btn active" id="menu-time-day">☀️ День</button>
-              <button class="pick-btn" id="menu-time-sunset">🌅 Закат</button>
+              <button class="pick-btn active" id="menu-time-sunset">🌅 Закат</button>
+              <button class="pick-btn" id="menu-time-day">☀️ День</button>
+              <button class="pick-btn" id="menu-time-twilight">🌆 Сумерки</button>
+            </div>
+          </div>
+          <div class="pick-card">
+            <div class="pick-lbl">Погода</div>
+            <div class="pick-row">
+              <button class="pick-btn active" id="menu-weather-auto">🌦️ Авто</button>
+              <button class="pick-btn" id="menu-weather-clear">☀️ Ясно</button>
+              <button class="pick-btn" id="menu-weather-rain">🌧️ Ливень</button>
+              <button class="pick-btn" id="menu-weather-storm">⛈️ Гроза</button>
             </div>
           </div>
           <div class="pick-card">
@@ -1361,7 +1924,24 @@
             <div class="pick-row">
               <button class="pick-btn active" id="menu-car-red">🔴 #4</button>
               <button class="pick-btn" id="menu-car-blue">🔵 #7</button>
+              <button class="pick-btn" id="menu-car-classic">⚪ #12</button>
             </div>
+          </div>
+        </div>
+        <div class="pick-card" style="margin-top:8px;">
+          <div class="pick-lbl">Класс машины</div>
+          <div class="pick-row">
+            <button type="button" class="pick-btn active" data-car-class="4wd">4WD Gr.B</button>
+            <button type="button" class="pick-btn" data-car-class="rwd">RWD Classic</button>
+          </div>
+        </div>
+        <div class="pick-card" style="margin-top:8px;">
+          <div class="pick-lbl">Режим / Сложность ИИ</div>
+          <div class="pick-grid-4">
+            <button type="button" class="pick-btn" data-race-mode="solo">Соло TA</button>
+            <button type="button" class="pick-btn" data-race-mode="rookie">Новичок</button>
+            <button type="button" class="pick-btn active" data-race-mode="rally">Ралли</button>
+            <button type="button" class="pick-btn" data-race-mode="groupb">Группа B</button>
           </div>
         </div>
       </div>
@@ -1372,7 +1952,7 @@
     </div>
 
     <div class="gh-menu-meta">
-      <div>GOLDEN HARVEST RALLY 3D · v6.5</div>
+      <div>GOLDEN HARVEST RALLY 3D · v7.2</div>
       <div><b>WASD / СТРЕЛКИ / ТАЧ</b></div>
     </div>
   </div>
@@ -1544,94 +2124,137 @@
   </div>
 
 
-  <!-- TOP-LEFT: Reference-style outlined telemetry stack -->
+  <!-- TOP-LEFT: v7.2 Cartoon 80s WRC Rally Timing Plate -->
   <div class="hud-top-left">
-    <div class="comic-txt hud-pos-line" id="hud-lap">POS: 2 / 2</div>
-    <div class="comic-txt hud-gap-line" id="hud-best">GAP: +1.2s</div>
-    <div class="comic-txt hud-stage-line" id="hud-sector">СЕКТОР 1/5</div>
-    <div class="comic-txt hud-stage-line" id="hud-seed-pb">PB: --:--.--</div>
-    <div id="hud-integrity-wrap" title="Целостность машины"><div id="hud-integrity-bar"></div></div>
+    <div class="rally-plate-top">
+      <span class="rally-plate-badge" aria-hidden="true">★</span>
+      <div class="comic-txt hud-pos-line" id="hud-lap">POS: 2 / 2</div>
+    </div>
+    <div class="rally-plate-row">
+      <span class="rally-row-icon" aria-hidden="true">⏱</span>
+      <div class="comic-txt hud-gap-line" id="hud-best">GAP: +1.2s</div>
+    </div>
+    <div class="rally-plate-row">
+      <span class="rally-row-icon" aria-hidden="true">⚑</span>
+      <div class="comic-txt hud-stage-line" id="hud-sector">СЕКТОР 1/5</div>
+    </div>
+    <div class="rally-plate-row">
+      <span class="rally-row-icon" aria-hidden="true">🏆</span>
+      <div class="comic-txt hud-stage-line" id="hud-seed-pb">PB: --:--.--</div>
+    </div>
+    <div id="hud-integrity-wrap" title="Целостность машины">
+      <span class="integrity-icon" aria-hidden="true">🛡</span>
+      <div class="integrity-track">
+        <div id="hud-integrity-bar"></div>
+        <div class="integrity-segments" aria-hidden="true"></div>
+      </div>
+    </div>
   </div>
 
-  <!-- TOP-CENTER: Giant outlined Timer + Delta/Drift + Pacenote -->
+  <!-- TOP-CENTER: v7.2 Chronometer + Pacenote Sign Card + Action Callout -->
   <div class="hud-top-center">
-    <div class="comic-txt" id="hud-time">00:00.00</div>
-    <div class="comic-txt" id="hud-subdelta"></div>
-    <div id="pacenote-hud" style="opacity:0">
-      <span id="pacenote-arrow">↱</span>
-      <span id="pacenote-label">4 ПРАВО</span>
-      <span id="pacenote-dist">60м</span>
+    <div class="hud-chrono-plate">
+      <div class="comic-txt" id="hud-time">00:00.00</div>
+      <div class="comic-txt" id="hud-subdelta"></div>
+    </div>
+    <div class="hud-pace-lane">
+      <div id="pacenote-hud" class="pn-sev-fast" style="opacity:0">
+        <span class="pn-arrow-badge"><span id="pacenote-arrow">↱</span></span>
+        <span id="pacenote-label">4 ПРАВО</span>
+        <span id="pacenote-dist">60м</span>
+      </div>
+      <div id="hud-action-callout" aria-live="polite"></div>
     </div>
     <div id="offtrack-banner" class="comic-txt" style="opacity:0"></div>
   </div>
 
-  <!-- TOP-RIGHT: Compact utility controls -->
+  <!-- TOP-RIGHT: v7.2 Uniform Tactile Comic Quick Buttons -->
   <div class="quick-btns">
-    <button class="quick-btn" id="btn-cam" title="Камера">🎥</button>
-    <button class="quick-btn" id="btn-reset" title="Сброс на трассу">↺</button>
-    <button class="quick-btn" id="btn-settings" title="Настройки и пауза">⚙️</button>
+    <button type="button" class="quick-btn" id="btn-weather" title="Погода" aria-label="Погода">🌦️</button>
+    <button type="button" class="quick-btn" id="btn-cam" title="Камера" aria-label="Камера">🎥</button>
+    <button type="button" class="quick-btn" id="btn-reset" title="Сброс на трассу" aria-label="Сброс на трассу">↺</button>
+    <button type="button" class="quick-btn" id="btn-settings" title="Настройки и пауза" aria-label="Настройки и пауза">⚙️</button>
   </div>
 
-  <!-- BOTTOM-LEFT: Circular Heading-Up Rally Radar -->
+  <!-- BOTTOM-LEFT: v7.2 Comic Ink-Framed Heading-Up Rally Radar -->
   <div class="minimap-wrap">
     <canvas id="minimap" width="160" height="160"></canvas>
+    <span class="minimap-label" aria-hidden="true">RADAR</span>
   </div>
 
-  <!-- BOTTOM-RIGHT: Reference-matched Analog Rally Tachometer SVG -->
-  <div class="tach-wrap">
-    <svg viewBox="0 0 220 190" aria-hidden="true">
-      <!-- Outer Left Curved Nitro Gauge Track -->
-      <path d="M 48 164 A 92 92 0 0 1 31 66" fill="none" stroke="#181210" stroke-width="14" stroke-linecap="round" />
-      <path d="M 48 164 A 92 92 0 0 1 31 66" fill="none" stroke="rgba(45,40,38,0.85)" stroke-width="10" stroke-linecap="round" />
-      <path id="nitro-arc" d="M 48 164 A 92 92 0 0 1 31 66" fill="none" stroke="#ffffff" stroke-width="7.5" stroke-linecap="round" stroke-dasharray="106" stroke-dashoffset="0" />
+  <!-- BOTTOM-RIGHT: v7.2 Cartoon 80s Group B Rally Tachometer & Instrument Cluster -->
+  <div class="tach-wrap" id="tach-wrap">
+    <div class="shift-bar" id="shift-leds" aria-hidden="true">
+      <span class="shift-led led-g"></span>
+      <span class="shift-led led-g"></span>
+      <span class="shift-led led-y"></span>
+      <span class="shift-led led-y"></span>
+      <span class="shift-led led-r"></span>
+      <span class="shift-led led-r"></span>
+    </div>
 
-      <!-- Main Semicircular Tachometer Backing -->
-      <path d="M 56 155 A 74 74 0 1 1 196 122 L 154 122 L 122 155 Z" fill="rgba(26, 20, 18, 0.62)" stroke="none" />
+    <svg class="tach-svg" viewBox="0 0 220 190" aria-hidden="true">
+      <path d="M 48 164 A 92 92 0 0 1 31 66" fill="none" stroke="#181210" stroke-width="15" stroke-linecap="round" />
+      <path d="M 48 164 A 92 92 0 0 1 31 66" fill="none" stroke="#302724" stroke-width="10" stroke-linecap="round" />
+      <path id="nitro-arc" d="M 48 164 A 92 92 0 0 1 31 66" fill="none" stroke="#ffffff" stroke-width="7" stroke-linecap="round" stroke-dasharray="106" stroke-dashoffset="0" />
 
-      <!-- Outer White + Black Outlined RPM Arc (0..8000 RPM, -135deg to +105deg) -->
-      <path d="M 66 152 A 72 72 0 1 1 194 114" fill="none" stroke="#181210" stroke-width="16" stroke-linecap="butt" />
-      <path d="M 66 152 A 72 72 0 1 1 194 114" fill="none" stroke="#f7f2ea" stroke-width="11" stroke-linecap="butt" />
+      <path d="M 55 157 A 76 76 0 1 1 198 118 L 198 164 Q 198 174 188 174 L 68 174 Q 58 174 55 157 Z"
+            fill="#241b17" stroke="#181210" stroke-width="4.5" stroke-linejoin="round" />
+      <path d="M 60 154 A 72 72 0 1 1 193 116" fill="none" stroke="#facc15" stroke-width="2" stroke-opacity="0.35" />
 
-      <!-- Redline Zone (6.2..8.0 x1000 RPM) -->
+      <path d="M 66 152 A 72 72 0 1 1 194 114" fill="none" stroke="#181210" stroke-width="17" stroke-linecap="butt" />
+      <path d="M 66 152 A 72 72 0 1 1 194 114" fill="none" stroke="#fff3d6" stroke-width="11" stroke-linecap="butt" />
+
+      <path d="M 140 37 A 72 72 0 0 1 164 49" fill="none" stroke="#facc15" stroke-width="11" stroke-linecap="butt" />
       <path d="M 164 49 A 72 72 0 0 1 194 114" fill="none" stroke="#ef4444" stroke-width="11" stroke-linecap="butt" />
 
-      <!-- RPM Tick Marks & Numbers 0..8 -->
       <g id="tach-ticks" stroke="#181210" stroke-width="2.2"></g>
       <g id="tach-labels"></g>
 
-      <!-- Live Sweeping Red Needle -->
+      <text class="tach-brand" x="124" y="68">RPM x1000</text>
+
       <g id="tach-needle" transform="translate(124, 106) rotate(-135)">
-        <polygon points="-3.5,14 0,-66 3.5,14" fill="#ff3b30" stroke="#181210" stroke-width="1.8" stroke-linejoin="round" />
+        <polygon points="-4,15 0,-68 4,15" fill="#ef4444" stroke="#181210" stroke-width="2" stroke-linejoin="round" />
+        <circle cx="0" cy="0" r="6" fill="#facc15" stroke="#181210" stroke-width="2.2" />
       </g>
 
-      <!-- Center Gear + Digital Speed -->
       <text id="hud-gear" x="124" y="102">1</text>
       <text id="hud-speed" x="124" y="144">0</text>
-      <text class="tach-unit" x="124" y="165">km/h</text>
+      <text class="tach-unit" x="124" y="164">KM/H</text>
 
-      <!-- Cartoon Tire / Grip Indicator (Bottom-Right Rim) -->
       <g id="hud-tire" transform="translate(182, 146)">
         <rect x="-15" y="-21" width="18" height="42" rx="6" fill="#6b7280" stroke="#181210" stroke-width="2.6" />
         <line x1="-13" y1="-12" x2="1" y2="-8" stroke="#181210" stroke-width="2" />
         <line x1="-13" y1="-2" x2="1" y2="2" stroke="#181210" stroke-width="2" />
         <line x1="-13" y1="8" x2="1" y2="12" stroke="#181210" stroke-width="2" />
         <ellipse cx="7" cy="0" rx="10" ry="20" fill="#9ca3af" stroke="#181210" stroke-width="2.6" />
-        <ellipse cx="7" cy="0" rx="5" ry="11" fill="#e5e7eb" stroke="#181210" stroke-width="2" />
+        <ellipse cx="7" cy="0" rx="5" ry="11" fill="#fff3d6" stroke="#181210" stroke-width="2" />
       </g>
     </svg>
+
+    <div class="tach-subrow">
+      <div class="boost-box" id="hud-boost-wrap">
+        <span class="boost-lbl">BOOST</span>
+        <div class="boost-track">
+          <div class="boost-fill" id="hud-boost-bar"></div>
+        </div>
+        <span class="boost-val" id="hud-boost-val">0%</span>
+      </div>
+      <div class="grip-pill state-gravel" id="hud-grip-pill">GRAVEL</div>
+    </div>
   </div>
 
   <!-- Mobile Multi-Touch Driving Controls -->
-  <div class="touch-left">
-    <button class="drive-pad steer-btn" id="pad-left">◀</button>
-    <button class="drive-pad steer-btn" id="pad-right">▶</button>
+  <div class="touch-left" aria-label="Рулевое управление">
+    <button type="button" class="drive-pad steer-btn" id="pad-left" aria-label="Поворот влево">◀</button>
+    <button type="button" class="drive-pad steer-btn" id="pad-right" aria-label="Поворот вправо">▶</button>
   </div>
 
-  <div class="touch-right">
-    <button class="drive-pad drift-btn" id="pad-drift">РУЧН</button>
-    <button class="drive-pad nitro-btn" id="pad-nitro">NITRO</button>
-    <button class="drive-pad brake-btn" id="pad-brake">ТОРМ</button>
-    <button class="drive-pad gas-btn" id="pad-gas">ГАЗ</button>
+  <div class="touch-right" aria-label="Педали и дрифт">
+    <button type="button" class="drive-pad drift-btn" id="pad-drift" aria-label="Ручник">РУЧН</button>
+    <button type="button" class="drive-pad nitro-btn" id="pad-nitro" aria-label="Нитро">NITRO</button>
+    <button type="button" class="drive-pad brake-btn" id="pad-brake" aria-label="Тормоз">ТОРМ</button>
+    <button type="button" class="drive-pad gas-btn" id="pad-gas" aria-label="Газ">ГАЗ</button>
   </div>
 
   <script type="module">

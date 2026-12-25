@@ -24,7 +24,8 @@ export class RallySkidmarks {
     this.scene = scene;
     this.maxQuads = Math.max(1, maxQuads | 0);
     this.head = 0;
-    this.prevPos = [];
+    this.prevPos = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    this.prevActive = new Uint8Array(4);
 
     const vertCount = this.maxQuads * 4;
     const positions = new Float32Array(vertCount * 3);
@@ -103,13 +104,14 @@ export class RallySkidmarks {
     for (let i = 0; i < wheelCount; i++) {
       const curr = wheelPositions[i];
       if (!curr) {
-        this.prevPos[i] = null;
+        this.prevActive[i] = 0;
         continue;
       }
 
       const prev = this.prevPos[i];
-      if (!prev) {
-        this.prevPos[i] = new THREE.Vector3().copy(curr);
+      if (!this.prevActive[i]) {
+        prev.copy(curr);
+        this.prevActive[i] = 1;
         continue;
       }
 
@@ -190,16 +192,26 @@ export class ImpactSparks {
     this.poolSize = Math.max(1, poolSize | 0);
     this.cursor = 0;
 
-    this.geometry = new THREE.BoxGeometry(0.035, 0.035, 0.32);
+    this.densityScale = 1.0;
+    const sparkGeo = new THREE.ConeGeometry(0.032, 0.42, 4);
+    sparkGeo.rotateX(Math.PI * 0.5);
+    sparkGeo.translate(0, 0, -0.08);
+    this.geometry = sparkGeo;
     this.material = new THREE.MeshBasicMaterial({
-      color: 0xffc857,
+      color: 0xffffff,
       transparent: true,
-      opacity: 0.95,
+      opacity: 0.96,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
 
     this.mesh = new THREE.InstancedMesh(this.geometry, this.material, this.poolSize);
+    const _sparkCol = new THREE.Color();
+    for (let c = 0; c < this.poolSize; c++) {
+      _sparkCol.setHex(c % 3 === 0 ? 0xfffce0 : (c % 3 === 1 ? 0xffc857 : 0xff6a18));
+      this.mesh.setColorAt(c, _sparkCol);
+    }
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
     this.mesh.frustumCulled = false;
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
 
@@ -223,7 +235,7 @@ export class ImpactSparks {
     if (!worldPos) return;
 
     const k = Math.max(0, Math.min(2, intensity));
-    const count = Math.round(8 + Math.min(1, k) * 14);
+    const count = Math.max(3, Math.round((8 + Math.min(1, k) * 14) * (this.densityScale ?? 1.0)));
 
     if (normal && normal.lengthSq() > 1e-6) {
       _vNorm.copy(normal).normalize();

@@ -37,6 +37,19 @@ export const LIVERIES = {
     mudflapHex: 0x194794,
     spoilerHex: 0x2162c4,
     caliperHex: 0xf0b824
+  },
+  classic: {
+    primary: '#f4f1ea',
+    primaryHex: 0xf4f1ea,
+    dark: '#1e3a5f',
+    roofHex: 0x1e3a5f,
+    bumperHex: 0xefece4,
+    number: '12',
+    sponsor: 'CLASSIC',
+    badge: 'RWD',
+    mudflapHex: 0x1e3a5f,
+    spoilerHex: 0x1e3a5f,
+    caliperHex: 0xd97706
   }
 };
 
@@ -711,6 +724,8 @@ export function createRallyCar80s(THREE, options = {}) {
   const wiperPivots = [];
   const hoodPinRings = [];
   const towPivots = [];
+  const shiftLeds = [];
+  const brakeGlowMeshes = [];
   let antPivotBase = null;
   let antPivotTip = null;
   let exhaustPivot = null;
@@ -1088,6 +1103,22 @@ export function createRallyCar80s(THREE, options = {}) {
     archLip.scale.set(1.0, 0.90, 1.0);
     archLip.position.set(fs.side * 0.94, 0.34, fs.z);
     bodyGroup.add(archLip);
+
+    // Wave 3: Crisp rear widebody box-flare extraction vent louvers (mobile & ultra)
+    if (fs.z < 0 && !isLod1) {
+      const ventBack = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.21, 0.16), rubberMat);
+      ventBack.position.set(fs.side * 0.905, 0.55, fs.z - 0.46);
+      bodyGroup.add(ventBack);
+      const ventFrame = new THREE.Mesh(createRoundedBoxGeo(0.026, 0.23, 0.18, 0.012, 0.004), carbonMat);
+      ventFrame.position.set(fs.side * 0.896, 0.55, fs.z - 0.46);
+      bodyGroup.add(ventFrame);
+      for (let lv = 0; lv < 4; lv++) {
+        const slat = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.014, 0.145), darkTrimMat);
+        slat.position.set(fs.side * 0.916, 0.485 + lv * 0.044, fs.z - 0.46);
+        slat.rotation.z = fs.side * 0.32;
+        bodyGroup.add(slat);
+      }
+    }
   }
 
   // =========================================================================
@@ -1224,9 +1255,22 @@ export function createRallyCar80s(THREE, options = {}) {
   scoopMesh.castShadow = true;
   bodyGroup.add(scoopMesh);
   addOutline(scoopMesh, 0.035);
-  const scoopIntake = new THREE.Mesh(createRoundedBoxGeo(0.26, 0.056, 0.03, 0.012, 0.005), rubberMat);
-  scoopIntake.position.set(0, 1.545, 0.37);
+  // Wave 3: Recessed dark intake throat + carbon bezel + 3 grille louvers + ink trim collar
+  const scoopBezel = new THREE.Mesh(createRoundedBoxGeo(0.29, 0.072, 0.036, 0.014, 0.005), carbonMat);
+  scoopBezel.position.set(0, 1.548, 0.362);
+  bodyGroup.add(scoopBezel);
+  addOutline(scoopBezel, 0.045);
+  const scoopIntake = new THREE.Mesh(createRoundedBoxGeo(0.245, 0.050, 0.028, 0.010, 0.004), rubberMat);
+  scoopIntake.position.set(0, 1.548, 0.372);
   bodyGroup.add(scoopIntake);
+  for (let sg = -1; sg <= 1; sg++) {
+    const grilleBar = new THREE.Mesh(new THREE.BoxGeometry(0.235, 0.007, 0.018), darkTrimMat);
+    grilleBar.position.set(0, 1.548 + sg * 0.014, 0.382);
+    bodyGroup.add(grilleBar);
+  }
+  const scoopSplitterLip = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.009, 0.05), darkTrimMat);
+  scoopSplitterLip.position.set(0, 1.515, -0.025);
+  bodyGroup.add(scoopSplitterLip);
 
   const antBase = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.042, 0.032, 14), rubberMat);
   antBase.position.set(0.28, 1.512, -0.50);
@@ -1340,6 +1384,7 @@ export function createRallyCar80s(THREE, options = {}) {
   for (let wp = 0; wp < 2; wp++) {
     const wx = wp === 0 ? -0.42 : 0.06;
     const wPivot = new THREE.Group();
+    wPivot.name = 'wiperPivot_' + wp;
     wPivot.position.set(wx, 0.995, 0.895);
     wPivot.rotation.x = -0.62;
     const wPost = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.020, 0.028, 10), rubberMat);
@@ -1386,7 +1431,7 @@ export function createRallyCar80s(THREE, options = {}) {
   let shifterPivot = null;
   let handbrakePivot = null;
   let shiftLedMats = [];
-  let shiftLedColors = [0x1be34a, 0x1be34a, 0xffd400, 0xffd400, 0xff2828, 0xff2828];
+  let shiftLedColors = [0x1be34a, 0x1be34a, 0xffb800, 0xffb800, 0xff2828];
   let redrawDigitalDash = null;
   let shiftPodGroup = null;
   const cockpitAnimState = {
@@ -1649,20 +1694,33 @@ export function createRallyCar80s(THREE, options = {}) {
 
 
   shiftPodGroup = new THREE.Group();
+  shiftPodGroup.name = 'shiftLeds_pod';
   bodyGroup.add(shiftPodGroup);
   dynamicBodyPivots.push(shiftPodGroup);
 
-  const shiftPod = new THREE.Mesh(createRoundedBoxGeo(0.16, 0.024, 0.028, 0.006, 0.003), rubberMat);
-  shiftPod.position.set(0.38, 1.058, 0.295);
+  // Wave 3: Physical 3D LED shift-light housing perched cleanly on top of dash binnacle cowl
+  const shiftPod = new THREE.Mesh(createRoundedBoxGeo(0.178, 0.030, 0.044, 0.008, 0.004), carbonMat);
+  shiftPod.position.set(0.38, 1.140, 0.365);
   shiftPodGroup.add(shiftPod);
+  const shiftVisor = new THREE.Mesh(new THREE.BoxGeometry(0.184, 0.007, 0.052), rubberMat);
+  shiftVisor.position.set(0.38, 1.156, 0.357);
+  shiftPodGroup.add(shiftVisor);
 
   shiftLedMats = [];
-  for (let sl = 0; sl < 6; sl++) {
+  shiftLeds.length = 0;
+  for (let sl = 0; sl < 5; sl++) {
+    const lx = 0.38 - 0.058 + sl * 0.029;
+    const lBezel = new THREE.Mesh(new THREE.TorusGeometry(0.0088, 0.0020, 6, 12), darkTrimMat);
+    lBezel.position.set(lx, 1.140, 0.343);
+    shiftPodGroup.add(lBezel);
     const lMat = new THREE.MeshBasicMaterial({ color: 0x16181c, toneMapped: false });
     shiftLedMats.push(lMat);
-    const sLed = new THREE.Mesh(new THREE.SphereGeometry(0.0062, isUltra ? 8 : 6, isUltra ? 6 : 4), lMat);
-    sLed.position.set(0.38 - 0.055 + sl * 0.022, 1.058, 0.280);
+    const sLed = new THREE.Mesh(new THREE.CylinderGeometry(0.0072, 0.0078, 0.008, isUltra ? 12 : 8), lMat);
+    sLed.name = 'shiftLed_' + sl;
+    sLed.rotation.x = Math.PI * 0.5;
+    sLed.position.set(lx, 1.140, 0.342);
     shiftPodGroup.add(sLed);
+    shiftLeds.push(sLed);
   }
 
   // Live 256x128 Group B Digital Rally Dash (Gear, KM/H, RPM & Turbo Boost bar)
@@ -1778,28 +1836,51 @@ export function createRallyCar80s(THREE, options = {}) {
   }
 
   steerGrp = new THREE.Group();
+  steerGrp.name = 'steeringWheel';
   steerGrp.position.set(0.38, 0.99, 0.21);
   steerGrp.rotation.x = -0.32;
   bodyGroup.add(steerGrp);
   dynamicBodyPivots.push(steerGrp);
-  steerGrp.add(new THREE.Mesh(new THREE.TorusGeometry(0.150, 0.021, isUltra ? 14 : 8, isUltra ? 32 : 20), alcantaraDashMat));
-  const topMark = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.046, 0.046), yellowMat);
-  topMark.position.set(0, 0.150, 0);
+  // Wave 3: Deep-dish suede rim + yellow 12-o'clock top stripe + 6-bolt boss hub
+  const wheelRim = new THREE.Mesh(new THREE.TorusGeometry(0.150, 0.022, isUltra ? 14 : 9, isUltra ? 32 : 20), alcantaraDashMat);
+  wheelRim.position.z = -0.018;
+  steerGrp.add(wheelRim);
+  const topMark = new THREE.Mesh(new THREE.TorusGeometry(0.150, 0.0235, isUltra ? 12 : 8, 8, 0.22), yellowMat);
+  topMark.rotation.z = Math.PI * 0.5 - 0.11;
+  topMark.position.z = -0.018;
   steerGrp.add(topMark);
-  const steerHub = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.044, 0.07, 16), darkTrimMat);
+  const steerHub = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.044, 0.088, 16), darkTrimMat);
   steerHub.rotation.x = Math.PI * 0.5;
-  steerHub.position.set(0, 0, 0.03);
+  steerHub.position.set(0, 0, 0.034);
   steerGrp.add(steerHub);
-  const hornBtn = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.012, isUltra ? 16 : 10), siliconeRedMat);
+  const bossRing = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.044, 0.012, 18), alloyMat);
+  bossRing.rotation.x = Math.PI * 0.5;
+  bossRing.position.set(0, 0, -0.002);
+  steerGrp.add(bossRing);
+  for (let wb = 0; wb < 6; wb++) {
+    const ba = (wb / 6) * Math.PI * 2;
+    const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.0032, 0.0032, 0.015, 6), chromeMat);
+    bolt.rotation.x = Math.PI * 0.5;
+    bolt.position.set(Math.cos(ba) * 0.033, Math.sin(ba) * 0.033, -0.005);
+    steerGrp.add(bolt);
+  }
+  const hornBtn = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.014, isUltra ? 16 : 10), siliconeRedMat);
   hornBtn.rotation.x = Math.PI * 0.5;
-  hornBtn.position.set(0, 0, -0.005);
+  hornBtn.position.set(0, 0, -0.008);
   steerGrp.add(hornBtn);
   for (let sp = 0; sp < 3; sp++) {
-    const sa = (sp === 0 ? Math.PI : (sp === 1 ? -0.18 : Math.PI + 0.18)) - Math.PI * 0.5;
-    const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.140, 0.012), alloyMat);
-    spoke.rotation.z = sa;
-    spoke.position.set(Math.sin(-sa) * 0.068, Math.cos(-sa) * 0.068, 0.01);
-    steerGrp.add(spoke);
+    const sa = (sp === 0 ? Math.PI : (sp === 1 ? -0.22 : Math.PI + 0.22)) - Math.PI * 0.5;
+    const spokeGrp = new THREE.Group();
+    spokeGrp.rotation.z = sa;
+    const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.128, 0.011), alloyMat);
+    spoke.position.set(0, 0.088, -0.006);
+    spoke.rotation.x = 0.22;
+    spokeGrp.add(spoke);
+    const spokeSlot = new THREE.Mesh(new THREE.BoxGeometry(0.010, 0.046, 0.013), darkTrimMat);
+    spokeSlot.position.set(0, 0.098, -0.008);
+    spokeSlot.rotation.x = 0.22;
+    spokeGrp.add(spokeSlot);
+    steerGrp.add(spokeGrp);
   }
 
   // Aluminum sequential shifter tower + tall hydraulic handbrake + BRAIDED HYDRAULIC BRAKE LINE!
@@ -1847,7 +1928,9 @@ export function createRallyCar80s(THREE, options = {}) {
     [ 0.46, 1.41, -0.56], [ 0.56, 1.33, -0.56], [ 0.62, 0.94, -0.56], [ 0.64, 0.39, -0.56]
   ], cageR, rollCageMat, 36, 10));
 
+  // Wave 3: FIA rear X-brace diagonal cross-bars
   bodyGroup.add(makeTube([[-0.52, 1.38, -0.56], [0.58, 0.56, -0.56]], cageR * 0.88, rollCageMat, 14, 8));
+  bodyGroup.add(makeTube([[ 0.52, 1.38, -0.56], [-0.58, 0.56, -0.56]], cageR * 0.84, rollCageMat, 14, 8));
   bodyGroup.add(makeTube([[-0.60, 0.98, -0.56], [0.60, 0.98, -0.56]], cageR * 0.86, rollCageMat, 10, 8));
 
   for (let cx = -1; cx <= 1; cx += 2) {
@@ -1874,8 +1957,14 @@ export function createRallyCar80s(THREE, options = {}) {
 
     bodyGroup.add(makeTube([[cx * 0.48, 1.38, -0.56], [cx * 0.48, 1.04, -1.04], [cx * 0.48, 0.62, -1.42]], cageR * 0.88, rollCageMat, 16, 8));
     bodyGroup.add(makeTube([[cx * 0.66, 0.46, 0.68], [cx * 0.63, 0.72, -0.54]], cageR * 0.82, rollCageMat, 12, 8));
+    // Wave 3: Outboard A-pillar triangular gusset bar framing windshield corner without blocking road
+    bodyGroup.add(makeTube([[cx * 0.52, 1.40, 0.28], [cx * 0.58, 1.24, 0.62]], cageR * 0.56, rollCageMat, 8, 6));
+    const weldCollar = new THREE.Mesh(new THREE.TorusGeometry(cageR * 1.05, 0.005, 6, 12), alloyMat);
+    weldCollar.rotation.y = Math.PI * 0.5;
+    weldCollar.position.set(cx * 0.50, 1.40, 0.46);
+    bodyGroup.add(weldCollar);
   }
-  bodyGroup.add(makeTube([[-0.52, 1.40, 0.46], [0.52, 1.40, 0.46]], cageR * 0.85, rollCageMat, 10, 8));
+  bodyGroup.add(makeTube([[-0.52, 1.40, 0.46], [0.52, 1.40, 0.46]], cageR * 0.88, rollCageMat, 10, 8));
 
   // 6E. Rear Hatch Cargo Bay: Red Fuel Cell + Braided Fuel Lines + Rear Strut-Tower Brace + Spare Wheel!
   const fuelCell = new THREE.Mesh(createRoundedBoxGeo(0.56, 0.24, 0.36, 0.03, 0.012), siliconeRedMat);
@@ -2059,25 +2148,39 @@ export function createRallyCar80s(THREE, options = {}) {
     bodyGroup.add(rbWrap);
   }
 
-  // Detailed Rear Yellow Rally Tow Strap (forged shackle + stitched strap + heavy D-ring)
+  // Wave 3: Ribbed carbon/dark rear diffuser tray with 5 vertical aero strakes
+  const diffuserTray = new THREE.Mesh(createRoundedBoxGeo(1.18, 0.095, 0.28, 0.016, 0.006), carbonMat);
+  diffuserTray.position.set(-0.08, 0.275, -2.01);
+  diffuserTray.rotation.x = 0.16;
+  bodyGroup.add(diffuserTray);
+  for (let df = -2; df <= 2; df++) {
+    const strake = new THREE.Mesh(createRoundedBoxGeo(0.022, 0.110, 0.25, 0.008, 0.003), darkTrimMat);
+    strake.position.set(-0.08 + df * 0.24, 0.255, -2.04);
+    strake.rotation.x = 0.14;
+    bodyGroup.add(strake);
+  }
+
+  // Wave 3: Red Rally Tow-Hook Loop mounted to rear diffuser frame
   const rearTowPivot = new THREE.Group();
-  rearTowPivot.position.set(-0.56, 0.32, -2.04);
-  const rearShackle = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.032, 0.032), alloyMat);
+  rearTowPivot.name = 'rearTowLoop';
+  rearTowPivot.position.set(-0.56, 0.31, -2.08);
+  const rearShackle = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.032, 0.036), alloyMat);
   rearTowPivot.add(rearShackle);
   const rearShackleBolt = new THREE.Mesh(new THREE.CylinderGeometry(0.010, 0.010, 0.082, 6), chromeMat);
   rearShackleBolt.rotation.z = Math.PI * 0.5;
   rearTowPivot.add(rearShackleBolt);
-  const rearTowStrap = new THREE.Mesh(createRoundedBoxGeo(0.064, 0.125, 0.018, 0.008, 0.004), yellowMat);
-  rearTowStrap.position.set(0, -0.055, -0.026);
+  const rearTowStrap = new THREE.Mesh(createRoundedBoxGeo(0.064, 0.115, 0.018, 0.008, 0.004), siliconeRedMat);
+  rearTowStrap.position.set(0, -0.052, -0.026);
   rearTowStrap.rotation.x = 0.32;
   rearTowPivot.add(rearTowStrap);
-  const rearStitch = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.034, 0.021), darkTrimMat);
-  rearStitch.position.set(0, -0.048, -0.024);
+  const rearStitch = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.032, 0.021), rollCageMat);
+  rearStitch.position.set(0, -0.046, -0.024);
   rearStitch.rotation.x = 0.32;
   rearTowPivot.add(rearStitch);
-  const rearTow = new THREE.Mesh(new THREE.TorusGeometry(0.046, 0.013, 10, 20), yellowMat);
-  rearTow.position.set(0, -0.118, -0.062);
+  const rearTow = new THREE.Mesh(new THREE.TorusGeometry(0.046, 0.013, 10, 20), siliconeRedMat);
+  rearTow.position.set(0, -0.112, -0.062);
   rearTowPivot.add(rearTow);
+  addOutline(rearTow, 0.05);
   bodyGroup.add(rearTowPivot);
   towPivots.push({ pivot: rearTowPivot, isRear: true });
   dynamicBodyPivots.push(rearTowPivot);
@@ -2102,38 +2205,44 @@ export function createRallyCar80s(THREE, options = {}) {
   towPivots.push({ pivot: frontTowPivot, isRear: false });
   dynamicBodyPivots.push(frontTowPivot);
 
-  // Heat-Blued Titanium Rally Exhaust + Weld Seam Bands + Rubber Hanger
+  // Wave 3: Twin Angled Heat-Blued Titanium Rally Exhaust Tips + Weld Bands + Rubber Hanger
   const heatBlueMat = matStd({ color: 0x4b74c8, roughness: 0.16, metalness: 0.92 });
+  const exhaustInnerMat = new THREE.MeshBasicMaterial({ color: 0x090707 });
   exhaustPivot = new THREE.Group();
+  exhaustPivot.name = 'exhaustPivot';
   exhaustPivot.position.set(0.56, 0.29, -1.84);
-  const mufflerCan = new THREE.Mesh(new THREE.CylinderGeometry(0.098, 0.098, 0.42, 20), alloyMat);
+  const mufflerCan = new THREE.Mesh(new THREE.CylinderGeometry(0.096, 0.096, 0.40, 20), alloyMat);
   mufflerCan.rotation.x = Math.PI * 0.5;
   exhaustPivot.add(mufflerCan);
-  for (const wz of [-0.16, 0.16]) {
-    const weldBand = new THREE.Mesh(new THREE.TorusGeometry(0.099, 0.007, 6, 18), chromeMat);
+  for (const wz of [-0.15, 0.15]) {
+    const weldBand = new THREE.Mesh(new THREE.TorusGeometry(0.097, 0.007, 6, 18), chromeMat);
     weldBand.position.z = wz;
     exhaustPivot.add(weldBand);
   }
   const exhaustHanger = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.075, 0.036), rubberMat);
   exhaustHanger.position.set(0, 0.11, -0.08);
   exhaustPivot.add(exhaustHanger);
-  const exhaustTip = new THREE.Mesh(new THREE.CylinderGeometry(0.064, 0.070, 0.28, isUltra ? 24 : 16), chromeMat);
-  exhaustTip.rotation.x = Math.PI * 0.5;
-  exhaustTip.position.set(0, -0.01, -0.25);
-  exhaustPivot.add(exhaustTip);
-  addOutline(exhaustTip, 0.05);
-  // Heat-blued titanium outlet sleeve
-  const exhaustTipBlue = new THREE.Mesh(new THREE.CylinderGeometry(0.063, 0.065, 0.095, isUltra ? 24 : 16), heatBlueMat);
-  exhaustTipBlue.rotation.x = Math.PI * 0.5;
-  exhaustTipBlue.position.set(0, -0.01, -0.415);
-  exhaustPivot.add(exhaustTipBlue);
-  const exhaustLip = new THREE.Mesh(new THREE.TorusGeometry(0.060, 0.009, isUltra ? 10 : 6, isUltra ? 24 : 16), heatBlueMat);
-  exhaustLip.position.set(0, -0.01, -0.462);
-  exhaustPivot.add(exhaustLip);
-  const exhaustInner = new THREE.Mesh(new THREE.CircleGeometry(0.053, 20), new THREE.MeshBasicMaterial({ color: 0x090707 }));
-  exhaustInner.rotation.y = Math.PI;
-  exhaustInner.position.set(0, -0.01, -0.458);
-  exhaustPivot.add(exhaustInner);
+  for (let tx = -1; tx <= 1; tx += 2) {
+    const tipGrp = new THREE.Group();
+    tipGrp.position.set(tx * 0.072, -0.01, -0.22);
+    tipGrp.rotation.y = -0.10;
+    const exhaustTip = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.052, 0.26, isUltra ? 20 : 14), chromeMat);
+    exhaustTip.rotation.x = Math.PI * 0.5;
+    tipGrp.add(exhaustTip);
+    addOutline(exhaustTip, 0.05);
+    const exhaustTipBlue = new THREE.Mesh(new THREE.CylinderGeometry(0.047, 0.049, 0.088, isUltra ? 20 : 14), heatBlueMat);
+    exhaustTipBlue.rotation.x = Math.PI * 0.5;
+    exhaustTipBlue.position.set(0, 0, -0.155);
+    tipGrp.add(exhaustTipBlue);
+    const exhaustLip = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.0075, isUltra ? 8 : 6, isUltra ? 20 : 14), heatBlueMat);
+    exhaustLip.position.set(0, 0, -0.198);
+    tipGrp.add(exhaustLip);
+    const exhaustInner = new THREE.Mesh(new THREE.CircleGeometry(0.040, 16), exhaustInnerMat);
+    exhaustInner.rotation.y = Math.PI;
+    exhaustInner.position.set(0, 0, -0.194);
+    tipGrp.add(exhaustInner);
+    exhaustPivot.add(tipGrp);
+  }
   bodyGroup.add(exhaustPivot);
   dynamicBodyPivots.push(exhaustPivot);
 
@@ -2357,10 +2466,14 @@ export function createRallyCar80s(THREE, options = {}) {
     bodyGroup.add(bolt);
   }
 
-  const frontTow = new THREE.Mesh(new THREE.TorusGeometry(0.042, 0.011, 10, 18), siliconeRedMat);
-  frontTow.position.set(-0.52, 0.31, 2.18);
-  frontTow.rotation.x = 0.25;
+  const frontTowBracket = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.032, 0.048), alloyMat);
+  frontTowBracket.position.set(-0.52, 0.315, 2.145);
+  bodyGroup.add(frontTowBracket);
+  const frontTow = new THREE.Mesh(new THREE.TorusGeometry(0.044, 0.012, 10, 18), siliconeRedMat);
+  frontTow.position.set(-0.52, 0.308, 2.185);
+  frontTow.rotation.x = 0.22;
   bodyGroup.add(frontTow);
+  addOutline(frontTow, 0.05);
 
   // =========================================================================
   // 10. 48-SEGMENT WHEELS, GRAVEL TREAD, DRILLED ROTORS & HELICAL COILOVERS
@@ -2424,6 +2537,14 @@ export function createRallyCar80s(THREE, options = {}) {
     color: 0x9aa2ad, roughness: 0.34, metalness: 0.78,
     emissive: 0xff4206, emissiveIntensity: 0.0
   });
+  const caliperFrontMat = new THREE.MeshStandardMaterial({
+    color: cfg.caliperHex, roughness: 0.32, metalness: 0.24,
+    emissive: 0xff5511, emissiveIntensity: 0.0
+  });
+  const caliperRearMat = new THREE.MeshStandardMaterial({
+    color: cfg.caliperHex, roughness: 0.32, metalness: 0.24,
+    emissive: 0xff5511, emissiveIntensity: 0.0
+  });
   const perchMat = matStd({ color: 0x1e66cc, roughness: 0.28, metalness: 0.65 });
   const wishboneMat = matStd({ color: 0x2c323c, roughness: 0.42, metalness: 0.62 });
 
@@ -2437,6 +2558,7 @@ export function createRallyCar80s(THREE, options = {}) {
   for (let wi = 0; wi < wheelCoords.length; wi++) {
     const wc = wheelCoords[wi];
     const pivot = new THREE.Group();
+    pivot.name = 'wheelPivot_' + wi;
     pivot.position.set(wc.x, 0.39, wc.z);
     root.add(pivot);
     if (wc.front) steerPivots.push(pivot);
@@ -2489,10 +2611,13 @@ export function createRallyCar80s(THREE, options = {}) {
 
       // 3. Detailed 4-Piston Racing Brake Caliper mounted on non-spinning wheel knuckle (pivot)
       const caliperGroup = new THREE.Group();
+      caliperGroup.name = 'brakeCaliper_' + wi;
       caliperGroup.position.set(-wc.side * 0.048, 0.032, wc.front ? -0.132 : 0.132);
       pivot.add(caliperGroup);
-      const caliper = new THREE.Mesh(createRoundedBoxGeo(0.078, 0.155, 0.092, 0.022, 0.008), caliperMat);
+      const caliper = new THREE.Mesh(createRoundedBoxGeo(0.078, 0.155, 0.092, 0.022, 0.008), wc.front ? caliperFrontMat : caliperRearMat);
+      caliper.name = 'brakeCaliperGlow_' + wi;
       caliperGroup.add(caliper);
+      brakeGlowMeshes.push(caliper);
       for (let bBolt = -1; bBolt <= 1; bBolt += 2) {
         const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.084, 6), chromeMat);
         bolt.rotation.z = Math.PI * 0.5;
@@ -2558,9 +2683,11 @@ export function createRallyCar80s(THREE, options = {}) {
       wheelSpinGroup.add(valve);
 
       const rotor = new THREE.Mesh(new THREE.CylinderGeometry(0.172, 0.172, 0.026, isUltra ? 28 : 16), wc.front ? rotorFrontMat : rotorRearMat);
+      rotor.name = 'brakeRotor_' + wi;
       rotor.rotation.z = Math.PI * 0.5;
       rotor.position.x = -wc.side * 0.055;
       wheelSpinGroup.add(rotor);
+      brakeGlowMeshes.push(rotor);
     }
   }
 
@@ -2837,7 +2964,28 @@ export function createRallyCar80s(THREE, options = {}) {
       tp.pivot.rotation.z = Math.max(-0.45, Math.min(0.45, dynState.towRoll));
     }
 
-    if (dust > 0.12) {
+    const puddleSplash = st.puddleSplash || 0;
+    const rainIntensity = st.rainIntensity || 0;
+    if (puddleSplash > 0.10) {
+      dynState.wiperSweepsRemaining = Math.max(dynState.wiperSweepsRemaining || 0, 2);
+      dynState.wiperTimer = 0;
+    }
+    if (rainIntensity > 0.08) {
+      const wiperSpeed = 4.4 + rainIntensity * 4.8;
+      dynState.wiperPhase += cdt * wiperSpeed;
+      if (dynState.wiperPhase >= Math.PI * 2.0) {
+        dynState.wiperPhase -= Math.PI * 2.0;
+      }
+    } else if ((dynState.wiperSweepsRemaining || 0) > 0) {
+      dynState.wiperPhase += cdt * 6.4;
+      if (dynState.wiperPhase >= Math.PI * 2.0) {
+        dynState.wiperPhase = 0;
+        dynState.wiperSweepsRemaining -= 1;
+        if (dynState.wiperSweepsRemaining <= 0) {
+          dynState.wiperTimer = 2.4;
+        }
+      }
+    } else if (dust > 0.12) {
       dynState.wiperTimer -= cdt;
       if (dynState.wiperTimer <= 0) {
         dynState.wiperPhase += cdt * 4.6;
@@ -2850,6 +2998,8 @@ export function createRallyCar80s(THREE, options = {}) {
       dynState.wiperPhase = 0;
     }
     const wSweep = dynState.wiperPhase > 0 ? Math.sin(dynState.wiperPhase * 0.5) * 1.18 : 0;
+    if (root && root.userData) root.userData.wiperSweep = wSweep;
+    dynState.lastWiperSweep = wSweep;
     for (let i = 0; i < wiperPivots.length; i++) {
       wiperPivots[i].rotation.y = wSweep;
     }
@@ -2897,10 +3047,16 @@ export function createRallyCar80s(THREE, options = {}) {
   function setBrakeHeat(frontHeat = 0, rearHeat = 0) {
     const hf = Math.max(0, Math.min(1, frontHeat));
     const hr = Math.max(0, Math.min(1, rearHeat));
-    rotorFrontMat.emissive.setRGB(1.0, 0.22 + hf * 0.48, 0.02 + hf * 0.12);
-    rotorFrontMat.emissiveIntensity = hf * hf * 2.8;
-    rotorRearMat.emissive.setRGB(1.0, 0.22 + hr * 0.46, 0.02 + hr * 0.10);
-    rotorRearMat.emissiveIntensity = hr * hr * 2.6;
+    const hf2 = hf * hf;
+    const hr2 = hr * hr;
+    rotorFrontMat.emissive.setRGB(1.0, 0.14 + hf2 * 0.68, 0.01 + Math.max(0, hf - 0.65) * 0.95);
+    rotorFrontMat.emissiveIntensity = hf2 * 3.5;
+    rotorRearMat.emissive.setRGB(1.0, 0.14 + hr2 * 0.62, 0.01 + Math.max(0, hr - 0.68) * 0.85);
+    rotorRearMat.emissiveIntensity = hr2 * 3.1;
+    caliperFrontMat.emissive.setRGB(1.0, 0.18 + hf2 * 0.25, 0.02);
+    caliperFrontMat.emissiveIntensity = hf2 * 0.68;
+    caliperRearMat.emissive.setRGB(1.0, 0.18 + hr2 * 0.22, 0.02);
+    caliperRearMat.emissiveIntensity = hr2 * 0.58;
   }
 
   function setSuspensionOffsets(offsets = [0, 0, 0, 0]) {
@@ -2951,7 +3107,7 @@ export function createRallyCar80s(THREE, options = {}) {
     cockpitAnimState.flashPhase += cdt * Math.PI * 2 * 14;
     const redlineFlash = rpmNorm >= 0.94 ? (Math.sin(cockpitAnimState.flashPhase) > 0) : false;
     for (let i = 0; i < shiftLedMats.length; i++) {
-      const thresh = 0.56 + i * 0.065;
+      const thresh = 0.56 + i * 0.085;
       const lit = rpmNorm >= 0.94 ? redlineFlash : (rpmNorm >= thresh);
       shiftLedMats[i].color.setHex(lit ? shiftLedColors[i] : 0x16181c);
     }
@@ -2981,6 +3137,10 @@ export function createRallyCar80s(THREE, options = {}) {
     wheels,
     steerPivots,
     doorPivots,
+    wiperPivots,
+    shiftLeds,
+    brakeGlowMeshes,
+    exhaustPivot,
     quality,
     meshCount,
     drawCalls: meshCount,

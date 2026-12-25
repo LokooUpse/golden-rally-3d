@@ -220,11 +220,35 @@ export function bootTestDrive() {
   const elNeedle = document.getElementById('tach-needle');
   const elNitroArc = document.getElementById('nitro-arc');
   const elTire = document.getElementById('hud-tire');
+  const elShiftBar = document.getElementById('shift-leds');
+  const elShiftLeds = elShiftBar ? Array.from(elShiftBar.querySelectorAll('.shift-led')) : [];
+  const elBoostWrap = document.getElementById('hud-boost-wrap');
+  const elBoostBar = document.getElementById('hud-boost-bar');
+  const elBoostVal = document.getElementById('hud-boost-val');
+  const elGripPill = document.getElementById('hud-grip-pill');
+  const elTireRect = elTire ? elTire.firstElementChild : null;
   const elPaceHud = document.getElementById('pacenote-hud');
   const elOfftrackBanner = document.getElementById('offtrack-banner');
   const elPaceArrow = document.getElementById('pacenote-arrow');
   const elPaceLabel = document.getElementById('pacenote-label');
   const elPaceDist = document.getElementById('pacenote-dist');
+  const elActionCallout = document.getElementById('hud-action-callout');
+
+  const hudCache = {
+    speed: -1,
+    gear: -1,
+    gearPopToggle: false,
+    redline: null,
+    shiftLit: -1,
+    shiftFlash: null,
+    boostPct: -1,
+    alsPop: null,
+    gripKey: '',
+    tireFill: '',
+    nitroOff: '',
+    nitroCol: '',
+    needleDeg: 999,
+  };
   const elStageBtn = document.getElementById('btn-stage');
   const elCarBtn = document.getElementById('btn-car');
   const elCamBtn = document.getElementById('btn-cam');
@@ -234,38 +258,116 @@ export function bootTestDrive() {
   const minimapCanvas = document.getElementById('minimap');
   const minimapCtx = minimapCanvas.getContext('2d');
 
-  // Top-right quick buttons
-  let sunsetMode = false;
+  // Top-right quick buttons — 3-mood cartoon atmosphere cycle (golden -> noon -> twilight)
+  const ATMO_MOOD_ORDER = ['golden', 'noon', 'twilight'];
+  const ATMO_MOOD_ICONS = { golden: '🌅', noon: '☀️', twilight: '🌆' };
+  let atmoMood = 'golden';
+  try {
+    const savedMood = localStorage.getItem('gh_rally_atmo_mood');
+    if (savedMood && ATMO_MOOD_ORDER.includes(savedMood)) atmoMood = savedMood;
+  } catch (_) {}
+  let sunsetMode = atmoMood !== 'noon';
   document.querySelectorAll('.quick-btn').forEach((b) => b.addEventListener('click', () => b.blur()));
 
-  if (elStageBtn) elStageBtn.addEventListener('click', () => {
-    sunsetMode = !sunsetMode;
-    raceScene.setSunsetMode(sunsetMode);
+  const applyAtmoMoodUI = (mood) => {
+    atmoMood = ATMO_MOOD_ORDER.includes(mood) ? mood : 'golden';
+    sunsetMode = atmoMood !== 'noon';
+    try { localStorage.setItem('gh_rally_atmo_mood', atmoMood); } catch (_) {}
+    raceScene.setSunsetMode(atmoMood);
     if (raceScene.dayEnvTex && raceScene.sunsetEnvTex) {
-      raceScene.scene.environment = sunsetMode ? raceScene.sunsetEnvTex : raceScene.dayEnvTex;
-      raceScene.scene.environmentIntensity = sunsetMode ? 0.92 : 0.50;
+      raceScene.scene.environment = atmoMood === 'noon' ? raceScene.dayEnvTex : raceScene.sunsetEnvTex;
+      raceScene.scene.environmentIntensity = atmoMood === 'twilight' ? 0.72 : (atmoMood === 'golden' ? 0.92 : 0.50);
     }
-    if (bloomPass) bloomPass.strength = sunsetMode ? 0.44 : 0.28;
-    elStageBtn.textContent = sunsetMode ? '🌅' : '☀️';
+    if (bloomPass) {
+      bloomPass.strength = atmoMood === 'twilight' ? 0.56 : (atmoMood === 'golden' ? 0.44 : 0.28);
+    }
+    if (elStageBtn) elStageBtn.textContent = ATMO_MOOD_ICONS[atmoMood] || '🌅';
     const dBtn = document.getElementById('menu-time-day');
     const sBtn = document.getElementById('menu-time-sunset');
-    if (dBtn) dBtn.classList.toggle('active', !sunsetMode);
-    if (sBtn) sBtn.classList.toggle('active', sunsetMode);
+    const tBtn = document.getElementById('menu-time-twilight');
+    if (dBtn) dBtn.classList.toggle('active', atmoMood === 'noon');
+    if (sBtn) sBtn.classList.toggle('active', atmoMood === 'golden');
+    if (tBtn) tBtn.classList.toggle('active', atmoMood === 'twilight');
+  };
+
+  if (elStageBtn) elStageBtn.addEventListener('click', () => {
+    const nextIdx = (ATMO_MOOD_ORDER.indexOf(atmoMood) + 1) % ATMO_MOOD_ORDER.length;
+    applyAtmoMoodUI(ATMO_MOOD_ORDER[nextIdx]);
   });
+
+  // Dynamic Weather Mode switcher (auto -> clear -> rain -> storm) + live toast
+  const WEATHER_ORDER = ['auto', 'clear', 'rain', 'storm'];
+  const WEATHER_ICONS = { auto: '🌦️', clear: '☀️', rain: '🌧️', storm: '⛈️' };
+  const elWeatherBtn = document.getElementById('btn-weather');
+  const elWeatherToast = document.getElementById('weather-toast');
+  let weatherToastTimer = null;
+  const showWeatherToast = (text) => {
+    if (!elWeatherToast || !text) return;
+    elWeatherToast.textContent = text;
+    elWeatherToast.style.opacity = '1';
+    elWeatherToast.style.transform = 'translateX(-50%) translateY(0)';
+    if (weatherToastTimer) clearTimeout(weatherToastTimer);
+    weatherToastTimer = setTimeout(() => {
+      elWeatherToast.style.opacity = '0';
+      elWeatherToast.style.transform = 'translateX(-50%) translateY(-10px)';
+    }, 3200);
+  };
+  raceScene.onWeatherToast = (msg) => {
+    if (!document.body.classList.contains('in-menu')) showWeatherToast(msg);
+  };
+
+  let weatherMode = 'auto';
+  try {
+    const savedW = localStorage.getItem('gh_rally_weather_mode');
+    if (savedW && WEATHER_ORDER.includes(savedW)) weatherMode = savedW;
+  } catch (_) {}
+
+  const applyWeatherModeUI = (mode, notify = false) => {
+    weatherMode = WEATHER_ORDER.includes(mode) ? mode : 'auto';
+    try { localStorage.setItem('gh_rally_weather_mode', weatherMode); } catch (_) {}
+    raceScene.setWeatherMode(weatherMode);
+    if (elWeatherBtn) elWeatherBtn.textContent = WEATHER_ICONS[weatherMode] || '🌦️';
+    WEATHER_ORDER.forEach((m) => {
+      const btn = document.getElementById('menu-weather-' + m);
+      if (btn) btn.classList.toggle('active', weatherMode === m);
+    });
+    if (notify) {
+      const labels = {
+        auto: '🌦️ Погода: Динамическая (смена в заезде)',
+        clear: '☀️ Погода: Ясно',
+        rain: '🌧️ Погода: Тёплый ливень',
+        storm: '⛈️ Погода: Гроза и молнии!',
+      };
+      showWeatherToast(labels[weatherMode]);
+    }
+  };
+  if (elWeatherBtn) elWeatherBtn.addEventListener('click', () => {
+    const nextIdx = (WEATHER_ORDER.indexOf(weatherMode) + 1) % WEATHER_ORDER.length;
+    applyWeatherModeUI(WEATHER_ORDER[nextIdx], true);
+  });
+  WEATHER_ORDER.forEach((m) => {
+    const btn = document.getElementById('menu-weather-' + m);
+    if (btn) btn.addEventListener('click', () => applyWeatherModeUI(m, false));
+  });
+  applyWeatherModeUI(weatherMode, false);
 
   let liveryIdx = 0;
   const liveries = [
-    { key: 'red', label: '#4' },
-    { key: 'blue', label: '#7' },
+    { key: 'red', label: '#4', defaultClass: '4wd' },
+    { key: 'blue', label: '#7', defaultClass: '4wd' },
+    { key: 'classic', label: '#12', defaultClass: 'rwd' },
   ];
   if (elCarBtn) elCarBtn.addEventListener('click', () => {
     liveryIdx = (liveryIdx + 1) % liveries.length;
-    raceScene.loadCar(VEHICLE_CATALOG[0].id, liveries[liveryIdx].key);
+    const carId = raceScene.carClass || '4wd';
+    raceScene.loadCar(carId, liveries[liveryIdx].key);
     elCarBtn.textContent = liveries[liveryIdx].label;
     const rBtn = document.getElementById('menu-car-red');
     const bBtn = document.getElementById('menu-car-blue');
+    const cBtn = document.getElementById('menu-car-classic');
     if (rBtn) rBtn.classList.toggle('active', liveryIdx === 0);
     if (bBtn) bBtn.classList.toggle('active', liveryIdx === 1);
+    if (cBtn) cBtn.classList.toggle('active', liveryIdx === 2);
   });
 
   const cycleCam = () => {
@@ -502,6 +604,8 @@ export function bootTestDrive() {
   const enterStartMenu = () => {
     countdown.cancel();
     splatter.clear();
+    if (typeof championship !== 'undefined' && championship.stop) championship.stop();
+    if (typeof applyRaceConfigToScene === 'function') applyRaceConfigToScene({ forceChampionshipAI: false });
     refreshMenuPreview();
     closeSettings();
     gameState = 'menu';
@@ -511,31 +615,38 @@ export function bootTestDrive() {
   };
   // === SEEDED TRACK SELECTION & ANIMATED LOADING SCREEN ===
   const TRACK_STORAGE_KEY = 'gh_rally_track_v1';
+  const VALID_RACE_MODES = ['solo', 'rookie', 'rally', 'groupb'];
+  const RACE_MODE_LABELS = { solo: 'Соло TA', rookie: 'Новичок', rally: 'Ралли', groupb: 'Группа B' };
   const loadSavedTrackCfg = () => {
     let seed = 'HARVEST-84';
     let mode = 'circuit';
+    let raceMode = 'rally';
+    let carClass = '4wd';
     try {
       const sp = new URLSearchParams(window.location.search);
       if (sp.get('seed')) seed = normalizeSeed(sp.get('seed'));
       if (sp.get('mode') === 'stage' || sp.get('mode') === 'circuit') mode = sp.get('mode');
-      else {
-        const raw = localStorage.getItem(TRACK_STORAGE_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (!sp.get('seed') && parsed.seed) seed = normalizeSeed(parsed.seed);
-          if (parsed.mode === 'stage' || parsed.mode === 'circuit') mode = parsed.mode;
-        }
+      const raw = localStorage.getItem(TRACK_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (!sp.get('seed') && parsed.seed) seed = normalizeSeed(parsed.seed);
+        if (!sp.get('mode') && (parsed.mode === 'stage' || parsed.mode === 'circuit')) mode = parsed.mode;
+        if (VALID_RACE_MODES.includes(parsed.raceMode)) raceMode = parsed.raceMode;
+        if (parsed.carClass === '4wd' || parsed.carClass === 'rwd') carClass = parsed.carClass;
       }
     } catch (_) {}
-    return { seed, mode };
+    return { seed, mode, raceMode, carClass };
   };
-  const saveTrackCfg = (seed, mode) => {
-    try { localStorage.setItem(TRACK_STORAGE_KEY, JSON.stringify({ seed, mode })); } catch (_) {}
+  const saveTrackCfg = (seed, mode, raceMode = selectedRaceMode, carClass = selectedCarClass) => {
+    try { localStorage.setItem(TRACK_STORAGE_KEY, JSON.stringify({ seed, mode, raceMode, carClass })); } catch (_) {}
   };
 
   const initCfg = loadSavedTrackCfg();
   let selectedSeed = initCfg.seed;
   let selectedMode = initCfg.mode;
+  let selectedRaceMode = initCfg.raceMode;
+  let selectedCarClass = initCfg.carClass;
+  let activeSoloMode = selectedRaceMode === 'solo';
   let loadedSeed = raceScene.trackSeed || 'HARVEST-84';
   let loadedMode = raceScene.trackMode || 'circuit';
   let isGeneratingTrack = false;
@@ -788,6 +899,7 @@ export function bootTestDrive() {
     closeSettings();
     if (elStageFinishModal) elStageFinishModal.classList.remove('open');
     stageFinishShown = false;
+    applyRaceConfigToScene({ forceChampionshipAI: championship.active });
     if (selectedSeed !== loadedSeed || selectedMode !== loadedMode) {
       await rebuildTrackWithLoader(selectedSeed, selectedMode, true);
       return;
@@ -846,6 +958,7 @@ export function bootTestDrive() {
       if (stageBtn) stageBtn.click();
       const tBtn = document.getElementById(st.sunset ? 'menu-time-sunset' : 'menu-time-day');
       if (tBtn) tBtn.click();
+      applyRaceConfigToScene({ forceChampionshipAI: true });
       startRace();
     });
   }
@@ -857,31 +970,89 @@ export function bootTestDrive() {
   if (elBtnSetMenu) elBtnSetMenu.addEventListener('click', enterStartMenu);
   if (elBtnSetReset) elBtnSetReset.addEventListener('click', () => { settings = { ...DEFAULT_SETTINGS }; applySettings(true); });
 
-  const setMenuTime = (isSunset) => {
-    sunsetMode = isSunset;
-    raceScene.setSunsetMode(sunsetMode);
-    if (raceScene.dayEnvTex && raceScene.sunsetEnvTex) {
-      raceScene.scene.environment = sunsetMode ? raceScene.sunsetEnvTex : raceScene.dayEnvTex;
-      raceScene.scene.environmentIntensity = sunsetMode ? 0.92 : 0.50;
-    }
-    if (bloomPass) bloomPass.strength = sunsetMode ? 0.44 : 0.28;
-    if (elStageBtn) elStageBtn.textContent = sunsetMode ? '🌅' : '☀️';
-    if (elMenuDay) elMenuDay.classList.toggle('active', !sunsetMode);
-    if (elMenuSunset) elMenuSunset.classList.toggle('active', sunsetMode);
+  const elMenuTwilight = document.getElementById('menu-time-twilight');
+  const setMenuTime = (moodOrBool) => {
+    const mood = typeof moodOrBool === 'boolean' ? (moodOrBool ? 'golden' : 'noon') : moodOrBool;
+    applyAtmoMoodUI(mood);
     applySettings(false);
   };
-  if (elMenuDay) elMenuDay.addEventListener('click', () => setMenuTime(false));
-  if (elMenuSunset) elMenuSunset.addEventListener('click', () => setMenuTime(true));
+  if (elMenuDay) elMenuDay.addEventListener('click', () => setMenuTime('noon'));
+  if (elMenuSunset) elMenuSunset.addEventListener('click', () => setMenuTime('golden'));
+  if (elMenuTwilight) elMenuTwilight.addEventListener('click', () => setMenuTime('twilight'));
+  applyAtmoMoodUI(atmoMood);
 
-  const setMenuCar = (idx) => {
+  const elMenuCarClassic = document.getElementById('menu-car-classic');
+  const setMenuCar = (idx, carClassOverride = null) => {
     liveryIdx = idx;
-    raceScene.loadCar(VEHICLE_CATALOG[0].id, liveries[liveryIdx].key);
+    const carId = carClassOverride || selectedCarClass || '4wd';
+    raceScene.loadCar(carId, liveries[liveryIdx].key);
     if (elCarBtn) elCarBtn.textContent = liveries[liveryIdx].label;
     if (elMenuCarRed) elMenuCarRed.classList.toggle('active', liveryIdx === 0);
     if (elMenuCarBlue) elMenuCarBlue.classList.toggle('active', liveryIdx === 1);
+    if (elMenuCarClassic) elMenuCarClassic.classList.toggle('active', liveryIdx === 2);
   };
   if (elMenuCarRed) elMenuCarRed.addEventListener('click', () => setMenuCar(0));
   if (elMenuCarBlue) elMenuCarBlue.addEventListener('click', () => setMenuCar(1));
+  if (elMenuCarClassic) elMenuCarClassic.addEventListener('click', () => setMenuCar(2));
+
+  const syncRaceConfigUI = () => {
+    document.querySelectorAll('[data-car-class]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.carClass === selectedCarClass);
+    });
+    document.querySelectorAll('[data-race-mode]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.raceMode === selectedRaceMode);
+    });
+    const garBadge = document.getElementById('gh-garage-badge');
+    if (garBadge) {
+      garBadge.textContent = `${selectedCarClass === 'rwd' ? 'RWD' : '4WD'} · ${selectedRaceMode === 'solo' ? 'TA' : (RACE_MODE_LABELS[selectedRaceMode] || 'Ралли')}`;
+    }
+    const loadChip = document.getElementById('loader-rival-chip');
+    if (loadChip) {
+      loadChip.textContent = activeSoloMode ? 'РЕЖИМ · СОЛО TIME ATTACK' : `СОПЕРНИК ИИ · ${RACE_MODE_LABELS[selectedRaceMode] || 'Ралли'}`;
+    }
+  };
+
+  function applyRaceConfigToScene({ forceChampionshipAI = false } = {}) {
+    const isChamp = forceChampionshipAI || championship.active;
+    const effectiveSolo = isChamp ? false : (selectedRaceMode === 'solo');
+    const effectiveDiff = (selectedRaceMode === 'solo') ? 'rally' : selectedRaceMode;
+    activeSoloMode = effectiveSolo;
+    const classChanged = raceScene.carClass !== selectedCarClass;
+    raceScene.setCarClass(selectedCarClass);
+    raceScene.setRaceMode({ soloMode: effectiveSolo, aiDifficulty: effectiveDiff });
+    if (classChanged) {
+      setMenuCar(liveryIdx, selectedCarClass);
+    }
+    syncRaceConfigUI();
+  }
+
+  document.querySelectorAll('[data-car-class]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const nextClass = btn.dataset.carClass === 'rwd' ? 'rwd' : '4wd';
+      selectedCarClass = nextClass;
+      // Pair iconic livery automatically on class switch (player can still pick any livery afterwards)
+      if (nextClass === 'rwd' && liveryIdx !== 2) liveryIdx = 2;
+      else if (nextClass === '4wd' && liveryIdx === 2) liveryIdx = 0;
+      saveTrackCfg(selectedSeed, selectedMode, selectedRaceMode, selectedCarClass);
+      raceScene.setCarClass(selectedCarClass);
+      setMenuCar(liveryIdx, selectedCarClass);
+      applyRaceConfigToScene();
+    });
+  });
+  document.querySelectorAll('[data-race-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const rm = btn.dataset.raceMode;
+      if (!VALID_RACE_MODES.includes(rm)) return;
+      selectedRaceMode = rm;
+      saveTrackCfg(selectedSeed, selectedMode, selectedRaceMode, selectedCarClass);
+      applyRaceConfigToScene();
+    });
+  });
+  if (selectedCarClass === 'rwd') {
+    liveryIdx = 2;
+    setMenuCar(2, 'rwd');
+  }
+  applyRaceConfigToScene();
 
   // Sync Escape key to toggle Settings / Pause (blocked during finish modal or loading)
   window.addEventListener('keydown', (e) => {
@@ -974,15 +1145,32 @@ export function bootTestDrive() {
       raceScene.raceTime += cdState.falseStartPenaltySec;
       telemetry.setFalseStartPenalty(cdState.falseStartPenaltySec);
     }
+    let simDt = dt;
+    if (raceScene._hitStopCd > 0) raceScene._hitStopCd = Math.max(0, raceScene._hitStopCd - dt);
+    if ((raceScene._hitStopTimer || 0) <= 0 && (raceScene._hitStopCd || 0) <= 0 && (raceScene.physics?.impactEvent || 0) >= 0.58) {
+      raceScene._hitStopTimer = 0.036;
+      raceScene._hitStopCd = 0.85;
+    }
+    if ((raceScene._hitStopTimer || 0) > 0) {
+      raceScene._hitStopTimer = Math.max(0, raceScene._hitStopTimer - dt);
+      simDt = dt * 0.08;
+    }
+    const aqState = adaptiveQuality.update(dt, elFpsBadge);
+    if (raceScene.setVfxBudget && aqState?.vfxBudget) {
+      raceScene.setVfxBudget(aqState.vfxBudget);
+    }
     try {
-      raceScene.update(dt, ctrl, camera, cdState, renderer);
+      raceScene.update(simDt, ctrl, camera, cdState, renderer);
       audio.update(dt, raceScene.physics, raceScene.stageId, cdState.isLocked ? (cdState.revAllowed ? ctrl.throttle : 0) : ctrl.throttle);
       if (raceScene.raceStarted && !raceScene.stageFinished) {
-        telemetry.update(dt, raceScene.physics, raceScene.getIntegrityPercent ? raceScene.getIntegrityPercent() : 100);
+        telemetry.update(simDt, raceScene.physics, raceScene.getIntegrityPercent ? raceScene.getIntegrityPercent() : 100);
       }
       const isCockpitNow = raceScene.isCockpitCamera ? raceScene.isCockpitCamera() : false;
+      const camModeNow = raceScene.getCameraModeId ? raceScene.getCameraModeId() : (isCockpitNow ? 'cockpit' : 'chase');
       splatter.update(dt, {
         isCockpit: isCockpitNow,
+        cameraMode: camModeNow,
+        qualityTier: aqState?.vfxBudget?.tierIdx ?? 2,
         puddleSplashIntensity: raceScene.physics.puddleSplashIntensity || 0,
         offRoad: !!raceScene.physics.offRoad,
         speedKmh: raceScene.physics.speedKmh || 0,
@@ -991,7 +1179,6 @@ export function bootTestDrive() {
       console.error('[RallyLoop]', err);
     }
     if (useBloom && composer) composer.render(); else renderer.render(raceScene.scene, camera);
-    adaptiveQuality.update(dt, elFpsBadge);
 
     if (!firstFrameDone) firstFrameDone = true;
 
@@ -1010,37 +1197,98 @@ export function bootTestDrive() {
           elOfftrackBanner.style.opacity = '0';
         }
       }
-      const rpmFrac = THREE.MathUtils.clamp((p.rpm || 0) / 8000, 0, 1.03);
+      const rpm = p.rpm || 0;
+      const rpmFrac = THREE.MathUtils.clamp(rpm / 8000, 0, 1.03);
       const targetDeg = -135 + rpmFrac * 240;
       smoothRpmDeg += (targetDeg - smoothRpmDeg) * 0.42;
 
-      elSpeed.textContent = String(p.speedKmh || 0);
-      elGear.textContent = String(p.gear || 1);
-      const isRedline = p.rpm >= 6550;
-      elGear.classList.toggle('redline', isRedline);
+      const curSpeed = p.speedKmh || 0;
+      if (elSpeed && curSpeed !== hudCache.speed) {
+        hudCache.speed = curSpeed;
+        elSpeed.textContent = String(curSpeed);
+      }
 
-      if (elNeedle) {
+      const curGear = p.gear || 1;
+      if (elGear && curGear !== hudCache.gear) {
+        const hadPrev = hudCache.gear !== -1;
+        hudCache.gear = curGear;
+        elGear.textContent = String(curGear);
+        if (hadPrev) {
+          hudCache.gearPopToggle = !hudCache.gearPopToggle;
+          elGear.classList.toggle('gear-pop-a', hudCache.gearPopToggle);
+          elGear.classList.toggle('gear-pop-b', !hudCache.gearPopToggle);
+        }
+      }
+
+      const isRedline = rpm >= 6550;
+      if (elGear && isRedline !== hudCache.redline) {
+        hudCache.redline = isRedline;
+        elGear.classList.toggle('redline', isRedline);
+      }
+
+      if (elShiftLeds.length === 6) {
+        const litCount = rpm < 4200 ? 0 : Math.min(6, Math.floor(((rpm - 4200) / 2500) * 6) + 1);
+        if (litCount !== hudCache.shiftLit) {
+          hudCache.shiftLit = litCount;
+          for (let i = 0; i < 6; i++) elShiftLeds[i].classList.toggle('on', i < litCount);
+        }
+      }
+      if (elShiftBar && isRedline !== hudCache.shiftFlash) {
+        hudCache.shiftFlash = isRedline;
+        elShiftBar.classList.toggle('flash', isRedline);
+      }
+
+      if (elNeedle && Math.abs(smoothRpmDeg - hudCache.needleDeg) >= 0.25) {
+        hudCache.needleDeg = smoothRpmDeg;
         elNeedle.setAttribute('transform', `translate(124, 106) rotate(${smoothRpmDeg.toFixed(1)})`);
       }
 
       if (elNitroArc) {
         const nitroFrac = THREE.MathUtils.clamp((p.nitro || 0) / 100, 0, 1);
-        elNitroArc.setAttribute('stroke-dashoffset', String((106 * (1 - nitroFrac)).toFixed(1)));
-        elNitroArc.setAttribute('stroke', p.isBoosting ? '#38bdf8' : '#ffffff');
+        const offStr = (106 * (1 - nitroFrac)).toFixed(1);
+        if (offStr !== hudCache.nitroOff) {
+          hudCache.nitroOff = offStr;
+          elNitroArc.setAttribute('stroke-dashoffset', offStr);
+        }
+        const nCol = p.isBoosting ? '#38bdf8' : '#ffffff';
+        if (nCol !== hudCache.nitroCol) {
+          hudCache.nitroCol = nCol;
+          elNitroArc.setAttribute('stroke', nCol);
+        }
       }
 
-      if (elTire) {
-        const tireRect = elTire.firstElementChild;
-        if (tireRect) {
-          tireRect.setAttribute(
-            'fill',
-            p.isAirborne ? '#38bdf8' : (p.isDrifting ? '#facc15' : (p.offRoad ? '#f97316' : '#6b7280'))
-          );
+      const boostNorm = THREE.MathUtils.clamp(p.turboBoost || 0, 0, 1);
+      const boostPct = Math.round(boostNorm * 100);
+      if (boostPct !== hudCache.boostPct) {
+        hudCache.boostPct = boostPct;
+        if (elBoostBar) elBoostBar.style.transform = `scaleX(${(boostPct / 100).toFixed(2)})`;
+        if (elBoostVal) elBoostVal.textContent = `${boostPct}%`;
+      }
+      const alsPopNow = (p.alsPopPulse || 0) > 0.05 || (p.backfireTimer || 0) > 0.02;
+      if (elBoostWrap && alsPopNow !== hudCache.alsPop) {
+        hudCache.alsPop = alsPopNow;
+        elBoostWrap.classList.toggle('als-pop', alsPopNow);
+      }
+
+      const isWet = (p.weatherWetness || 0) > 0.22;
+      const gripKey = p.isAirborne ? 'air' : (p.isDrifting ? 'drift' : (isWet ? 'wet' : 'gravel'));
+      if (elGripPill && gripKey !== hudCache.gripKey) {
+        hudCache.gripKey = gripKey;
+        const label = gripKey === 'air' ? 'AIR!' : (gripKey === 'drift' ? 'DRIFT!' : (gripKey === 'wet' ? 'WET!' : 'GRAVEL'));
+        elGripPill.textContent = label;
+        elGripPill.className = `grip-pill state-${gripKey}`;
+      }
+
+      if (elTireRect) {
+        const tireFill = p.isAirborne ? '#38bdf8' : (p.isDrifting ? '#facc15' : (p.offRoad ? '#f97316' : (isWet ? '#60a5fa' : '#6b7280')));
+        if (tireFill !== hudCache.tireFill) {
+          hudCache.tireFill = tireFill;
+          elTireRect.setAttribute('fill', tireFill);
         }
       }
 
       const posRank = raceScene.playerPositionRank || 2;
-      elLap.textContent = `POS: ${posRank} / 2`;
+      elLap.textContent = activeSoloMode ? 'TIME ATTACK' : `POS: ${posRank} / 2`;
       const progress = raceScene.track?.samples?.[p.lastSampleIdx]?.progress || 0;
       const sectorNum = Math.min(5, Math.floor(progress * 5) + 1);
       if (elSector) {
@@ -1130,15 +1378,39 @@ export function bootTestDrive() {
         stageFinishShown = true;
         if (elFinTime) elFinTime.textContent = formatTime(raceScene.stageFinishTime || raceScene.raceTime);
         const km = ((raceScene.track?.competitiveLength || 3000) / 1000).toFixed(1);
-        if (elFinMeta) elFinMeta.textContent = `Место: ${posRank} / 2 · Сид: ${loadedSeed} · ${km} км`;
+        if (elFinMeta) {
+          const clsLbl = selectedCarClass === 'rwd' ? 'RWD' : '4WD';
+          if (activeSoloMode) {
+            const deltaTxt = finRec.prevBest !== null ? `Δ ${seedRecords.formatDelta(finRec.deltaSec)}` : 'Первый PB';
+            const pbTxt = finRec.bestTime ? formatTime(finRec.bestTime) : '--:--.--';
+            elFinMeta.textContent = `Time Attack (${clsLbl}) · PB: ${pbTxt} · ${deltaTxt} · Сид: ${loadedSeed} · ${km} км`;
+          } else {
+            const diffLbl = RACE_MODE_LABELS[raceScene.aiDifficulty] || 'Ралли';
+            elFinMeta.textContent = `Место: ${posRank} / 2 (${diffLbl} · ${clsLbl}) · Сид: ${loadedSeed} · ${km} км`;
+          }
+        }
         elStageFinishModal.classList.add('open');
       }
 
       if (elBest) {
-        const gap = raceScene.rivalGapSec || 0;
-        const sign = gap >= 0 ? '+' : '';
-        elBest.textContent = `GAP: ${sign}${gap.toFixed(1)}s`;
-        elBest.classList.toggle('ahead', gap < 0);
+        if (activeSoloMode) {
+          const pbRec = seedRecords.getRecord(loadedSeed, loadedMode);
+          if (pbRec && Number.isFinite(pbRec.bestTime)) {
+            const curLapT = raceScene.raceTime - raceScene.currentLapStart;
+            const expected = pbRec.bestTime * Math.max(0.01, progress);
+            const delta = curLapT - expected;
+            elBest.textContent = `PB ${formatTime(pbRec.bestTime)} (${seedRecords.formatDelta(delta)})`;
+            elBest.classList.toggle('ahead', delta <= 0);
+          } else {
+            elBest.textContent = 'PB: НЕТ РЕКОРДА';
+            elBest.classList.remove('ahead');
+          }
+        } else {
+          const gap = raceScene.rivalGapSec || 0;
+          const sign = gap >= 0 ? '+' : '';
+          elBest.textContent = `GAP: ${sign}${gap.toFixed(1)}s`;
+          elBest.classList.toggle('ahead', gap < 0);
+        }
       }
 
       elTime.textContent = formatTime(raceScene.raceTime);
@@ -1146,6 +1418,9 @@ export function bootTestDrive() {
         if (p.isLaunchControl) {
           elSubDelta.textContent = 'LAUNCH CONTROL';
           elSubDelta.className = 'comic-txt drift';
+        } else if ((p.jumpTelemetryTimer || 0) > 0 && (p.lastJumpDistM || 0) >= 12) {
+          elSubDelta.textContent = `🚀 ПРЫЖОК ${p.lastJumpDistM}м · ${(p.lastJumpAirTime || 0).toFixed(1)}с`;
+          elSubDelta.className = 'comic-txt ahead';
         } else if (p.isDrifting) {
           elSubDelta.textContent = `DRIFT ${p.driftAngleDeg}°  +${Math.round(p.driftScoreCurrent)}`;
           elSubDelta.className = 'comic-txt drift';
@@ -1165,43 +1440,54 @@ export function bootTestDrive() {
         }
       }
 
-      // WRC Pacenote Pill (speed-scaled early lookahead up to 175m for hairpins & grade 1-2!)
+      // v7.1 Cartoon Action Callout Pill (big drifts, big jumps, launch control)
+      if (elActionCallout) {
+        if (p.isLaunchControl) {
+          elActionCallout.textContent = 'LAUNCH!';
+          elActionCallout.className = 'show callout-launch';
+        } else if ((p.jumpTelemetryTimer || 0) > 0 && (p.lastJumpAirTime || 0) >= 0.45) {
+          elActionCallout.textContent = `AIR ${(p.lastJumpAirTime || 0).toFixed(1)}s!`;
+          elActionCallout.className = 'show callout-air';
+        } else if (p.isDrifting && Math.abs(p.driftAngleDeg || 0) >= 14) {
+          elActionCallout.textContent = `DRIFT ${Math.round(Math.abs(p.driftAngleDeg))}°!`;
+          elActionCallout.className = 'show callout-drift';
+        } else {
+          elActionCallout.className = '';
+        }
+      }
+
+      // v7.1 WRC Pacenote Sign Card with Severity Themes
       const pn = raceScene.getPacenote();
       if (!stageFinishShown) coDriver.update(pn, p.speedKmh || 0);
       if (pn && (pn.dir !== 0 || pn.isCrest || pn.isFinish)) {
         elPaceHud.style.opacity = '1';
-        const col = pn.isHairpin ? '#ef4444' : (pn.grade <= 2 ? '#f97316' : (pn.grade <= 4 ? '#facc15' : '#4ade80'));
-        elPaceHud.style.borderColor = col;
-        elPaceArrow.style.color = col;
+        let sevClass = 'pn-sev-fast';
         if (pn.isFinish) {
-          elPaceHud.style.borderColor = '#fde047';
-          elPaceArrow.style.color = '#fde047';
+          sevClass = 'pn-sev-finish';
           elPaceArrow.textContent = '🏁';
           elPaceLabel.textContent = 'ФИНИШ СУ';
         } else if (pn.isHairpin) {
+          sevClass = 'pn-sev-hairpin';
           elPaceArrow.textContent = pn.dir < 0 ? '↶' : '↷';
           elPaceLabel.textContent = pn.dir < 0 ? 'ШПИЛЬКА ЛЕВО' : 'ШПИЛЬКА ПРАВО';
         } else if (pn.dir !== 0) {
+          sevClass = pn.grade <= 2 ? 'pn-sev-medium' : ((pn.isBigJump || pn.isDoubleCrest) ? 'pn-sev-jump' : 'pn-sev-fast');
           elPaceArrow.textContent = pn.dir < 0 ? '↰' : '↱';
-          elPaceLabel.textContent = `${pn.grade} ${pn.dir < 0 ? 'ЛЕВО' : 'ПРАВО'}${pn.isCrest ? ' · ТРАМПЛИН' : ''}`;
+          const crestTag = pn.isBlindCorner ? ' · СЛЕПОЙ ГРЕБЕНЬ' : (pn.isBigJump ? ' · БОЛЬШОЙ ТРАМПЛИН' : (pn.isDoubleCrest ? ' · ДВОЙНОЙ ГРЕБЕНЬ' : (pn.isCrest ? ' · ТРАМПЛИН' : '')));
+          elPaceLabel.textContent = `${pn.grade} ${pn.dir < 0 ? 'ЛЕВО' : 'ПРАВО'}${crestTag}`;
         } else {
+          sevClass = 'pn-sev-jump';
           elPaceArrow.textContent = '▲';
-          elPaceLabel.textContent = 'ТРАМПЛИН';
+          elPaceLabel.textContent = pn.isBigJump ? 'БОЛЬШОЙ ТРАМПЛИН!' : (pn.isDoubleCrest ? 'ДВОЙНОЙ ГРЕБЕНЬ' : 'ТРАМПЛИН');
         }
+        elPaceHud.className = sevClass;
         elPaceDist.textContent = `${pn.distM}м`;
       } else {
         elPaceHud.style.opacity = '0';
       }
 
-      if (elSpeedLines) {
-        const kmh = p.speedKmh || 0;
-        const speedAlpha = p.isBoosting ? 0.62 : Math.max(0, Math.min(0.36, (kmh - 130) / 145));
-        elSpeedLines.style.opacity = speedAlpha.toFixed(2);
-        elSpeedLines.classList.toggle('nitro', !!p.isBoosting);
-        if (speedAlpha > 0.02) {
-          const jitterRot = ((raceScene.elapsedTime * 28) % 10).toFixed(1);
-          elSpeedLines.style.transform = `rotate(${jitterRot}deg) scale(${p.isBoosting ? 1.04 : 1.0})`;
-        }
+      if (elSpeedLines && elSpeedLines.style.display !== 'none') {
+        elSpeedLines.style.display = 'none';
       }
       if (elBrakeVig) {
         const vigAlpha = p.isBrakingHard ? 0.65 : (isRedline ? 0.25 : 0);

@@ -471,51 +471,95 @@ function applySeededElevation(spacedPoints, closed, rng, startIdx, finishIdx) {
     curvMag[i] = Math.abs(cross);
   }
 
-  // Pick 5-6 well-spaced asymmetric rally jump crests on straighter sections
+  // Pick 6-7 varied asymmetric rally jumps: hero big jumps, double-crest roller combo, and blind crest into corner
   const jumpCrests = [];
-  const desiredJumps = 5 + (rng() > 0.5 ? 1 : 0);
+  const desiredJumps = 6 + (rng() > 0.55 ? 1 : 0);
   const safeStartProg = closed ? 0.07 : Math.max(0.10, (startIdx + 24) / N);
-  const safeEndProg = closed ? 0.92 : Math.min(0.86, (finishIdx - 26) / N);
+  const safeEndProg = closed ? 0.92 : Math.min(0.86, (finishIdx - 28) / N);
   const span = Math.max(0.2, safeEndProg - safeStartProg);
+  const doubleSlot = Math.floor(rng() * Math.max(1, desiredJumps - 2)) + 1;
+  const heroSlot = (doubleSlot + 2) % desiredJumps;
+  const blindSlot = (doubleSlot + Math.max(1, Math.floor(desiredJumps / 2))) % desiredJumps;
 
   for (let j = 0; j < desiredJumps; j++) {
     const bandStart = safeStartProg + (j / desiredJumps) * span;
-    const bandEnd = safeStartProg + ((j + 0.82) / desiredJumps) * span;
+    const bandEnd = safeStartProg + ((j + 0.80) / desiredJumps) * span;
     const idxA = Math.floor(bandStart * N);
-    const idxB = Math.min(N - 10, Math.floor(bandEnd * N));
+    const idxB = Math.min(N - 14, Math.floor(bandEnd * N));
     let bestI = Math.floor((idxA + idxB) * 0.5);
-    let bestC = Infinity;
-    for (let k = idxA; k <= idxB; k++) {
-      if (curvMag[k] < bestC) { bestC = curvMag[k]; bestI = k; }
+
+    if (j === blindSlot) {
+      let bestScore = -Infinity;
+      for (let k = idxA; k <= idxB; k++) {
+        const aheadI = closed ? (k + 8) % N : Math.min(N - 1, k + 8);
+        const cornerScore = curvMag[aheadI] - curvMag[k] * 1.4;
+        if (curvMag[aheadI] > 0.14 && cornerScore > bestScore) {
+          bestScore = cornerScore;
+          bestI = k;
+        }
+      }
+      jumpCrests.push({
+        prog: bestI / N,
+        index: bestI,
+        kind: 'blind_corner',
+        height: 2.35 + rng() * 0.55,
+        sigUp: 0.0046 + rng() * 0.0007,
+        sigDown: 0.0110 + rng() * 0.0014,
+      });
+    } else {
+      let bestC = Infinity;
+      for (let k = idxA; k <= idxB; k++) {
+        if (curvMag[k] < bestC) { bestC = curvMag[k]; bestI = k; }
+      }
+      const isHero = j === heroSlot || (j === 0 && rng() > 0.5);
+      const isDouble = j === doubleSlot;
+
+      jumpCrests.push({
+        prog: bestI / N,
+        index: bestI,
+        kind: isDouble ? 'double' : (isHero ? 'big' : 'standard'),
+        height: isHero ? (3.05 + rng() * 0.70) : (isDouble ? (2.30 + rng() * 0.45) : (2.45 + rng() * 0.55)),
+        sigUp: isHero ? (0.0044 + rng() * 0.0006) : (0.0050 + rng() * 0.0008),
+        sigDown: isHero ? (0.0130 + rng() * 0.0018) : (0.0115 + rng() * 0.0015),
+      });
+
+      if (isDouble) {
+        const secondI = closed
+          ? (bestI + 10) % N
+          : Math.min(Math.floor(safeEndProg * N), bestI + 10);
+        if (closed || secondI - bestI >= 8) {
+          jumpCrests.push({
+            prog: secondI / N,
+            index: secondI,
+            kind: 'double',
+            height: 2.10 + rng() * 0.45,
+            sigUp: 0.0046 + rng() * 0.0007,
+            sigDown: 0.0122 + rng() * 0.0016,
+          });
+        }
+      }
     }
-    jumpCrests.push({
-      prog: bestI / N,
-      index: bestI,
-      height: 1.80 + rng() * 0.52,
-      sigUp: 0.0072 + rng() * 0.0010,
-      sigDown: 0.0108 + rng() * 0.0012,
-    });
   }
 
   // Pick 3 rhythm whoops zones tucked between jump crests
   const whoopsZones = [];
   for (let w = 0; w < 3; w++) {
     const targetProg = safeStartProg + ((w + 0.5) / 3.0) * span;
-    // Nudge slightly if too close to a jump crest
     let p = targetProg;
     for (const jc of jumpCrests) {
-      if (Math.abs(p - jc.prog) < 0.045) p += 0.048;
+      if (Math.abs(p - jc.prog) < 0.048) p += 0.052;
     }
     p = THREE.MathUtils.clamp(p, safeStartProg + 0.03, safeEndProg - 0.03);
     whoopsZones.push({
       prog: p,
       halfSpan: 0.024,
-      amp: 0.42 + rng() * 0.08,
+      amp: 0.44 + rng() * 0.10,
       waves: 3.5 + (rng() > 0.5 ? 0.5 : 0),
     });
   }
 
   const jumpCrestFlags = new Uint8Array(N);
+  const jumpCrestTypes = new Uint8Array(N); // 1=standard, 2=big, 3=double, 4=blind_corner
   for (let i = 0; i < N; i++) {
     const prog = i / N;
     let dy = 0;
@@ -527,9 +571,16 @@ function applySeededElevation(spacedPoints, closed, rng, startIdx, finishIdx) {
         if (dp < -0.5) dp += 1.0;
       }
       const sig = dp < 0 ? jc.sigUp : jc.sigDown;
-      const g = Math.exp(-0.5 * (dp / sig) * (dp / sig));
+      const norm = Math.abs(dp) / sig;
+      const g = dp < 0
+        ? Math.exp(-0.5 * Math.pow(norm, 2.15))
+        : Math.exp(-0.5 * Math.pow(norm, 1.85));
       dy += jc.height * g;
-      if (Math.abs(dp) < 0.0065) jumpCrestFlags[i] = 1;
+      if (Math.abs(dp) < 0.0068) {
+        jumpCrestFlags[i] = 1;
+        const typeCode = jc.kind === 'big' ? 2 : (jc.kind === 'double' ? 3 : (jc.kind === 'blind_corner' ? 4 : 1));
+        if (typeCode > jumpCrestTypes[i]) jumpCrestTypes[i] = typeCode;
+      }
     }
     for (let w = 0; w < whoopsZones.length; w++) {
       const wz = whoopsZones[w];
@@ -547,7 +598,22 @@ function applySeededElevation(spacedPoints, closed, rng, startIdx, finishIdx) {
     spacedPoints[i].y = rawY[i] + dy;
   }
 
-  return { jumpCrests, whoopsZones, jumpCrestFlags };
+  // Keep longitudinal slope within drivable rally envelope (<= 17.5%, well under ±0.24 rad clamp)
+  const maxJumpGrade = 0.175;
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 1; i < N; i++) {
+      const ds = Math.max(1.0, Math.hypot(
+        spacedPoints[i].x - spacedPoints[i - 1].x,
+        spacedPoints[i].z - spacedPoints[i - 1].z
+      ));
+      const maxDy = ds * maxJumpGrade;
+      const dy = spacedPoints[i].y - spacedPoints[i - 1].y;
+      if (dy > maxDy) spacedPoints[i].y = spacedPoints[i - 1].y + maxDy;
+      else if (dy < -maxDy) spacedPoints[i].y = spacedPoints[i - 1].y - maxDy;
+    }
+  }
+
+  return { jumpCrests, whoopsZones, jumpCrestFlags, jumpCrestTypes };
 }
 
 /**
@@ -621,7 +687,7 @@ export function generateTrackLayout(rawSeed = 'HARVEST-84', mode = 'circuit') {
 
   // Apply 3D elevation + asymmetric jump crests + whoops
   const elevRng = createSeededRng(seed, `elev:${trackMode}`);
-  const { jumpCrests, whoopsZones, jumpCrestFlags } = applySeededElevation(
+  const { jumpCrests, whoopsZones, jumpCrestFlags, jumpCrestTypes } = applySeededElevation(
     spacedPoints,
     closed,
     elevRng,
@@ -741,6 +807,7 @@ export function generateTrackLayout(rawSeed = 'HARVEST-84', mode = 'circuit') {
     jumpCrests,
     whoopsZones,
     jumpCrestFlags,
+    jumpCrestTypes,
     bounds: { minX, maxX, minZ, maxZ, minY, maxY },
     telemetry: {
       seed,

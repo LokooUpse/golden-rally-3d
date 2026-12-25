@@ -12,6 +12,16 @@ import { buildFarmBarnHero } from './hero/FarmBarnHero.js';
 import { buildFarmWindmillHero } from './hero/FarmWindmillHero.js';
 import { buildCartoonTractorHero } from './hero/CartoonTractorHero.js';
 import { buildHaystackHero, buildHayBaleHero } from './hero/HayPropsHero.js';
+import {
+  buildContinuousRanchFenceHero,
+  buildRallyBollardHero,
+  buildFestivalFlagPoleHero,
+} from './hero/TracksideInfraHero.js';
+import {
+  buildCountrysideInstancedFoliageHero,
+  buildRoadsideGrassTuftsHero,
+  buildScenicMountainBackdropHero,
+} from './hero/NatureFoliageHero.js';
 
 const _animatedWindmills = [];
 const _animatedBirds = [];
@@ -31,21 +41,84 @@ const _atmoUniforms = {
   uAtmoBaseHeight: { value: 4.0 },
 };
 
-export function setWorldAtmoPreset(isSunset, sunDirVec = null) {
-  if (isSunset) {
-    _atmoUniforms.uAtmoNearColor.value.setHex(0xf2a25c);
-    _atmoUniforms.uAtmoFarColor.value.setHex(0x88526e);
-    _atmoUniforms.uAtmoSunColor.value.setHex(0xffc66e);
-    _atmoUniforms.uAtmoDensity.value = 0.00195;
-    _atmoUniforms.uAtmoHeightFalloff.value = 0.026;
-  } else {
-    _atmoUniforms.uAtmoNearColor.value.setHex(0xf3dfba);
-    _atmoUniforms.uAtmoFarColor.value.setHex(0xbcdbf2);
-    _atmoUniforms.uAtmoSunColor.value.setHex(0xffe4a8);
-    _atmoUniforms.uAtmoDensity.value = 0.00145;
-    _atmoUniforms.uAtmoHeightFalloff.value = 0.022;
-  }
+export const ATMO_MOOD_IDS = ['golden', 'noon', 'twilight'];
+
+export function normalizeAtmoMood(moodOrBool) {
+  if (typeof moodOrBool === 'boolean') return moodOrBool ? 'golden' : 'noon';
+  if (typeof moodOrBool === 'string' && ATMO_MOOD_IDS.includes(moodOrBool)) return moodOrBool;
+  return 'golden';
+}
+
+export const WORLD_ATMO_PRESETS = {
+  golden: {
+    zenith: '#2a184b',
+    midSky: '#b84b5c',
+    horizon: '#ff9e4a',
+    sunColor: '#ffd982',
+    sunDir: [0.55, 0.24, 0.45],
+    starAmount: 0.14,
+    celBandMix: 0.34,
+    cloudTop: 0xffe6bd,
+    cloudBottom: 0xd9806b,
+    cloudInk: 0x3b223d,
+    roadSkyReflect: 0xffb470,
+    roadSunSpec: 0xffd27a,
+    atmoNear: 0xf2a25c,
+    atmoFar: 0x88526e,
+    atmoSun: 0xffc66e,
+    atmoDensity: 0.00195,
+    atmoHeightFalloff: 0.026,
+  },
+  noon: {
+    zenith: '#1a84ed',
+    midSky: '#5cc4ff',
+    horizon: '#fff3cc',
+    sunColor: '#fff9d6',
+    sunDir: [0.48, 0.62, -0.52],
+    starAmount: 0.0,
+    celBandMix: 0.28,
+    cloudTop: 0xffffff,
+    cloudBottom: 0xbfe2fa,
+    cloudInk: 0x334d69,
+    roadSkyReflect: 0xbce0ff,
+    roadSunSpec: 0xfff4d4,
+    atmoNear: 0xf3dfba,
+    atmoFar: 0xbcdbf2,
+    atmoSun: 0xffe4a8,
+    atmoDensity: 0.00145,
+    atmoHeightFalloff: 0.022,
+  },
+  twilight: {
+    zenith: '#0f1035',
+    midSky: '#3b2466',
+    horizon: '#e86872',
+    sunColor: '#ff966b',
+    sunDir: [0.58, 0.10, 0.42],
+    starAmount: 1.0,
+    celBandMix: 0.38,
+    cloudTop: 0xc287ba,
+    cloudBottom: 0x3f295c,
+    cloudInk: 0x161129,
+    roadSkyReflect: 0x7c54a8,
+    roadSunSpec: 0xff9e75,
+    atmoNear: 0x6a437a,
+    atmoFar: 0x261d4a,
+    atmoSun: 0xff8a6b,
+    atmoDensity: 0.00225,
+    atmoHeightFalloff: 0.024,
+  },
+};
+
+export function setWorldAtmoPreset(moodOrBool, sunDirVec = null) {
+  const mood = normalizeAtmoMood(moodOrBool);
+  const p = WORLD_ATMO_PRESETS[mood];
+  _atmoUniforms.uAtmoNearColor.value.setHex(p.atmoNear);
+  _atmoUniforms.uAtmoFarColor.value.setHex(p.atmoFar);
+  _atmoUniforms.uAtmoSunColor.value.setHex(p.atmoSun);
+  _atmoUniforms.uAtmoDensity.value = p.atmoDensity;
+  _atmoUniforms.uAtmoHeightFalloff.value = p.atmoHeightFalloff;
   if (sunDirVec) _atmoUniforms.uAtmoSunDir.value.copy(sunDirVec).normalize();
+  return mood;
 }
 
 function _patchAerialHaze(mat) {
@@ -291,12 +364,14 @@ export function createToonGradientMap() {
  */
 export function createGoldenHarvestSkyDome() {
   const uniforms = {
-    uZenith: { value: new THREE.Color('#1d86ec') },
-    uMidSky: { value: new THREE.Color('#63c5ff') },
-    uHorizon: { value: new THREE.Color('#fff2c9') },
-    uSunDir: { value: new THREE.Vector3(0.48, 0.62, -0.52).normalize() },
-    uSunColor: { value: new THREE.Color('#fff9d6') },
+    uZenith: { value: new THREE.Color('#2a184b') },
+    uMidSky: { value: new THREE.Color('#b84b5c') },
+    uHorizon: { value: new THREE.Color('#ff9e4a') },
+    uSunDir: { value: new THREE.Vector3(0.55, 0.24, 0.45).normalize() },
+    uSunColor: { value: new THREE.Color('#ffd982') },
     uTime: { value: 0.0 },
+    uStarAmount: { value: 0.14 },
+    uCelBandMix: { value: 0.34 },
   };
 
   const material = new THREE.ShaderMaterial({
@@ -318,20 +393,30 @@ export function createGoldenHarvestSkyDome() {
       uniform vec3 uSunDir;
       uniform vec3 uSunColor;
       uniform float uTime;
+      uniform float uStarAmount;
+      uniform float uCelBandMix;
       varying vec3 vDir;
+
+      float skyHash(vec2 p) {
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+      }
+
       void main() {
         vec3 d = normalize(vDir);
         float h = clamp(d.y, 0.0, 1.0);
-        vec3 col = mix(uHorizon, uMidSky, smoothstep(0.0, 0.24, h));
-        col = mix(col, uZenith, smoothstep(0.20, 0.78, h));
+        // Cartoon cel-banded sky gradient blended smoothly with painter ramp
+        float hCel = floor(h * 7.0 + 0.5) / 7.0;
+        float hBlend = mix(h, hCel, uCelBandMix);
+        vec3 col = mix(uHorizon, uMidSky, smoothstep(0.0, 0.26, hBlend));
+        col = mix(col, uZenith, smoothstep(0.22, 0.78, hBlend));
         vec3 sDir = normalize(uSunDir);
         float cosT = max(dot(d, sDir), 0.0001);
         float sunUp = smoothstep(-0.08, 0.18, sDir.y);
 
-        float horizonBand = 1.0 - smoothstep(0.0, 0.22, h);
+        float horizonBand = 1.0 - smoothstep(0.0, 0.24, h);
         float sunHazeBias = 0.32 + cosT * cosT * 0.68;
         vec3 warmHaze = mix(uHorizon, vec3(1.0, 0.91, 0.68), 0.50);
-        col = mix(col, warmHaze, horizonBand * sunHazeBias * 0.34 * sunUp);
+        col = mix(col, warmHaze, horizonBand * sunHazeBias * 0.36 * sunUp);
 
         vec3 delta = d - sDir * cosT;
         vec3 dN = delta / max(length(delta), 0.001);
@@ -339,11 +424,26 @@ export function createGoldenHarvestSkyDome() {
         float rB = cos(dN.y * 8.5 - dN.z * 6.0 - uTime * 0.12) * 0.5 + 0.5;
         float rayPat = smoothstep(0.42, 0.88, rA * 0.6 + rB * 0.4);
         float rayCone = smoothstep(0.68, 0.96, cosT) * (1.0 - smoothstep(0.986, 0.996, cosT));
-        float beams = rayPat * rayCone * smoothstep(-0.02, 0.14, d.y) * 0.26;
+        float beams = rayPat * rayCone * smoothstep(-0.02, 0.14, d.y) * 0.30;
 
-        float halo = smoothstep(0.88, 0.992, cosT) * 0.30 + pow(cosT, 10.0) * 0.22;
-        float disc = smoothstep(0.9958, 0.9978, cosT) * 1.45;
+        float halo = smoothstep(0.88, 0.992, cosT) * 0.32 + pow(cosT, 10.0) * 0.24;
+        float disc = smoothstep(0.9945, 0.9972, cosT) * 1.48;
         col += uSunColor * (halo + disc + beams) * sunUp;
+
+        // Crisp stylized twinkling twilight stars in upper sky dome
+        if (uStarAmount > 0.01 && h > 0.16) {
+          vec2 sUv = d.xz / (h + 0.35);
+          vec2 cell = floor(sUv * 26.0);
+          vec2 f = fract(sUv * 26.0) - 0.5;
+          float rnd = skyHash(cell);
+          if (rnd > 0.91) {
+            float tw = 0.55 + 0.45 * sin(uTime * (2.6 + rnd * 4.5) + rnd * 40.0);
+            float starDot = smoothstep(0.16, 0.02, length(f)) * tw;
+            float elevMask = smoothstep(0.16, 0.42, h);
+            vec3 starCol = mix(vec3(1.0, 0.95, 0.82), vec3(0.76, 0.92, 1.0), fract(rnd * 13.7));
+            col += starCol * starDot * elevMask * uStarAmount * 1.15;
+          }
+        }
         gl_FragColor = vec4(col, 1.0);
       }
     `,
@@ -411,7 +511,25 @@ export function createGoldenHarvestClouds() {
     clouds.push({ grp: cGrp, ox: cx, oy: cy, oz: cz, speed: 1.4 + (i % 4) * 0.55 });
   }
 
+  const _cTop = new THREE.Color();
+  const _cBot = new THREE.Color();
+  const _cMix = new THREE.Color();
   group.userData.cloudMat = cloudMat;
+  group.userData.inkMat = inkMat;
+  group.userData.setMoodColors = (topHex, botHex, inkHex) => {
+    _cTop.setHex(topHex);
+    _cBot.setHex(botHex);
+    const colAttr = puffGeo.attributes.color;
+    for (let i = 0; i < posAttr.count; i++) {
+      const y = posAttr.getY(i);
+      const t = Math.max(0, Math.min(1, (y + 0.85) / 1.5));
+      _cMix.copy(_cBot).lerp(_cTop, t);
+      colAttr.setXYZ(i, _cMix.r, _cMix.g, _cMix.b);
+    }
+    colAttr.needsUpdate = true;
+    cloudMat.color.setHex(0xffffff);
+    if (inkHex !== undefined) inkMat.color.setHex(inkHex);
+  };
   group.userData.update = (timeSec, playerPos) => {
     const px = playerPos ? playerPos.x : 0;
     const pz = playerPos ? playerPos.z : 0;
@@ -1244,603 +1362,74 @@ export function buildWoodFenceSection(length = 4.5) {
  *  - Periodic diagonal ranch cross-bracing (first/last bay + every 3rd bay) & subtle organic hand-built tilt
  */
 export function buildContinuousRanchFence(points) {
-  const g = new THREE.Group();
-  if (!points || points.length < 2) return g;
-  const M = getMats();
-
-  const postGeo = new THREE.BoxGeometry(0.24, 1.38, 0.24);
-  const footGeo = new THREE.BoxGeometry(0.32, 0.16, 0.32);
-  const collarGeo = new THREE.BoxGeometry(0.30, 0.06, 0.30);
-  const capGeo = new THREE.BoxGeometry(0.23, 0.07, 0.23);
-  const railGeo = new THREE.BoxGeometry(0.11, 0.17, 1.0);
-  const braceGeo = new THREE.BoxGeometry(0.08, 0.11, 1.0);
-  const boltGeo = new THREE.BoxGeometry(0.28, 0.055, 0.065);
-
-  const railHeights = [0.44, 0.94];
-
-  for (let i = 0; i < points.length; i++) {
-    const p = points[i];
-    // Compute local tangent yaw so posts & bolt heads align cleanly with the curve
-    const pPrev = points[Math.max(0, i - 1)];
-    const pNext = points[Math.min(points.length - 1, i + 1)];
-    const postYaw = Math.atan2(pNext.x - pPrev.x, pNext.z - pPrev.z);
-
-    // Subtle organic hand-built variation (±1.8 deg tilt, ±3 cm height)
-    const tiltZ = Math.sin(i * 2.37 + p.x * 0.3) * 0.032;
-    const tiltX = Math.cos(i * 1.91 + p.z * 0.3) * 0.022;
-    const hVar = Math.sin(i * 3.13) * 0.03;
-
-    const postGroup = new THREE.Group();
-    postGroup.position.set(p.x, p.y, p.z);
-    postGroup.rotation.order = 'YXZ';
-    postGroup.rotation.y = postYaw;
-
-    // Ground stone/earth footing block
-    const foot = addOutlined(postGroup, footGeo, M.postFooting, 1.08);
-    foot.position.set(0, 0.05, 0);
-
-    // Tilted timber post + two-tier beveled cap + iron bolts
-    const timber = new THREE.Group();
-    timber.rotation.set(tiltX, 0, tiltZ);
-
-    const post = addOutlined(timber, postGeo, M.woodWarm, 1.09);
-    post.position.set(0, 0.56 + hVar * 0.5, 0);
-
-    const collar = addOutlined(timber, collarGeo, M.woodDark, 1.08);
-    collar.position.set(0, 1.25 + hVar, 0);
-
-    const cap = addOutlined(timber, capGeo, M.woodDark, 1.09);
-    cap.position.set(0, 1.31 + hVar, 0);
-
-    // Wrought-iron rail-mounting bolts on both sides of the post
-    for (const ry of railHeights) {
-      const bolt = new THREE.Mesh(boltGeo, M.ironBolt);
-      bolt.position.set(0, ry, 0);
-      timber.add(bolt);
-    }
-
-    postGroup.add(timber);
-    g.add(postGroup);
-
-    if (i < points.length - 1) {
-      const q = points[i + 1];
-      const dx = q.x - p.x;
-      const dy = q.y - p.y;
-      const dz = q.z - p.z;
-      const horizLen = Math.hypot(dx, dz);
-      const segLen = Math.hypot(dx, dy, dz);
-      if (segLen < 0.2) continue;
-
-      const yaw = Math.atan2(dx, dz);
-      const pitch = -Math.atan2(dy, Math.max(0.001, horizLen));
-      const mx = (p.x + q.x) * 0.5;
-      const my = (p.y + q.y) * 0.5;
-      const mz = (p.z + q.z) * 0.5;
-
-      // Two continuous outlined honey-oak horizontal rails
-      for (const ry of railHeights) {
-        const railHolder = new THREE.Group();
-        railHolder.position.set(mx, my + ry, mz);
-        railHolder.rotation.order = 'YXZ';
-        railHolder.rotation.y = yaw;
-        railHolder.rotation.x = pitch;
-
-        const rMesh = new THREE.Mesh(railGeo, M.woodWarm);
-        rMesh.scale.set(1, 1, segLen + 0.08);
-        rMesh.castShadow = false;
-        rMesh.receiveShadow = true;
-        railHolder.add(rMesh);
-
-        const rOut = new THREE.Mesh(railGeo, M.ink);
-        rOut.scale.set(1.24, 1.22, segLen + 0.12);
-        railHolder.add(rOut);
-
-        g.add(railHolder);
-      }
-
-      // Diagonal ranch cross-brace on first, last, and every 3rd bay for authentic countryside craft!
-      const isBracedBay = (i === 0) || (i === points.length - 2) || (i % 3 === 1);
-      if (isBracedBay && segLen > 1.2) {
-        const flipDir = (i % 2 === 0) ? 1 : -1;
-        const y0 = (flipDir > 0 ? 0.36 : 0.96);
-        const y1 = (flipDir > 0 ? 0.96 : 0.36);
-        const bdy = (q.y + y1) - (p.y + y0);
-        const bLen = Math.hypot(dx, bdy, dz);
-        const bPitch = -Math.atan2(bdy, Math.max(0.001, horizLen));
-
-        const braceHolder = new THREE.Group();
-        braceHolder.position.set(mx, (p.y + y0 + q.y + y1) * 0.5, mz);
-        braceHolder.rotation.order = 'YXZ';
-        braceHolder.rotation.y = yaw;
-        braceHolder.rotation.x = bPitch;
-
-        const bMesh = new THREE.Mesh(braceGeo, M.woodBrace);
-        bMesh.scale.set(1, 1, Math.max(0.4, bLen - 0.18));
-        bMesh.castShadow = false;
-        bMesh.receiveShadow = true;
-        braceHolder.add(bMesh);
-
-        const bOut = new THREE.Mesh(braceGeo, M.ink);
-        bOut.scale.set(1.28, 1.26, Math.max(0.4, bLen - 0.14));
-        braceHolder.add(bOut);
-
-        g.add(braceHolder);
-      }
-    }
-  }
-  return g;
+  return buildContinuousRanchFenceHero(points, {
+    M: getMats(),
+    gradMap: createToonGradientMap(),
+    addOutlined,
+  });
 }
+
 /**
  * Build Instanced Outlined Cartoon Trees, Bushes, Sunflowers & Swaying Golden Wheat Fields!
  * Ultra-fast: entire countryside foliage in just ~8 draw calls!
  */
 export function buildCountrysideInstancedFoliage(treeSpots, bushSpots, sunflowerSpots, wheatSpots) {
-  const root = new THREE.Group();
-  root.name = 'CountrysideInstancedFoliage';
-  const M = getMats();
-  const dummy = new THREE.Object3D();
-  const col = new THREE.Color();
-
-  // 1. Puffy Outlined Cartoon Trees (exact FarmWorld.js multi-sphere crown!)
-  if (treeSpots.length > 0) {
-    const trunkGeo = new THREE.CylinderGeometry(0.38, 0.64, 4.0, 7);
-    const trunkInst = new THREE.InstancedMesh(trunkGeo, M.woodDark, treeSpots.length);
-    const trunkOut = new THREE.InstancedMesh(trunkGeo, M.ink, treeSpots.length);
-    trunkInst.castShadow = true;
-    trunkInst.receiveShadow = true;
-
-    const puffGeo = new THREE.DodecahedronGeometry(2.25, 0);
-    const leafInst = new THREE.InstancedMesh(puffGeo, M.leafBase, treeSpots.length * 3);
-    const leafOut = new THREE.InstancedMesh(puffGeo, M.ink, treeSpots.length * 3);
-    leafInst.castShadow = true;
-    leafInst.receiveShadow = true;
-
-    const leafPalette = [0x4ca63c, 0x5ab844, 0x3e9436, 0x6ec248];
-    let li = 0;
-    for (let i = 0; i < treeSpots.length; i++) {
-      const t = treeSpots[i];
-      dummy.position.set(t.x, t.y + 1.45 * t.s, t.z);
-      dummy.rotation.set(0, t.rot, 0);
-      dummy.scale.set(t.s, t.s, t.s);
-      dummy.updateMatrix();
-      trunkInst.setMatrixAt(i, dummy.matrix);
-      dummy.scale.set(t.s * 1.12, t.s * 1.03, t.s * 1.12);
-      dummy.updateMatrix();
-      trunkOut.setMatrixAt(i, dummy.matrix);
-
-      const offsets = [
-        [0, 5.0, 0, 1.05],
-        [-1.3, 4.15, 0.72, 0.80],
-        [1.22, 4.25, -0.68, 0.84],
-      ];
-      col.setHex(leafPalette[i % leafPalette.length]);
-      const cosR = Math.cos(t.rot);
-      const sinR = Math.sin(t.rot);
-      for (const [ox, oy, oz, os] of offsets) {
-        dummy.position.set(t.x + (ox * cosR - oz * sinR) * t.s, t.y + oy * t.s, t.z + (ox * sinR + oz * cosR) * t.s);
-        dummy.rotation.set(0, t.rot + li * 0.7, 0);
-        dummy.scale.set(os * t.s, os * t.s * 0.88, os * t.s);
-        dummy.updateMatrix();
-        leafInst.setMatrixAt(li, dummy.matrix);
-        leafInst.setColorAt(li, col);
-        dummy.scale.set(os * t.s * 1.07, os * t.s * 0.94, os * t.s * 1.07);
-        dummy.updateMatrix();
-        leafOut.setMatrixAt(li, dummy.matrix);
-        li++;
-      }
-    }
-    trunkInst.instanceMatrix.needsUpdate = true;
-    trunkOut.instanceMatrix.needsUpdate = true;
-    leafInst.instanceMatrix.needsUpdate = true;
-    if (leafInst.instanceColor) leafInst.instanceColor.needsUpdate = true;
-    leafOut.instanceMatrix.needsUpdate = true;
-    root.add(trunkInst, trunkOut, leafInst, leafOut);
-  }
-
-  // 2. Multi-Lobe Textured Cartoon Bushes with Cheerful Blossoms & Berries!
-  if (bushSpots.length > 0) {
-    const bushGeo = new THREE.DodecahedronGeometry(1.0, 0);
-    const lobesPerBush = 4;
-    const bushInst = new THREE.InstancedMesh(bushGeo, M.bushGreen, bushSpots.length * lobesPerBush);
-    const bushOut = new THREE.InstancedMesh(bushGeo, M.ink, bushSpots.length * lobesPerBush);
-    bushInst.castShadow = false;
-    bushInst.receiveShadow = true;
-
-    const berryGeo = new THREE.SphereGeometry(0.11, 6, 5);
-    const berriesPerBush = 6;
-    const berryInst = new THREE.InstancedMesh(berryGeo, M.bushBerry, bushSpots.length * berriesPerBush);
-    const bushTints = [0xe8ffd8, 0xd4f7c4, 0xf2ffdc, 0xc9f0b8];
-    const berryPalette = [0xff4d5a, 0xfff3b0, 0xff8c42, 0xfff8dc];
-
-    const lobeDefs = [
-      [ 0.00, 0.72,  0.00, 1.05, 0.86, 1.02],
-      [-0.74, 0.48,  0.28, 0.76, 0.64, 0.74],
-      [ 0.72, 0.50, -0.22, 0.78, 0.66, 0.76],
-      [ 0.10, 0.46,  0.68, 0.68, 0.56, 0.66],
-    ];
-    const berryDefs = [
-      [-0.56, 1.18,  0.64],
-      [ 0.58, 1.14,  0.62],
-      [ 0.04, 1.50,  0.38],
-      [-0.98, 0.88,  0.68],
-      [ 0.96, 0.90,  0.32],
-      [ 0.14, 0.82,  1.26],
-    ];
-
-    let bi = 0;
-    let bri = 0;
-    for (let i = 0; i < bushSpots.length; i++) {
-      const b = bushSpots[i];
-      const rotY = i * 1.37;
-      const cosR = Math.cos(rotY);
-      const sinR = Math.sin(rotY);
-      col.setHex(bushTints[i % bushTints.length]);
-
-      for (const [lx, ly, lz, sx, sy, sz] of lobeDefs) {
-        const wx = b.x + (lx * cosR - lz * sinR) * b.s;
-        const wz = b.z + (lx * sinR + lz * cosR) * b.s;
-        dummy.position.set(wx, b.y + ly * b.s, wz);
-        dummy.rotation.set(0, rotY + bi * 0.5, 0);
-        dummy.scale.set(b.s * sx, b.s * sy, b.s * sz);
-        dummy.updateMatrix();
-        bushInst.setMatrixAt(bi, dummy.matrix);
-        bushInst.setColorAt(bi, col);
-
-        dummy.scale.set(b.s * sx * 1.08, b.s * sy * 1.09, b.s * sz * 1.08);
-        dummy.updateMatrix();
-        bushOut.setMatrixAt(bi, dummy.matrix);
-        bi++;
-      }
-
-      col.setHex(berryPalette[i % berryPalette.length]);
-      for (const [bx, by, bz] of berryDefs) {
-        const wx = b.x + (bx * cosR - bz * sinR) * b.s;
-        const wz = b.z + (bx * sinR + bz * cosR) * b.s;
-        dummy.position.set(wx, b.y + by * b.s, wz);
-        dummy.rotation.set(0, 0, 0);
-        dummy.scale.setScalar(b.s * (0.85 + (bri % 3) * 0.18));
-        dummy.updateMatrix();
-        berryInst.setMatrixAt(bri, dummy.matrix);
-        berryInst.setColorAt(bri, col);
-        bri++;
-      }
-    }
-    bushInst.instanceMatrix.needsUpdate = true;
-    if (bushInst.instanceColor) bushInst.instanceColor.needsUpdate = true;
-    bushOut.instanceMatrix.needsUpdate = true;
-    berryInst.instanceMatrix.needsUpdate = true;
-    if (berryInst.instanceColor) berryInst.instanceColor.needsUpdate = true;
-    root.add(bushInst, bushOut, berryInst);
-  }
-
-  // 3. Detailed Sculpted Golden Sunflowers (Curved Stem + 3 Broad Leaves + 18 Radial Petals + Seed Spiral Core!)
-  if (sunflowerSpots.length > 0) {
-    const stemLeavesGeo = buildSunflowerStemAndLeavesGeo();
-    const petalsGeo = buildSunflowerPetalsGeo();
-    const coreGeo = new THREE.SphereGeometry(0.25, 10, 8);
-    coreGeo.scale(1.0, 1.0, 0.42);
-    const calyxGeo = new THREE.CylinderGeometry(0.27, 0.12, 0.14, 9);
-    calyxGeo.rotateX(Math.PI / 2);
-
-    const stemInst = new THREE.InstancedMesh(stemLeavesGeo, M.stemGreen, sunflowerSpots.length);
-    const petalsInst = new THREE.InstancedMesh(petalsGeo, M.sunflowerPetal, sunflowerSpots.length);
-    const coreInst = new THREE.InstancedMesh(coreGeo, M.sunflowerCore, sunflowerSpots.length);
-    const calyxInst = new THREE.InstancedMesh(calyxGeo, M.stemGreen, sunflowerSpots.length);
-    const coreOut = new THREE.InstancedMesh(coreGeo, M.ink, sunflowerSpots.length);
-    stemInst.castShadow = false;
-    petalsInst.castShadow = false;
-
-    for (let i = 0; i < sunflowerSpots.length; i++) {
-      const sf = sunflowerSpots[i];
-      const cosR = Math.cos(sf.rot);
-      const sinR = Math.sin(sf.rot);
-
-      dummy.position.set(sf.x, sf.y, sf.z);
-      dummy.rotation.set(0, sf.rot, 0);
-      dummy.scale.setScalar(sf.s);
-      dummy.updateMatrix();
-      stemInst.setMatrixAt(i, dummy.matrix);
-
-      const hx = sf.x + sinR * 0.08 * sf.s;
-      const hy = sf.y + 1.88 * sf.s;
-      const hz = sf.z + cosR * 0.08 * sf.s;
-      dummy.position.set(hx, hy, hz);
-      dummy.rotation.order = 'YXZ';
-      dummy.rotation.set(-0.22, sf.rot, ((i % 3) - 1) * 0.08);
-      dummy.scale.setScalar(sf.s);
-      dummy.updateMatrix();
-      petalsInst.setMatrixAt(i, dummy.matrix);
-      coreInst.setMatrixAt(i, dummy.matrix);
-
-      dummy.position.set(hx - sinR * 0.08 * sf.s, hy - 0.02 * sf.s, hz - cosR * 0.08 * sf.s);
-      dummy.updateMatrix();
-      calyxInst.setMatrixAt(i, dummy.matrix);
-
-      dummy.position.set(hx, hy, hz);
-      dummy.scale.setScalar(sf.s * 1.12);
-      dummy.updateMatrix();
-      coreOut.setMatrixAt(i, dummy.matrix);
-    }
-    stemInst.instanceMatrix.needsUpdate = true;
-    petalsInst.instanceMatrix.needsUpdate = true;
-    coreInst.instanceMatrix.needsUpdate = true;
-    calyxInst.instanceMatrix.needsUpdate = true;
-    coreOut.instanceMatrix.needsUpdate = true;
-    root.add(stemInst, petalsInst, coreInst, calyxInst, coreOut);
-  }
-
-  // 4. Sculpted Golden Harvest Wheat Sheaves + Cheerful Wildflowers (ZERO CONES!)
-  if (wheatSpots.length > 0) {
-    const wheatGeo = buildSculptedWheatClusterGeometry();
-    const wheatInst = new THREE.InstancedMesh(wheatGeo, M.wheatGold, wheatSpots.length);
-    wheatInst.receiveShadow = true;
-    const wheatPalette = [0xfff5d6, 0xffe9b0, 0xfff8e0, 0xf7df9a];
-    for (let i = 0; i < wheatSpots.length; i++) {
-      const w = wheatSpots[i];
-      dummy.position.set(w.x, w.y, w.z);
-      dummy.rotation.set((i % 3 - 1) * 0.06, w.rot, ((i * 7) % 3 - 1) * 0.06);
-      dummy.scale.set(w.s * 1.25, w.s * (0.95 + (i % 3) * 0.14), w.s * 1.25);
-      dummy.updateMatrix();
-      wheatInst.setMatrixAt(i, dummy.matrix);
-      col.setHex(wheatPalette[i % wheatPalette.length]);
-      wheatInst.setColorAt(i, col);
-    }
-    wheatInst.instanceMatrix.needsUpdate = true;
-    if (wheatInst.instanceColor) wheatInst.instanceColor.needsUpdate = true;
-    root.add(wheatInst);
-    root.userData.wheatInst = wheatInst;
-
-    // Scatter cheerful cartoon meadow wildflowers (red poppies, blue cornflowers, white daisies)
-    const flowerCount = Math.min(760, Math.floor(wheatSpots.length / 3));
-    if (flowerCount > 0) {
-      const flGeo = new THREE.DodecahedronGeometry(0.18, 0);
-      const flMat = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: createToonGradientMap() });
-      const flInst = new THREE.InstancedMesh(flGeo, flMat, flowerCount);
-      const flColors = [0xff4d4f, 0x3b82f6, 0xfff7d6, 0xffd22b];
-      for (let i = 0; i < flowerCount; i++) {
-        const w = wheatSpots[(i * 4) % wheatSpots.length];
-        dummy.position.set(w.x + ((i % 3) - 1) * 0.45, w.y + 0.55 * w.s, w.z + (((i * 5) % 3) - 1) * 0.45);
-        dummy.rotation.set(0, i * 1.2, 0);
-        dummy.scale.set(1.15, 0.55, 1.15);
-        dummy.updateMatrix();
-        flInst.setMatrixAt(i, dummy.matrix);
-        col.setHex(flColors[i % flColors.length]);
-        flInst.setColorAt(i, col);
-      }
-      flInst.instanceMatrix.needsUpdate = true;
-      if (flInst.instanceColor) flInst.instanceColor.needsUpdate = true;
-      root.add(flInst);
-    }
-  }
-
-  return root;
+  return buildCountrysideInstancedFoliageHero(treeSpots, bushSpots, sunflowerSpots, wheatSpots, {
+    M: getMats(),
+    gradMap: createToonGradientMap(),
+    windUniform: _windUniform,
+  });
 }
 
 /**
  * 3D Stylized Cartoon Grass Tufts hugging the road-to-meadow seam (1 InstancedMesh = 1 draw call!)
  */
 export function buildRoadsideGrassTufts(tuftSpots) {
-  if (!tuftSpots || tuftSpots.length === 0) return new THREE.Group();
-  const root = new THREE.Group();
-  const positions = [];
-  const normals = [];
-  const uvs = [];
-  const indices = [];
-  let vOff = 0;
-
-  // 11 gracefully arching 3-segment cartoon grass blades per clump (lush, rounded, ZERO stiff spikes!)
-  const blades = [
-    { ang: 0.00, h: 0.64, lean: 0.34, w: 0.085, off: 0.05 },
-    { ang: 0.58, h: 0.50, lean: 0.42, w: 0.075, off: 0.11 },
-    { ang: 1.18, h: 0.60, lean: 0.36, w: 0.082, off: 0.06 },
-    { ang: 1.76, h: 0.46, lean: 0.44, w: 0.072, off: 0.12 },
-    { ang: 2.34, h: 0.58, lean: 0.35, w: 0.080, off: 0.07 },
-    { ang: 2.94, h: 0.52, lean: 0.40, w: 0.078, off: 0.10 },
-    { ang: 3.52, h: 0.62, lean: 0.33, w: 0.084, off: 0.05 },
-    { ang: 4.10, h: 0.48, lean: 0.43, w: 0.074, off: 0.12 },
-    { ang: 4.70, h: 0.56, lean: 0.37, w: 0.080, off: 0.08 },
-    { ang: 5.28, h: 0.44, lean: 0.45, w: 0.070, off: 0.13 },
-    { ang: 5.82, h: 0.68, lean: 0.22, w: 0.076, off: 0.02 },
-  ];
-
-  const rings = [
-    { t: 0.00, yFrac: 0.00, bendFrac: 0.00, wFrac: 1.00 },
-    { t: 0.42, yFrac: 0.48, bendFrac: 0.24, wFrac: 0.80 },
-    { t: 0.78, yFrac: 0.84, bendFrac: 0.64, wFrac: 0.46 },
-    { t: 1.00, yFrac: 1.00, bendFrac: 1.00, wFrac: 0.06 },
-  ];
-
-  for (const bl of blades) {
-    const dx = Math.cos(bl.ang);
-    const dz = Math.sin(bl.ang);
-    const sx = -dz;
-    const sz = dx;
-    const b0 = vOff;
-    for (const rg of rings) {
-      const dist = bl.off + bl.lean * rg.bendFrac;
-      const cx = dx * dist;
-      const cz = dz * dist;
-      const cy = bl.h * rg.yFrac;
-      const hw = bl.w * rg.wFrac;
-      positions.push(cx - sx * hw, cy, cz - sz * hw);
-      normals.push(dx * 0.25, 0.94, dz * 0.25);
-      uvs.push(0.05, rg.t);
-      positions.push(cx + sx * hw, cy, cz + sz * hw);
-      normals.push(dx * 0.25, 0.94, dz * 0.25);
-      uvs.push(0.95, rg.t);
-      vOff += 2;
-    }
-    for (let k = 0; k < rings.length - 1; k++) {
-      const a = b0 + k * 2;
-      indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
-    }
-  }
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geo.setIndex(indices);
-  geo.computeVertexNormals();
-
-  const mat = new THREE.MeshToonMaterial({
-    color: 0xffffff,
-    map: createGrassBladeTexture(128),
-    gradientMap: createToonGradientMap(),
-    side: THREE.DoubleSide,
+  return buildRoadsideGrassTuftsHero(tuftSpots, {
+    gradMap: createToonGradientMap(),
+    windUniform: _windUniform,
+    grassBladeTex: createGrassBladeTexture(128),
   });
-  mat.customProgramCacheKey = () => 'gh-roadside-grass-v1';
-  mat.onBeforeCompile = (shader) => {
-    shader.uniforms.uWindTime = _windUniform;
-    shader.vertexShader = 'uniform float uWindTime;\n' + shader.vertexShader;
-    shader.vertexShader = shader.vertexShader.replace(
-      '#include <begin_vertex>',
-      `#include <begin_vertex>
-      float gPhase = uWindTime * 2.4 + position.x * 1.2;
-      #ifdef USE_INSTANCING
-        gPhase += instanceMatrix[3][0] * 0.22 + instanceMatrix[3][2] * 0.18;
-      #endif
-      float gFlex = max(0.0, position.y) * max(0.0, position.y);
-      transformed.x += sin(gPhase) * 0.11 * gFlex;
-      transformed.z += cos(gPhase * 0.85) * 0.08 * gFlex;`
-    );
-  };
-
-  const isMob = typeof window !== 'undefined' && ('ontouchstart' in window);
-  const stride = isMob ? 2 : 1;
-  const activeSpots = stride > 1 ? tuftSpots.filter((_, idx) => (idx % stride) === 0) : tuftSpots;
-  tuftSpots = activeSpots;
-  const inst = new THREE.InstancedMesh(geo, mat, tuftSpots.length);
-  inst.receiveShadow = true;
-  const dummy = new THREE.Object3D();
-  const col = new THREE.Color();
-  const palette = [0xe6ffd4, 0xd8f8c4, 0xf2ffdc, 0xcff2b8];
-
-  const budCount = Math.ceil(tuftSpots.length / 2);
-  const budGeo = new THREE.SphereGeometry(0.065, 6, 5);
-  const budMat = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: createToonGradientMap() });
-  const budInst = new THREE.InstancedMesh(budGeo, budMat, budCount);
-  const budPalette = [0xfff8d6, 0xffe042, 0xff6b6b, 0x8ec5ff];
-
-  let bi = 0;
-  for (let i = 0; i < tuftSpots.length; i++) {
-    const t = tuftSpots[i];
-    dummy.position.set(t.x, t.y - 0.03, t.z);
-    dummy.rotation.set(0, t.rot, 0);
-    dummy.scale.set(t.s * 1.15, t.s * (0.88 + (i % 4) * 0.14), t.s * 1.15);
-    dummy.updateMatrix();
-    inst.setMatrixAt(i, dummy.matrix);
-    col.setHex(palette[i % palette.length]);
-    inst.setColorAt(i, col);
-
-    if (i % 2 === 0 && bi < budCount) {
-      dummy.position.set(t.x + Math.cos(t.rot) * 0.14 * t.s, t.y + 0.42 * t.s, t.z + Math.sin(t.rot) * 0.14 * t.s);
-      dummy.scale.set(t.s * 1.1, t.s * 0.72, t.s * 1.1);
-      dummy.updateMatrix();
-      budInst.setMatrixAt(bi, dummy.matrix);
-      col.setHex(budPalette[bi % budPalette.length]);
-      budInst.setColorAt(bi, col);
-      bi++;
-    }
-  }
-  inst.instanceMatrix.needsUpdate = true;
-  if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
-  budInst.instanceMatrix.needsUpdate = true;
-  if (budInst.instanceColor) budInst.instanceColor.needsUpdate = true;
-  root.add(inst, budInst);
-  return root;
 }
-/**
- * Outlined Golden Harvest Conical Haystack (matches Preview #2!)
- */
+
 export function buildHaystack(scale = 1.0) {
-  return buildHaystackHero(THREE, { M: getMats(), gradMap: createToonGradientMap(), addOutlined }, scale);
-}
-
-/**
- * Iconic Golden Harvest Green & Yellow Outlined Farm Tractor (parked beside barns & fields!)
- */
-let _tractorMats = null;
-function getTractorMats() {
-  if (_tractorMats) return _tractorMats;
-  const gradMap = createToonGradientMap();
-  _tractorMats = {
-    tractorGreen: new THREE.MeshToonMaterial({ color: 0x2e9e36, gradientMap: gradMap }),
-    rimYellow: new THREE.MeshToonMaterial({ color: 0xffd22b, gradientMap: gradMap }),
-    tireDark: new THREE.MeshToonMaterial({ color: 0x262626, gradientMap: gradMap }),
-    glassBlue: new THREE.MeshToonMaterial({ color: 0x8fd4ff, gradientMap: gradMap }),
-  };
-  return _tractorMats;
+  const M = getMats();
+  return buildHaystackHero(THREE, { scale, M, addOutlined });
 }
 
 export function buildCartoonTractor(scale = 1.0) {
-  return buildCartoonTractorHero(THREE, { M: getMats(), gradMap: createToonGradientMap(), addOutlined }, scale);
+  const M = getMats();
+  return buildCartoonTractorHero(THREE, { scale, M, addOutlined });
 }
 
 /**
  * Crisp Red-and-White Outlined Cartoon Rally Corner Bollard!
  */
 export function buildRallyBollard() {
-  const g = new THREE.Group();
-  const M = getMats();
-  const post = addOutlined(g, new THREE.CylinderGeometry(0.11, 0.13, 1.05, 7), M.creamTrim, 1.12, false);
-  post.position.y = 0.52;
-  const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.125, 0.28, 7), M.barnRed);
-  stripe.position.y = 0.78;
-  stripe.castShadow = false;
-  g.add(stripe);
-  return g;
+  return buildRallyBollardHero({
+    M: getMats(),
+    gradMap: createToonGradientMap(),
+    addOutlined,
+  });
 }
 
 /**
  * Cheerful Rally Festival Flag Pole (Start/Finish & Farmyard accents!)
  */
 export function buildFestivalFlagPole(colorHex = 0xef4444, worldPos = null) {
-  const g = new THREE.Group();
-  const M = getMats();
-  const gradMap = createToonGradientMap();
-  const pole = addOutlined(g, new THREE.CylinderGeometry(0.06, 0.08, 4.4, 6), M.creamTrim, 1.10, false);
-  pole.position.y = 2.2;
-  // Gold finial cap on top of pole
-  const cap = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), M.hayGold);
-  cap.position.y = 4.42;
-  cap.castShadow = false;
-  g.add(cap);
-
-  const flagPivot = new THREE.Group();
-  flagPivot.position.set(0.05, 3.88, 0);
-  g.add(flagPivot);
-
-  const flagMat = new THREE.MeshToonMaterial({ color: colorHex, gradientMap: gradMap, side: THREE.DoubleSide });
-  // Tapered swallowtail rally pennant mesh
-  const flagGeo = new THREE.PlaneGeometry(1.65, 0.76, 6, 2);
-  flagGeo.translate(0.825, 0, 0);
-  const posAttr = flagGeo.attributes.position;
-  for (let i = 0; i < posAttr.count; i++) {
-    const x = posAttr.getX(i);
-    const y = posAttr.getY(i);
-    const t = x / 1.65;
-    posAttr.setY(i, y * (1.0 - t * 0.28));
-    posAttr.setZ(i, Math.sin(t * Math.PI * 1.8) * 0.09);
-  }
-  flagGeo.computeVertexNormals();
-  const flag = new THREE.Mesh(flagGeo, flagMat);
-  flag.castShadow = false;
-  flagPivot.add(flag);
-
-  // Crisp white racing stripe on the pennant
-  const stripe = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.68), M.creamTrim);
-  stripe.position.set(0.42, 0, 0.045);
-  stripe.castShadow = false;
-  flagPivot.add(stripe);
-
-  _animatedFlags.push({
-    pivot: flagPivot,
-    worldPos: worldPos ? worldPos.clone() : new THREE.Vector3(),
-    phase: Math.random() * Math.PI * 2,
-    whipSmooth: 0,
+  return buildFestivalFlagPoleHero(colorHex, worldPos, {
+    M: getMats(),
+    gradMap: createToonGradientMap(),
+    addOutlined,
+    registerFlag: (flagPivot, wp) => {
+      _animatedFlags.push({
+        pivot: flagPivot,
+        worldPos: wp ? wp.clone() : new THREE.Vector3(),
+        phase: Math.random() * Math.PI * 2,
+        whipSmooth: 0,
+      });
+    },
   });
-  return g;
 }
 
 /**
@@ -1917,57 +1506,10 @@ export function buildPerchedBirdFlock(originPos, sideSign = 1, count = 4) {
  *   - Layer 2: Majestic Stylized Blue-Green Mountain Range with Sunlit Peaks (visible 360 deg!)
  */
 export function buildScenicMountainBackdrop(centerX = 160, centerZ = 40, minSafeRadius = 380) {
-  const grp = new THREE.Group();
-  grp.name = 'ScenicMountainBackdrop';
-  const gradMap = createToonGradientMap();
-
-  const hillGreenMat = _patchAerialHaze(new THREE.MeshToonMaterial({ color: 0x52ad3b, gradientMap: gradMap }));
-  const hillGoldMat = _patchAerialHaze(new THREE.MeshToonMaterial({ color: 0xe6bc47, gradientMap: gradMap }));
-  const mtnNearMat = _patchAerialHaze(new THREE.MeshToonMaterial({ color: 0x568fb0, gradientMap: gradMap }));
-  const mtnFarMat = _patchAerialHaze(new THREE.MeshToonMaterial({ color: 0x76abc9, gradientMap: gradMap }));
-  const snowCapMat = _patchAerialHaze(new THREE.MeshToonMaterial({ color: 0xf4f7fa, gradientMap: gradMap }));
-
-  // Layer 1: 22 Rolling Midground Hills strictly OUTSIDE the entire track loop!
-  const hillGeo = new THREE.SphereGeometry(66, 10, 7);
-  for (let i = 0; i < 22; i++) {
-    const ang = (i / 22) * Math.PI * 2 + 0.08;
-    const rad = minSafeRadius + 95 + (i % 3) * 42;
-    const m = new THREE.Mesh(hillGeo, i % 3 === 1 ? hillGoldMat : hillGreenMat);
-    m.scale.set(1.65, 0.36 + (i % 3) * 0.14, 1.35);
-    m.position.set(centerX + Math.cos(ang) * rad, -6 + (i % 2) * 3, centerZ + Math.sin(ang) * rad);
-    m.rotation.y = ang;
-    grp.add(m);
-  }
-
-  // Layer 2: 28 Sculpted Stylized Mountain Peaks Ring (epic alpine-countryside horizon!)
-  const peakGeo = new THREE.ConeGeometry(78, 125, 6);
-  const capGeo = new THREE.ConeGeometry(26, 42, 6);
-  for (let i = 0; i < 28; i++) {
-    const ang = (i / 28) * Math.PI * 2 + (i % 2) * 0.05;
-    const isFar = i % 2 === 0;
-    const rad = isFar ? minSafeRadius + 245 + (i % 3) * 35 : minSafeRadius + 175 + (i % 3) * 28;
-    const hScale = isFar ? (1.15 + (i % 4) * 0.28) : (0.78 + (i % 3) * 0.22);
-    const wScale = 1.15 + (i % 3) * 0.32;
-    const px = centerX + Math.cos(ang) * rad;
-    const pz = centerZ + Math.sin(ang) * rad;
-
-    const peak = new THREE.Mesh(peakGeo, isFar ? mtnFarMat : mtnNearMat);
-    peak.scale.set(wScale, hScale, wScale * 0.85);
-    peak.position.set(px, 42 * hScale - 18, pz);
-    peak.rotation.y = ang + i * 0.7;
-    grp.add(peak);
-
-    // Sunlit alpine peak cap on the tallest far mountains!
-    if (isFar && hScale > 1.32) {
-      const cap = new THREE.Mesh(capGeo, snowCapMat);
-      cap.scale.set(wScale * 0.98, hScale * 0.98, wScale * 0.83);
-      cap.position.set(px, 42 * hScale - 18 + 41.5 * hScale, pz);
-      cap.rotation.y = ang + i * 0.7;
-      grp.add(cap);
-    }
-  }
-
-  return grp;
+  return buildScenicMountainBackdropHero(centerX, centerZ, minSafeRadius, {
+    gradMap: createToonGradientMap(),
+    patchAerialHaze: _patchAerialHaze,
+  });
 }
 
 /**

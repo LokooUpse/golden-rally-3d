@@ -22,6 +22,20 @@ export class RallyAudio {
     this._prevBoost = 0;
     this._bovCooldown = 0;
     this._impactCooldown = 0;
+    this._pebbleCooldown = 0;
+    this._splashCooldown = 0;
+  }
+
+  _bindAutoCleanup(src, nodes) {
+    if (!src) return;
+    src.onended = () => {
+      try { src.disconnect(); } catch (_) {}
+      if (nodes) {
+        for (let i = 0; i < nodes.length; i++) {
+          try { nodes[i].disconnect(); } catch (_) {}
+        }
+      }
+    };
   }
 
   unlock() {
@@ -38,10 +52,21 @@ export class RallyAudio {
       const ctx = new AudioCtx();
       this.ctx = ctx;
 
-      // Master gain
+      // Master gain -> DynamicsCompressor anti-clipping limiter -> destination
       this.master = ctx.createGain();
-      this.master.gain.value = (this.muted || this.paused) ? 0 : (0.48 * this.volume);
-      this.master.connect(ctx.destination);
+      this.master.gain.value = (this.muted || this.paused) ? 0 : (0.50 * this.volume);
+      if (typeof ctx.createDynamicsCompressor === 'function') {
+        this.compressor = ctx.createDynamicsCompressor();
+        this.compressor.threshold.value = -10;
+        this.compressor.knee.value = 14;
+        this.compressor.ratio.value = 6;
+        this.compressor.attack.value = 0.004;
+        this.compressor.release.value = 0.14;
+        this.master.connect(this.compressor);
+        this.compressor.connect(ctx.destination);
+      } else {
+        this.master.connect(ctx.destination);
+      }
 
       // 1. Engine core: dual detuned oscillators (growly rally boxer/4-cyl) -> lowpass -> gain
       this.engFilter = ctx.createBiquadFilter();
@@ -141,6 +166,42 @@ export class RallyAudio {
       this.scrubGain.connect(this.master);
       this.scrubSrc.start();
 
+      // 4. Airborne wind rush channel (high-speed jump atmosphere)
+      this.windSrc = ctx.createBufferSource();
+      this.windSrc.buffer = noiseBuf;
+      this.windSrc.loop = true;
+
+      this.windFilter = ctx.createBiquadFilter();
+      this.windFilter.type = 'bandpass';
+      this.windFilter.frequency.value = 480;
+      this.windFilter.Q.value = 1.4;
+
+      this.windGain = ctx.createGain();
+      this.windGain.gain.value = 0.0001;
+
+      this.windSrc.connect(this.windFilter);
+      this.windFilter.connect(this.windGain);
+      this.windGain.connect(this.master);
+      this.windSrc.start();
+
+      // 5. Dynamic Cartoon Rain ambience channel
+      this.rainSrc = ctx.createBufferSource();
+      this.rainSrc.buffer = noiseBuf;
+      this.rainSrc.loop = true;
+
+      this.rainFilter = ctx.createBiquadFilter();
+      this.rainFilter.type = 'bandpass';
+      this.rainFilter.frequency.value = 1450;
+      this.rainFilter.Q.value = 0.85;
+
+      this.rainGain = ctx.createGain();
+      this.rainGain.gain.value = 0.0001;
+
+      this.rainSrc.connect(this.rainFilter);
+      this.rainFilter.connect(this.rainGain);
+      this.rainGain.connect(this.master);
+      this.rainSrc.start();
+
       this.unlocked = true;
     } catch (_) {
       // Ignore if browser blocks audio
@@ -173,49 +234,104 @@ export class RallyAudio {
   _triggerBackfirePop() {
     if (!this.unlocked || this.muted || this.paused || !this.ctx || !this.noiseBuf) return;
     const now = this.ctx.currentTime;
-    const src = this.ctx.createBufferSource();
-    src.buffer = this.noiseBuf;
-
-    const flt = this.ctx.createBiquadFilter();
-    flt.type = 'lowpass';
-    flt.frequency.setValueAtTime(520, now);
-    flt.frequency.exponentialRampToValueAtTime(110, now + 0.09);
-
-    const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0.45, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
-
-    src.connect(flt);
-    flt.connect(g);
-    g.connect(this.master);
-    src.start(now);
-    src.stop(now + 0.12);
-  }
-
-  _triggerBovFlutter() {
-    if (!this.unlocked || this.muted || !this.ctx || !this.noiseBuf) return;
-    const now = this.ctx.currentTime;
-    // Classic 3-pulse WRC turbo flutter ("stu-tu-tu")
-    for (let k = 0; k < 3; k++) {
-      const t0 = now + k * 0.065;
+    // Punchy double-pop rally exhaust crackle ("POP-pop!")
+    const pops = [
+      { delay: 0.0, freq: 620, gain: 0.46, dur: 0.11 },
+      { delay: 0.068, freq: 440, gain: 0.28, dur: 0.085 },
+    ];
+    for (let i = 0; i < pops.length; i++) {
+      const p = pops[i];
+      const t0 = now + p.delay;
       const src = this.ctx.createBufferSource();
       src.buffer = this.noiseBuf;
+
       const flt = this.ctx.createBiquadFilter();
-      flt.type = 'bandpass';
-      flt.frequency.value = 2100 - k * 240;
-      flt.Q.value = 4.2;
+      flt.type = 'lowpass';
+      flt.frequency.setValueAtTime(p.freq, t0);
+      flt.frequency.exponentialRampToValueAtTime(115, t0 + p.dur * 0.85);
 
       const g = this.ctx.createGain();
-      g.gain.setValueAtTime(0.001, t0);
-      g.gain.linearRampToValueAtTime(0.11 * (1 - k * 0.25), t0 + 0.015);
-      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.055);
+      g.gain.setValueAtTime(p.gain, t0);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + p.dur);
 
       src.connect(flt);
       flt.connect(g);
       g.connect(this.master);
+      this._bindAutoCleanup(src, [flt, g]);
       src.start(t0);
-      src.stop(t0 + 0.06);
+      src.stop(t0 + p.dur + 0.015);
     }
+  }
+
+  _triggerBovFlutter() {
+    if (!this.unlocked || this.muted || this.paused || !this.ctx || !this.noiseBuf) return;
+    const now = this.ctx.currentTime;
+    // Signature Group B 5-pulse decaying turbo flutter ("stu-tu-tu-tu-tu")
+    for (let k = 0; k < 5; k++) {
+      const t0 = now + k * 0.058;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+      const flt = this.ctx.createBiquadFilter();
+      flt.type = 'bandpass';
+      flt.frequency.value = 2350 - k * 230;
+      flt.Q.value = 4.6;
+
+      const g = this.ctx.createGain();
+      const peak = 0.13 * Math.pow(0.74, k);
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(peak, t0 + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.052);
+
+      src.connect(flt);
+      flt.connect(g);
+      g.connect(this.master);
+      this._bindAutoCleanup(src, [flt, g]);
+      src.start(t0);
+      src.stop(t0 + 0.058);
+    }
+  }
+
+  _triggerGravelPebble(speedNorm) {
+    if (!this.unlocked || this.muted || this.paused || !this.ctx || !this.noiseBuf) return;
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    const flt = this.ctx.createBiquadFilter();
+    flt.type = 'bandpass';
+    flt.frequency.value = 2400 + Math.random() * 2400;
+    flt.Q.value = 5.5;
+    const g = this.ctx.createGain();
+    const vol = (0.045 + Math.random() * 0.055) * Math.min(1, speedNorm);
+    g.gain.setValueAtTime(vol, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.028);
+    src.connect(flt);
+    flt.connect(g);
+    g.connect(this.master);
+    this._bindAutoCleanup(src, [flt, g]);
+    src.start(now, Math.random() * 1.4, 0.032);
+  }
+
+  _triggerPuddleSplash(intensity) {
+    if (!this.unlocked || this.muted || this.paused || !this.ctx || !this.noiseBuf) return;
+    const now = this.ctx.currentTime;
+    const s = Math.max(0.2, Math.min(1, intensity));
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    const flt = this.ctx.createBiquadFilter();
+    flt.type = 'bandpass';
+    flt.frequency.setValueAtTime(1100 + s * 900, now);
+    flt.frequency.exponentialRampToValueAtTime(2800, now + 0.14);
+    flt.Q.value = 1.3;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.22 * s, now + 0.025);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    src.connect(flt);
+    flt.connect(g);
+    g.connect(this.master);
+    this._bindAutoCleanup(src, [flt, g]);
+    src.start(now);
+    src.stop(now + 0.24);
   }
 
   playImpact(intensity = 0.5) {
@@ -234,6 +350,7 @@ export class RallyAudio {
     thumpGain.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
     thumpOsc.connect(thumpGain);
     thumpGain.connect(this.master);
+    this._bindAutoCleanup(thumpOsc, [thumpGain]);
     thumpOsc.start(now);
     thumpOsc.stop(now + 0.2);
 
@@ -251,6 +368,7 @@ export class RallyAudio {
     crunchSrc.connect(crunchFlt);
     crunchFlt.connect(crunchGain);
     crunchGain.connect(this.master);
+    this._bindAutoCleanup(crunchSrc, [crunchFlt, crunchGain]);
     crunchSrc.start(now);
     crunchSrc.stop(now + 0.22);
   }
@@ -259,21 +377,103 @@ export class RallyAudio {
     this.playImpact(strength);
   }
 
-  _triggerLanding(strength) {
-    if (!this.unlocked || this.muted || !this.ctx) return;
+  triggerLandingThump(strength = 0.65) {
+    if (!this.unlocked || this.muted || this.paused || !this.ctx) return;
     const now = this.ctx.currentTime;
-    const s = Math.min(1, Math.max(0.2, strength));
+    const s = Math.min(1, Math.max(0.2, Number(strength) || 0.5));
+
+    // Layer 1: Deep cartoon suspension bottom-out bass punch
     const osc = this.ctx.createOscillator();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(92, now);
-    osc.frequency.exponentialRampToValueAtTime(28, now + 0.15);
+    osc.frequency.setValueAtTime(108 + s * 28, now);
+    osc.frequency.exponentialRampToValueAtTime(26, now + 0.17);
     const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0.48 * s, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+    g.gain.setValueAtTime(0.52 * s, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.20);
     osc.connect(g);
     g.connect(this.master);
+    this._bindAutoCleanup(osc, [g]);
     osc.start(now);
-    osc.stop(now + 0.18);
+    osc.stop(now + 0.21);
+
+    // Layer 2: Springy strut rebound boing/chirp
+    const spring = this.ctx.createOscillator();
+    spring.type = 'triangle';
+    spring.frequency.setValueAtTime(185, now + 0.02);
+    spring.frequency.exponentialRampToValueAtTime(95, now + 0.13);
+    const sg = this.ctx.createGain();
+    sg.gain.setValueAtTime(0.16 * s, now + 0.02);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    spring.connect(sg);
+    sg.connect(this.master);
+    this._bindAutoCleanup(spring, [sg]);
+    spring.start(now + 0.02);
+    spring.stop(now + 0.15);
+
+    // Layer 3: Gravel splash burst under chassis on touchdown
+    if (this.noiseBuf) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+      const flt = this.ctx.createBiquadFilter();
+      flt.type = 'lowpass';
+      flt.frequency.setValueAtTime(980, now);
+      flt.frequency.exponentialRampToValueAtTime(240, now + 0.15);
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(0.26 * s, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      src.connect(flt);
+      flt.connect(ng);
+      ng.connect(this.master);
+      this._bindAutoCleanup(src, [flt, ng]);
+      src.start(now);
+      src.stop(now + 0.18);
+    }
+  }
+
+  _triggerLanding(strength) {
+    this.triggerLandingThump(strength);
+  }
+
+  triggerThunder(strength = 0.8) {
+    if (!this.unlocked || this.muted || this.paused || !this.ctx || !this.noiseBuf) return;
+    const now = this.ctx.currentTime;
+    const s = Math.max(0.3, Math.min(1.0, Number(strength) || 0.8));
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    src.loop = true;
+
+    const flt = this.ctx.createBiquadFilter();
+    flt.type = 'lowpass';
+    flt.frequency.setValueAtTime(340 + s * 220, now);
+    flt.frequency.exponentialRampToValueAtTime(68, now + 2.1);
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.42 * s, now + 0.07);
+    g.gain.linearRampToValueAtTime(0.24 * s, now + 0.45);
+    g.gain.linearRampToValueAtTime(0.32 * s, now + 0.78);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 2.25);
+
+    src.connect(flt);
+    flt.connect(g);
+    g.connect(this.master);
+    this._bindAutoCleanup(src, [flt, g]);
+    src.start(now);
+    src.stop(now + 2.3);
+
+    const sub = this.ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(76, now);
+    sub.frequency.exponentialRampToValueAtTime(32, now + 0.65);
+    const sg = this.ctx.createGain();
+    sg.gain.setValueAtTime(0.34 * s, now);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.72);
+    sub.connect(sg);
+    sg.connect(this.master);
+    this._bindAutoCleanup(sub, [sg]);
+    sub.start(now);
+    sub.stop(now + 0.75);
   }
 
   _triggerShiftClunk(dir) {
@@ -292,6 +492,7 @@ export class RallyAudio {
     osc.connect(flt);
     flt.connect(g);
     g.connect(this.master);
+    this._bindAutoCleanup(osc, [flt, g]);
     osc.start(now);
     osc.stop(now + 0.055);
   }
@@ -300,12 +501,19 @@ export class RallyAudio {
     if (!this.unlocked || !this.ctx) return;
     if (this._bovCooldown > 0) this._bovCooldown -= dt;
     if (this._impactCooldown > 0) this._impactCooldown -= dt;
+    if (this._pebbleCooldown > 0) this._pebbleCooldown -= dt;
+    if (this._splashCooldown > 0) this._splashCooldown -= dt;
 
     const now = this.ctx.currentTime;
     const rpmNorm = Math.max(0, Math.min(1, (physics.rpm - 1200) / 6300));
 
+    const ap = physics.vehicleSpec?.audio || {};
+    const pitchMul = ap.enginePitchMul ?? 1.0;
+    const turboAudioScale = ap.turboScale ?? 1.0;
+    const gbAudioScale = ap.gearboxScale ?? 1.0;
+
     // Engine fundamental pitch (4-cyl firing frequency ~ rpm/30 Hz)
-    const baseHz = Math.max(32, (physics.rpm / 30) * 0.92);
+    const baseHz = Math.max(32, (physics.rpm / 30) * 0.92 * pitchMul);
     this.osc1.frequency.setTargetAtTime(baseHz, now, 0.03);
     this.osc2.frequency.setTargetAtTime(baseHz * 1.505, now, 0.03);
     this.oscSub.frequency.setTargetAtTime(baseHz * 0.5, now, 0.03);
@@ -315,10 +523,10 @@ export class RallyAudio {
     this.engFilter.frequency.setTargetAtTime(240 + rpmNorm * 1150 + throttle * 480, now, 0.04);
     this.engGain.gain.setTargetAtTime(0.24 * load * cutDuck, now, 0.03);
 
-    // Group B Turbo whine (clearer spool pitch & surge presence)
+    // Group B Turbo whine (muted on naturally-aspirated Classic RWD)
     const boost = physics.turboBoost || 0;
     this.turboOsc.frequency.setTargetAtTime(1200 + boost * 3100 + rpmNorm * 650, now, 0.035);
-    this.turboGain.gain.setTargetAtTime(Math.pow(boost, 1.25) * 0.055 * (0.45 + throttle * 0.55), now, 0.035);
+    this.turboGain.gain.setTargetAtTime(Math.pow(boost, 1.25) * 0.055 * (0.45 + throttle * 0.55) * turboAudioScale, now, 0.035);
 
     // Group B straight-cut sequential gearbox whine (scales with speed & gear ratio; audible on throttle + lift-off decel)
     if (this.gearboxOsc && this.gearboxHarmOsc && this.gearboxFilter && this.gearboxGain) {
@@ -332,7 +540,7 @@ export class RallyAudio {
       const speedGate = Math.max(0, Math.min(1, (speedMs - 2.0) / 10.0));
       const decelBoost = throttle < 0.15 ? 0.85 : (0.68 + throttle * 0.32);
       const airScale = physics.isAirborne ? 0.55 : 1.0;
-      const whineGain = speedGate * decelBoost * airScale * cutDuck * (0.042 + Math.min(0.038, speedMs / 1050));
+      const whineGain = speedGate * decelBoost * airScale * cutDuck * gbAudioScale * (0.042 + Math.min(0.038, speedMs / 1050));
 
       this.gearboxOsc.frequency.setTargetAtTime(whineHz, now, 0.025);
       this.gearboxHarmOsc.frequency.setTargetAtTime(whineHz * 1.995, now, 0.025);
@@ -340,8 +548,8 @@ export class RallyAudio {
       this.gearboxGain.gain.setTargetAtTime(whineGain, now, 0.035);
     }
 
-    // Blow-off flutter ("stu-tu-tu") on sudden boost drop
-    if (this._prevBoost > 0.56 && throttle < 0.14 && this._bovCooldown <= 0 && physics.speedMs > 9) {
+    // Blow-off flutter ("stu-tu-tu") on sudden boost drop (turbo cars only)
+    if (turboAudioScale >= 0.25 && this._prevBoost > 0.56 && throttle < 0.14 && this._bovCooldown <= 0 && physics.speedMs > 9) {
       this._triggerBovFlutter();
       this._bovCooldown = 0.48;
     }
@@ -358,8 +566,44 @@ export class RallyAudio {
       this.playImpact(physics.impactEvent);
       this._impactCooldown = 0.18;
     }
-    if (physics.landingEvent > 0.12) this._triggerLanding(physics.landingEvent);
+    if (physics.landingEvent > 0.12) this.triggerLandingThump(physics.landingEvent);
     if (physics.shiftEvent !== 0 && physics.shiftEvent !== undefined) this._triggerShiftClunk(physics.shiftEvent);
+
+    // Airborne wind rush (swells during big rally jumps)
+    if (this.windGain && this.windFilter) {
+      const airSpd = Math.min(1, Math.abs(physics.speedMs || 0) / 36);
+      const windTarget = physics.isAirborne ? (0.04 + airSpd * 0.14) : (airSpd > 0.65 ? (airSpd - 0.65) * 0.05 : 0.0001);
+      this.windFilter.frequency.setTargetAtTime(340 + airSpd * 780, now, 0.06);
+      this.windGain.gain.setTargetAtTime(windTarget, now, 0.06);
+    }
+
+    // Stochastic gravel pebble patter under floorpan (muted when airborne)
+    if (!physics.isAirborne && (stageId === 'canyon' || physics.offRoad) && (physics.speedMs || 0) > 10 && this._pebbleCooldown <= 0) {
+      const spdNorm = Math.min(1, (physics.speedMs || 0) / 34);
+      const driftBoost = Math.min(1, Math.abs(physics.driftAngleDeg || 0) / 22);
+      if (Math.random() < (0.28 + driftBoost * 0.52) * spdNorm) {
+        this._triggerGravelPebble(spdNorm * (0.7 + driftBoost * 0.5));
+        this._pebbleCooldown = 0.045 + Math.random() * 0.075;
+      }
+    }
+
+    // Puddle splash water-spray whoosh
+    if (!physics.isAirborne && (physics.puddleSplashIntensity || 0) > 0.18 && (physics.speedMs || 0) > 5 && this._splashCooldown <= 0) {
+      this._triggerPuddleSplash(physics.puddleSplashIntensity);
+      this._splashCooldown = 0.18;
+    }
+
+    // Dynamic rain ambience & thunder rumble
+    if (this.rainGain && this.rainFilter) {
+      const rain = Math.max(0, Math.min(1, physics.weatherRain || 0));
+      const rainTarget = rain > 0.03 ? (0.025 + rain * 0.16) : 0.0001;
+      this.rainFilter.frequency.setTargetAtTime(1150 + rain * 1100, now, 0.08);
+      this.rainGain.gain.setTargetAtTime(rainTarget, now, 0.08);
+    }
+    if (physics.weatherThunder && physics.weatherThunder > 0.05) {
+      this.triggerThunder(physics.weatherThunder);
+      physics.weatherThunder = 0;
+    }
 
     // Tire scrub / gravel roost noise
     const maxSpin = physics.wheelSlipRatio

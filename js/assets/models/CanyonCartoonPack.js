@@ -13,7 +13,8 @@
  */
 import * as THREE from 'three';
 import { buildStartFinishArchHero } from './hero/StartFinishArchHero.js';
-import { buildTireWallHero, buildTurnChevronHero, buildDist100SignHero } from './hero/SafetySignageHeroPack.js';
+import { buildTurnChevronHero, buildDist100SignHero } from './hero/SafetySignageHeroPack.js';
+import { buildTireWallHero } from './hero/TracksideInfraHero.js';
 
 let _canyonInkMat = null;
 function addOutlinedCanyon(parent, geo, mat, scaleOut = 1.038, castShadow = false) {
@@ -706,9 +707,9 @@ export function buildWBeamGuardrail(len = 7.0) {
   return g;
 }
 
-export function buildTireWall() {
+export function buildTireWall(count = 4) {
   const { MAT } = getAssets();
-  return buildTireWallHero(THREE, { MAT, addOutlined: addOutlinedCanyon });
+  return buildTireWallHero(count, { MAT, addOutlined: addOutlinedCanyon });
 }
 
 export function buildServiceTent() {

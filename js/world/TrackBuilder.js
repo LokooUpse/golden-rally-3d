@@ -69,6 +69,8 @@ import {
   resetPerchedBirdFlocks,
   buildScenicMountainBackdrop,
   setWorldAtmoPreset,
+  normalizeAtmoMood,
+  WORLD_ATMO_PRESETS,
   buildCountrysideBirds,
 } from '../assets/models/GoldenHarvestWorldPack.js';
 import {
@@ -350,6 +352,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
   const spacedPoints = layout.spacedPoints;
   const JUMP_CRESTS = layout.jumpCrests;
   const jumpCrestFlags = layout.jumpCrestFlags;
+  const jumpCrestTypes = layout.jumpCrestTypes || null;
 
   const samples = [];
   let totalLength = 0;
@@ -380,6 +383,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
       dist: totalLength,
       progress: closed ? (i / SAMPLE_COUNT) : THREE.MathUtils.clamp((i - startIdx) / Math.max(1, finishIdx - startIdx), 0, 1),
       isJumpCrest: !!jumpCrestFlags[i],
+      jumpCrestType: jumpCrestTypes ? jumpCrestTypes[i] : (jumpCrestFlags[i] ? 1 : 0),
     });
   }
   if (closed) {
@@ -516,6 +520,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
     uSkyReflect: { value: new THREE.Color(0xbce0ff) },
     uSunSpec: { value: new THREE.Color(0xfff4d4) },
     uPuddleEnable: { value: 1.0 },
+    uWeatherWetness: { value: 0.0 },
   };
   const roadMat = new THREE.MeshToonMaterial({
     map: roadTex.map,
@@ -527,7 +532,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
     polygonOffsetUnits: -3,
   });
   roadMat.userData.roadUniforms = roadShaderUniforms;
-  roadMat.customProgramCacheKey = () => 'ghr-gravel-puddle-v1';
+  roadMat.customProgramCacheKey = () => 'ghr-gravel-puddle-v2';
   roadMat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, roadShaderUniforms);
     shader.vertexShader = shader.vertexShader
@@ -545,6 +550,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
         uniform vec3 uSkyReflect;
         uniform vec3 uSunSpec;
         uniform float uPuddleEnable;
+        uniform float uWeatherWetness;
 
         float ghrHash21(vec2 p) {
           p = fract(p * vec2(123.34, 456.21));
@@ -576,7 +582,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
         float ghrRut1 = 1.0 - smoothstep(0.04, 0.13, abs(vGhrRoadUv.x - 0.32));
         float ghrRut2 = 1.0 - smoothstep(0.04, 0.13, abs(vGhrRoadUv.x - 0.68));
         float ghrRutMask = max(ghrRut1, ghrRut2);
-        float ghrWet = ghrPuddleMask(vGhrRoadUv) * uPuddleEnable;
+        float ghrWet = clamp(ghrPuddleMask(vGhrRoadUv) * uPuddleEnable + uWeatherWetness * 0.78, 0.0, 1.0);
         diffuseColor.rgb *= mix(0.92, 1.08, ghrPebble * 0.65 + ghrMicro * 0.35);
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.84, 0.78, 0.72), ghrRutMask * 0.34);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.24, 0.17, 0.11), ghrWet * 0.68);`)
@@ -905,6 +911,23 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
         bolP.position.set(bxP, sPre.point.y, bzP);
         sceneryGroup.add(bolP);
         registerZone(bxP, bzP, 1.0, 'bollard');
+      }
+    }
+    const kind = JUMP_CRESTS[j].kind || 'standard';
+    if (kind === 'big' || kind === 'blind_corner') {
+      const warnIdx = closed
+        ? ((peakIdx - 9 + SAMPLE_COUNT) % SAMPLE_COUNT)
+        : Math.max(0, peakIdx - 9);
+      const sWarn = samples[warnIdx];
+      const wSide = (j % 2 === 0) ? 1 : -1;
+      const wx = sWarn.point.x + sWarn.right.x * wSide * (roadHalfW + 1.45);
+      const wz = sWarn.point.z + sWarn.right.z * wSide * (roadHalfW + 1.45);
+      if (isClearOfRoad(wx, wz, roadHalfW + 1.05) && isClearOfZones(wx, wz, 1.3)) {
+        const wSign = buildDist100Sign();
+        wSign.position.set(wx, sWarn.point.y, wz);
+        wSign.rotation.y = Math.atan2(-sWarn.tangent.x, -sWarn.tangent.z);
+        sceneryGroup.add(wSign);
+        registerZone(wx, wz, 1.45, 'sign');
       }
     }
   }
@@ -1305,15 +1328,17 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
 
   function getUpcomingPacenote(sampleIdx, speedMs = 26) {
     const stepM = totalLength / SAMPLE_COUNT;
-    const speedExtraM = THREE.MathUtils.clamp((speedMs - 20) * 3.0, 0, 62);
-    const lookAheadM = 115 + speedExtraM; // 115m at low speed -> up to 177m at 145+ km/h!
-    const minSteps = Math.max(4, Math.round(22 / stepM));
-    const maxSteps = Math.max(14, Math.round(lookAheadM / stepM));
+    const speedExtraM = THREE.MathUtils.clamp((speedMs - 18) * 3.6, 0, 95);
+    const lookAheadM = 120 + speedExtraM; // 120m low speed -> up to 215m at 150+ km/h!
+    const minSteps = Math.max(4, Math.round(20 / stepM));
+    const maxSteps = Math.max(16, Math.round(lookAheadM / stepM));
 
     let peakAngle = 0;
     let peakOffset = minSteps;
     let peakSign = 0;
     let crestFound = false;
+    let crestOffset = -1;
+    let crestType = 0;
 
     if (!closed) {
       const distToFin = (finishIdx - sampleIdx) * stepM;
@@ -1322,6 +1347,9 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
           grade: 6,
           isHairpin: false,
           isCrest: false,
+          isBigJump: false,
+          isDoubleCrest: false,
+          isBlindCorner: false,
           isFinish: true,
           dir: 0,
           distM: Math.max(10, Math.round(Math.max(0, distToFin) / 10) * 10),
@@ -1343,16 +1371,18 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
         peakOffset = off;
         peakSign = crossY >= 0 ? -1 : 1;
       }
-      if (!crestFound && off < maxSteps * 0.88) {
+      if (!crestFound && off < maxSteps * 0.90) {
         if (samples[i0].isJumpCrest || (t0.y > 0.042 && t2.y < -0.018)) {
           crestFound = true;
-          if (peakAngle < 0.18) peakOffset = off;
+          crestOffset = off;
+          crestType = samples[i0].jumpCrestType || 1;
         }
       }
     }
 
     const deg = THREE.MathUtils.radToDeg(peakAngle);
-    const distM = Math.max(10, Math.round((peakOffset * stepM) / 10) * 10);
+    const useCrestDist = crestFound && (deg < 13 || crestOffset < peakOffset - 2);
+    const distM = Math.max(10, Math.round(((useCrestDist ? crestOffset : peakOffset) * stepM) / 10) * 10);
 
     let grade = 6;
     let isHairpin = false;
@@ -1363,12 +1393,18 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
     else if (deg >= 22) grade = 4;
     else if (deg >= 13) grade = 5;
 
+    const isBlindCorner = crestFound && (crestType === 4 || (deg >= 22 && peakOffset > crestOffset && peakOffset - crestOffset <= 12));
+
     return {
       grade,
       isHairpin,
       isCrest: crestFound,
+      isBigJump: crestFound && crestType === 2,
+      isDoubleCrest: crestFound && crestType === 3,
+      isBlindCorner,
       dir: deg >= 10 ? peakSign : 0,
       distM,
+      crestDistM: crestFound ? Math.max(10, Math.round((crestOffset * stepM) / 10) * 10) : 0,
     };
   }
 
@@ -1425,41 +1461,47 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
         yaw: Math.atan2(sp.tangent.x, sp.tangent.z) + Math.PI,
       };
     },
-    setSunsetMode(isSunset) {
+    setSunsetMode(moodOrBool) {
+      const mood = normalizeAtmoMood(moodOrBool);
+      const p = WORLD_ATMO_PRESETS[mood];
       const u = skyDome.userData?.uniforms;
       if (u) {
-        if (isSunset) {
-          u.uZenith.value.set('#2b1847');
-          u.uMidSky.value.set('#9e4058');
-          u.uHorizon.value.set('#ff9b4a');
-          u.uSunColor.value.set('#ffd27a');
-          u.uSunDir.value.set(0.55, 0.24, 0.45).normalize();
-        } else {
-          u.uZenith.value.set('#1d86ec');
-          u.uMidSky.value.set('#63c5ff');
-          u.uHorizon.value.set('#fff2c9');
-          u.uSunColor.value.set('#fff9d6');
-          u.uSunDir.value.set(0.48, 0.62, -0.52).normalize();
-        }
+        u.uZenith.value.set(p.zenith);
+        u.uMidSky.value.set(p.midSky);
+        u.uHorizon.value.set(p.horizon);
+        u.uSunColor.value.set(p.sunColor);
+        u.uSunDir.value.set(p.sunDir[0], p.sunDir[1], p.sunDir[2]).normalize();
+        if (u.uStarAmount) u.uStarAmount.value = p.starAmount;
+        if (u.uCelBandMix) u.uCelBandMix.value = p.celBandMix;
       }
-      if (cloudsGroup?.userData?.cloudMat) {
-        cloudsGroup.userData.cloudMat.color.setHex(isSunset ? 0xffcaa6 : 0xffffff);
+      if (cloudsGroup?.userData?.setMoodColors) {
+        cloudsGroup.userData.setMoodColors(p.cloudTop, p.cloudBottom, p.cloudInk);
+      } else if (cloudsGroup?.userData?.cloudMat) {
+        cloudsGroup.userData.cloudMat.color.setHex(p.cloudTop);
       }
       if (roadMat?.userData?.roadUniforms) {
         const ru = roadMat.userData.roadUniforms;
-        if (isSunset) {
-          ru.uSunDir.value.set(0.55, 0.24, 0.45).normalize();
-          ru.uSkyReflect.value.setHex(0xffb470);
-          ru.uSunSpec.value.setHex(0xffd27a);
-        } else {
-          ru.uSunDir.value.set(0.48, 0.62, -0.52).normalize();
-          ru.uSkyReflect.value.setHex(0xbce0ff);
-          ru.uSunSpec.value.setHex(0xfff4d4);
-        }
-        setWorldAtmoPreset(isSunset, ru.uSunDir.value);
+        ru.uSunDir.value.set(p.sunDir[0], p.sunDir[1], p.sunDir[2]).normalize();
+        ru.uSkyReflect.value.setHex(p.roadSkyReflect);
+        ru.uSunSpec.value.setHex(p.roadSunSpec);
+        setWorldAtmoPreset(mood, ru.uSunDir.value);
+      } else {
+        setWorldAtmoPreset(mood);
       }
     },
     sunflowerSpots,
+    setWeatherState(wState) {
+      if (!wState) return;
+      if (roadMat?.userData?.roadUniforms?.uWeatherWetness) {
+        roadMat.userData.roadUniforms.uWeatherWetness.value = Math.max(0, Math.min(1, wState.wetness || 0));
+      }
+      if (cloudsGroup?.userData?.cloudMat) {
+        const dark = Math.max(0, Math.min(1, wState.cloudDarkness || 0));
+        const flash = Math.max(0, Math.min(1, wState.lightningFlash || 0));
+        const lum = Math.min(1.25, (1.0 - dark * 0.56) + flash * 0.65);
+        cloudsGroup.userData.cloudMat.color.setRGB(lum * (1 - dark * 0.08), lum * (1 - dark * 0.04), lum);
+      }
+    },
     resetReactiveWorld() {
       resetPerchedBirdFlocks();
     },

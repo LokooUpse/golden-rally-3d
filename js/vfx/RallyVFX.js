@@ -19,6 +19,16 @@ const SKID_POOL = 480;
 const MOTE_COUNT = 140;
 const CONFETTI_POOL = 72;
 const WAKE_LEAF_POOL = 96;
+const HEAT_RING_POOL = 8;
+const SHOCK_RING_POOL = 6;
+const SPRAY_POOL = 64;
+const _vPos = new THREE.Vector3();
+const _vScale = new THREE.Vector3();
+const _quat = new THREE.Quaternion();
+const _euler = new THREE.Euler();
+const _mat4 = new THREE.Matrix4();
+const _color = new THREE.Color();
+const _zeroScale = new THREE.Vector3(0.0001, 0.0001, 0.0001);
 
 const WHEEL_LOCAL = [
   { x: -0.78, z: -1.24 }, // FL
@@ -273,12 +283,18 @@ export class RallyVFX {
 
           vec3 shadowCol = vColor * vec3(0.46, 0.36, 0.28);
           vec3 midCol = vColor;
-          vec3 topCol = mix(vColor, vec3(1.0, 0.96, 0.84), 0.72);
-          vec3 col = mix(shadowCol, midCol, smoothstep(0.16, 0.56, ndl));
-          col = mix(col, topCol, smoothstep(0.54, 0.92, ndl));
+          vec3 topCol = mix(vColor, vec3(1.0, 0.96, 0.84), 0.74);
+          // 3-band cel-shaded comic smoke luminance
+          float celNdl = ndl < 0.36 ? 0.18 : (ndl < 0.72 ? 0.58 : 0.96);
+          vec3 col = mix(shadowCol, midCol, smoothstep(0.18, 0.58, celNdl));
+          col = mix(col, topCol, smoothstep(0.58, 0.96, celNdl));
 
-          // Golden-hour rim backscatter on wispy outer cloud edges
-          float rim = (1.0 - smoothstep(0.22, 0.78, alpha)) * smoothstep(0.28, 0.85, p.y + 0.35);
+          // Crisp comic ink contour along outer puff silhouette (zero extra draw calls)
+          float inkBand = (1.0 - smoothstep(0.04, 0.24, alpha)) * smoothstep(0.015, 0.06, alpha);
+          col = mix(col, vec3(0.10, 0.06, 0.04), inkBand * 0.82);
+
+          // Golden-hour rim highlight just inside ink contour
+          float rim = smoothstep(0.22, 0.42, alpha) * (1.0 - smoothstep(0.42, 0.72, alpha)) * smoothstep(0.18, 0.78, p.y + 0.35);
           col += vec3(0.22, 0.16, 0.08) * rim;
 
           gl_FragColor = vec4(col, alpha);
@@ -533,29 +549,77 @@ export class RallyVFX {
     this.flameTex.colorSpace = THREE.SRGBColorSpace;
     this.flameTex.wrapS = THREE.RepeatWrapping;
 
-    // 3-Layer Twin Exhaust Assembly (Outer Licking Sheath + Mid Plasma Jet + White-Hot Nozzle Core + Muzzle Bloom!)
-    const flameGeo = new THREE.CylinderGeometry(0.025, 0.145, 1.18, 10, 1, true);
+    // Cel-Shaded Cartoon 80s Group B Exhaust Assembly (Ink-Rimmed Comic Petals + White-Yellow Core + Muzzle Bloom)
+    const flameGeo = new THREE.ConeGeometry(0.145, 1.24, 7, 1, true);
     flameGeo.rotateX(Math.PI / 2);
-    flameGeo.translate(0, 0, 0.59);
+    flameGeo.translate(0, 0, 0.62);
 
-    const coreGeo = new THREE.CylinderGeometry(0.015, 0.078, 0.72, 8, 1, true);
+    const coreGeo = new THREE.ConeGeometry(0.072, 0.74, 7, 1, true);
     coreGeo.rotateX(Math.PI / 2);
-    coreGeo.translate(0, 0, 0.36);
+    coreGeo.translate(0, 0, 0.37);
 
-    this.flameMat = new THREE.MeshBasicMaterial({
-      map: this.flameTex,
-      color: 0xff8a24,
+    this.comicFlameMat = new THREE.ShaderMaterial({
       transparent: true,
-      opacity: 0.94,
-      blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
+      uniforms: {
+        uTime: { value: 0 },
+        uIsNitro: { value: 0 },
+        uAlpha: { value: 0.96 },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        precision mediump float;
+        uniform float uTime;
+        uniform float uIsNitro;
+        uniform float uAlpha;
+        varying vec2 vUv;
+        void main() {
+          float wave = sin(vUv.x * 37.699 + uTime * 42.0) * 0.14;
+          float tip = 1.0 - smoothstep(0.52 + wave, 0.98 + wave, vUv.y);
+          if (tip < 0.08) discard;
+          vec3 cCore = uIsNitro > 0.5 ? vec3(0.92, 0.99, 1.0) : vec3(1.0, 0.98, 0.72);
+          vec3 cMid  = uIsNitro > 0.5 ? vec3(0.18, 0.88, 1.0) : vec3(1.0, 0.46, 0.08);
+          vec3 cOut  = uIsNitro > 0.5 ? vec3(0.08, 0.36, 0.92) : vec3(0.88, 0.14, 0.06);
+          vec3 cInk  = vec3(0.09, 0.06, 0.05);
+          vec3 col = vUv.y < 0.34 ? cCore : (vUv.y < 0.68 ? cMid : cOut);
+          if (tip < 0.24) col = cInk;
+          float a = smoothstep(0.08, 0.20, tip) * uAlpha;
+          gl_FragColor = vec4(col, a);
+        }
+      `,
     });
+    this.comicFlameInkMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      transparent: true,
+      depthWrite: false,
+      uniforms: { uAlpha: { value: 0.90 }, uThickness: { value: 0.018 } },
+      vertexShader: `
+        uniform float uThickness;
+        void main() {
+          vec3 displaced = position + normalize(normal) * uThickness;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(displaced, 1.0);
+        }
+      `,
+      fragmentShader: `
+        precision mediump float;
+        uniform float uAlpha;
+        void main() {
+          gl_FragColor = vec4(0.086, 0.066, 0.055, uAlpha);
+        }
+      `,
+    });
+    this.flameMat = this.comicFlameMat;
     this.flameCoreMat = new THREE.MeshBasicMaterial({
-      map: this.flameTex,
       color: 0xfffce6,
       transparent: true,
-      opacity: 0.98,
+      opacity: 0.96,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
@@ -564,7 +628,7 @@ export class RallyVFX {
       map: this.softTex,
       color: 0xffa638,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.88,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
@@ -572,20 +636,100 @@ export class RallyVFX {
     this.flameGroup = new THREE.Group();
     this.flameGroup.rotation.order = 'YXZ';
     this.flamePipes = [];
-    for (const sideX of [-0.42, 0.42]) {
+    for (const sideX of [-0.072, 0.072]) {
       const pipeGrp = new THREE.Group();
-      pipeGrp.position.set(sideX, 0.28, 1.98);
-      const fOuter = new THREE.Mesh(flameGeo, this.flameMat);
+      pipeGrp.position.set(sideX, 0, 0);
+      const fOuter = new THREE.Mesh(flameGeo, this.comicFlameMat);
+      const fInk = new THREE.Mesh(flameGeo, this.comicFlameInkMat);
       const fCore = new THREE.Mesh(coreGeo, this.flameCoreMat);
       const fFlash = new THREE.Sprite(this.muzzleMat);
       fFlash.position.set(0, 0, 0.08);
-      fFlash.scale.set(0.58, 0.58, 1);
-      pipeGrp.add(fOuter, fCore, fFlash);
+      fFlash.scale.set(0.56, 0.56, 1);
+      pipeGrp.add(fInk, fOuter, fCore, fFlash);
       this.flameGroup.add(pipeGrp);
       this.flamePipes.push(pipeGrp);
     }
     this.flameGroup.visible = false;
     this.group.add(this.flameGroup);
+
+    // Expanding Cartoon Exhaust Heat-Rings (1 InstancedMesh draw call)
+    const heatRingGeo = new THREE.TorusGeometry(0.14, 0.024, 6, 16);
+    this.heatRingMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.84,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.heatRingMesh = new THREE.InstancedMesh(heatRingGeo, this.heatRingMat, HEAT_RING_POOL);
+    this.heatRingMesh.frustumCulled = false;
+    this.heatRingMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.heatRings = new Array(HEAT_RING_POOL);
+    this.heatRingCursor = 0;
+    this._ringCooldown = 0;
+    this._prevThrottle = 0;
+    _mat4.makeScale(0.0001, 0.0001, 0.0001);
+    for (let i = 0; i < HEAT_RING_POOL; i++) {
+      this.heatRings[i] = {
+        active: false, age: 0, maxAge: 0.24,
+        x: 0, y: -500, z: 0, vx: 0, vy: 0, vz: 0,
+        yaw: 0, pitch: 0, startScale: 0.6, endScale: 2.3,
+      };
+      this.heatRingMesh.setMatrixAt(i, _mat4);
+      this.heatRingMesh.setColorAt(i, _color.setHex(0xffb347));
+    }
+    this.heatRingMesh.instanceMatrix.needsUpdate = true;
+    if (this.heatRingMesh.instanceColor) this.heatRingMesh.instanceColor.needsUpdate = true;
+    this.group.add(this.heatRingMesh);
+
+    // Hard-Landing Ground Dust Shockwave Rings (1 InstancedMesh draw call)
+    const shockGeo = new THREE.RingGeometry(0.46, 0.86, 22);
+    shockGeo.rotateX(-Math.PI * 0.5);
+    this.shockRingMat = new THREE.MeshBasicMaterial({
+      color: 0xfce6bd,
+      transparent: true,
+      opacity: 0.78,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+    });
+    this.shockRingMesh = new THREE.InstancedMesh(shockGeo, this.shockRingMat, SHOCK_RING_POOL);
+    this.shockRingMesh.frustumCulled = false;
+    this.shockRingMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.shockRings = new Array(SHOCK_RING_POOL);
+    this.shockRingCursor = 0;
+    for (let i = 0; i < SHOCK_RING_POOL; i++) {
+      this.shockRings[i] = { active: false, age: 0, maxAge: 0.42, x: 0, y: -500, z: 0, startScale: 0.8, endScale: 4.0 };
+      this.shockRingMesh.setMatrixAt(i, _mat4);
+    }
+    this.shockRingMesh.instanceMatrix.needsUpdate = true;
+    this.group.add(this.shockRingMesh);
+
+    // Dedicated Wet-Road Water Spray Fans (1 InstancedMesh draw call)
+    const sprayGeo = new THREE.PlaneGeometry(0.32, 0.58);
+    this.sprayMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.76,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.sprayMesh = new THREE.InstancedMesh(sprayGeo, this.sprayMat, SPRAY_POOL);
+    this.sprayMesh.frustumCulled = false;
+    this.sprayMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.sprays = new Array(SPRAY_POOL);
+    this.sprayCursor = 0;
+    this._sprayAccum = 0;
+    for (let i = 0; i < SPRAY_POOL; i++) {
+      this.sprays[i] = { active: false, age: 0, maxAge: 0.34, x: 0, y: -500, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, spin: 0 };
+      this.sprayMesh.setMatrixAt(i, _mat4);
+      this.sprayMesh.setColorAt(i, _color.setHex(0xdff8ff));
+    }
+    this.sprayMesh.instanceMatrix.needsUpdate = true;
+    if (this.sprayMesh.instanceColor) this.sprayMesh.instanceColor.needsUpdate = true;
+    this.group.add(this.sprayMesh);
 
     // Dynamic real-time rear PointLight (illuminates gravel & dust on Backfire / Nitro / Braking!)
     this.rearLight = new THREE.PointLight(0xff6a18, 0, 7.5, 2.0);
@@ -958,6 +1102,7 @@ export class RallyVFX {
     this.group.add(this.rotorGroup);
     this.brakeHeatFront = 0;
     this.brakeHeatRear = 0;
+    this.atmoMood = 'golden';
   }
 
   _dustColorFor(stageId) {
@@ -966,6 +1111,10 @@ export class RallyVFX {
 
   _skidColorFor(stageId) {
     return stageId === 'canyon' ? 0xffffff : stageId === 'alpine' ? 0x94a3b8 : 0x64748b;
+  }
+
+  setAtmoMood(mood) {
+    this.atmoMood = (mood === 'twilight' || mood === 'noon' || mood === 'golden') ? mood : 'golden';
   }
 
   setBiome(stageId) {
@@ -1083,6 +1232,55 @@ export class RallyVFX {
     this.sparkColor.setHex(pal[idx % pal.length]);
     this.sparkMesh.setColorAt(idx, this.sparkColor);
     if (this.sparkMesh.instanceColor) this.sparkMesh.instanceColor.needsUpdate = true;
+  }
+
+  spawnSpark(x, y, z, vx, vy, vz, yaw, isCyan = false, floorY = null) {
+    this._spawnSpark(x, y, z, vx, vy, vz, yaw, isCyan, floorY);
+  }
+
+  spawnHeatRing(x, y, z, vx, vy, vz, yaw, pitch = 0, isNitro = false) {
+    const idx = this.heatRingCursor;
+    this.heatRingCursor = (this.heatRingCursor + 1) % HEAT_RING_POOL;
+    const hr = this.heatRings[idx];
+    hr.active = true;
+    hr.age = 0;
+    hr.maxAge = isNitro ? 0.28 : 0.22;
+    hr.x = x; hr.y = y; hr.z = z;
+    hr.vx = vx; hr.vy = vy; hr.vz = vz;
+    hr.yaw = yaw; hr.pitch = pitch;
+    hr.startScale = isNitro ? 0.78 : 0.55;
+    hr.endScale = isNitro ? 2.65 : 2.15;
+    _color.setHex(isNitro ? 0x38bdf8 : 0xffb347);
+    this.heatRingMesh.setColorAt(idx, _color);
+    if (this.heatRingMesh.instanceColor) this.heatRingMesh.instanceColor.needsUpdate = true;
+  }
+
+  spawnShockRing(x, y, z, power = 1.0) {
+    const idx = this.shockRingCursor;
+    this.shockRingCursor = (this.shockRingCursor + 1) % SHOCK_RING_POOL;
+    const sr = this.shockRings[idx];
+    sr.active = true;
+    sr.age = 0;
+    sr.maxAge = 0.36 + power * 0.12;
+    sr.x = x; sr.y = y + 0.09; sr.z = z;
+    sr.startScale = 0.78;
+    sr.endScale = 3.8 * power;
+  }
+
+  _spawnSpray(x, y, z, vx, vy, vz, yaw, hexColor) {
+    const idx = this.sprayCursor;
+    this.sprayCursor = (this.sprayCursor + 1) % SPRAY_POOL;
+    const sp = this.sprays[idx];
+    sp.active = true;
+    sp.age = 0;
+    sp.maxAge = 0.24 + Math.random() * 0.14;
+    sp.x = x; sp.y = y; sp.z = z;
+    sp.vx = vx; sp.vy = vy; sp.vz = vz;
+    sp.yaw = yaw;
+    sp.spin = (Math.random() - 0.5) * 6.0;
+    _color.setHex(hexColor);
+    this.sprayMesh.setColorAt(idx, _color);
+    if (this.sprayMesh.instanceColor) this.sprayMesh.instanceColor.needsUpdate = true;
   }
 
   _spawnConfetti(x, y, z, vx, vy, vz, hexColor, floorY) {
@@ -1249,19 +1447,27 @@ export class RallyVFX {
         1.15
       );
     }
-    // Cartoon chassis-scrape landing sparks!
-    const sparkCount = Math.round(7 * power);
+    // Expanding ground dust shockwave ring(s)
+    this.spawnShockRing(pos.x, pos.y, pos.z, power);
+    if (impactSpeed > 4.6) {
+      this.spawnShockRing(pos.x, pos.y + 0.04, pos.z, power * 1.25);
+    }
+
+    // Titanium bottom-out skid-plate spark shower!
+    const sparkCount = Math.round((impactSpeed > 4.2 ? 14 : 7) * power * (this.densityScale ?? 1.0));
     for (let i = 0; i < sparkCount; i++) {
       const ang = Math.random() * Math.PI * 2;
-      const spd = (5.0 + Math.random() * 5.0) * power;
+      const spd = (6.2 + Math.random() * 6.5) * power;
       this._spawnSpark(
-        pos.x + Math.cos(ang) * 0.7,
-        pos.y + 0.14,
-        pos.z + Math.sin(ang) * 0.7,
+        pos.x + Math.cos(ang) * 0.65,
+        pos.y + 0.10,
+        pos.z + Math.sin(ang) * 0.65,
         Math.cos(ang) * spd,
-        1.2 + Math.random() * 2.2,
+        1.4 + Math.random() * 2.6,
         Math.sin(ang) * spd,
-        ang
+        ang,
+        impactSpeed > 4.6 && i % 3 === 0,
+        pos.y + 0.04
       );
     }
   }
@@ -1280,7 +1486,7 @@ export class RallyVFX {
     if (this.skidMesh.instanceColor) this.skidMesh.instanceColor.needsUpdate = true;
   }
 
-  update(dt, physics, cameraPos = null) {
+  update(dt, physics, cameraPos = null, exhaustPivot = null) {
     const clampedDt = Math.min(0.05, dt);
     this.moteTime += clampedDt;
     const sinY = Math.sin(physics.yaw);
@@ -1723,7 +1929,8 @@ export class RallyVFX {
     if (this.brakeGroup) {
       this.brakeGroup.position.copy(physics.position);
       this.brakeGroup.rotation.set(physics.chassisPitch || 0, physics.yaw, physics.chassisRoll || 0);
-      this.brakeGlowMat.opacity = braking ? 0.96 : 0.30;
+      const twilightBoost = this.atmoMood === 'twilight' ? 0.24 : (this.atmoMood === 'golden' ? 0.08 : 0.0);
+      this.brakeGlowMat.opacity = braking ? 0.98 : Math.min(0.75, 0.30 + twilightBoost);
     }
     if (this.rotorGroup) {
       this.rotorGroup.position.copy(physics.position);
@@ -1735,21 +1942,97 @@ export class RallyVFX {
       this.rotorRearMat.color.setRGB(1.0, 0.22 + this.brakeHeatRear * 0.46, 0.04 + this.brakeHeatRear * 0.12);
     }
 
-    // 4. 3-Layer Flickering Twin Exhaust Flames + Muzzle Bloom + Dynamic Real-Time Rear PointLight!
+    // 3.5 Caliper Brake-Spark Streaks when rotors glow hot under heavy braking
+    const brakeHeatMax = Math.max(this.brakeHeatFront || 0, this.brakeHeatRear || 0);
+    if (!physics.isAirborne && brakeHeatMax > 0.42 && (physics.isBrakingHard || physics.isHandbraking) && physics.speedMs > 9.0) {
+      this._brakeSparkAccum = (this._brakeSparkAccum || 0) + clampedDt * (10 + brakeHeatMax * 26) * (this.densityScale ?? 1.0);
+      while (this._brakeSparkAccum >= 1) {
+        this._brakeSparkAccum -= 1;
+        const wi = physics.isHandbraking && Math.random() > 0.35 ? (Math.random() > 0.5 ? 2 : 3) : (Math.random() > 0.5 ? 0 : 1);
+        if (physics.wheelContact && !physics.wheelContact[wi]) continue;
+        const wl = WHEEL_LOCAL[wi];
+        const wx = px + cosY * (wl.x * 1.02) + sinY * wl.z;
+        const wz = pz - sinY * (wl.x * 1.02) + cosY * wl.z;
+        const kick = 5.5 + physics.speedMs * 0.28 + Math.random() * 4.5;
+        this._spawnSpark(
+          wx, py + 0.22 + (Math.random() - 0.5) * 0.06, wz,
+          sinY * kick + (Math.random() - 0.5) * 1.8,
+          0.8 + Math.random() * 1.9,
+          cosY * kick + (Math.random() - 0.5) * 1.8,
+          physics.yaw,
+          false,
+          py + 0.03
+        );
+      }
+    }
+
+    // 3.6 Dedicated Wet-Road Water Spray Fans synced to weatherWetness + puddleSplashIntensity
+    const wetness = Math.max(physics.puddleSplashIntensity || 0, (physics.weatherWetness || 0) * 0.78);
+    if (!physics.isAirborne && wetness > 0.14 && physics.speedMs > 5.0 && (this.densityScale ?? 1.0) > 0.15) {
+      const sprayRate = (16 + wetness * 38) * Math.min(1.4, physics.speedMs / 22.0) * (this.densityScale ?? 1.0);
+      this._sprayAccum += clampedDt * sprayRate;
+      while (this._sprayAccum >= 1) {
+        this._sprayAccum -= 1;
+        const wi = Math.random() > 0.5 ? 2 : 3;
+        if (physics.wheelContact && !physics.wheelContact[wi]) continue;
+        const wl = WHEEL_LOCAL[wi];
+        const side = wi === 2 ? -1 : 1;
+        this._spawnSpray(
+          px + cosY * (wl.x * 1.08) + sinY * (wl.z + 0.30),
+          py + 0.15,
+          pz - sinY * (wl.x * 1.08) + cosY * (wl.z + 0.30),
+          cosY * side * (2.5 + wetness * 2.6) + sinY * (3.2 + physics.speedMs * 0.18),
+          1.7 + wetness * 2.7 + Math.random() * 1.5,
+          -sinY * side * (2.5 + wetness * 2.6) + cosY * (3.2 + physics.speedMs * 0.18),
+          physics.yaw,
+          physics.offRoad ? 0x8b6f4e : (Math.random() > 0.35 ? 0xdff8ff : 0x67d2f2)
+        );
+      }
+    }
+
+    // 4. Cel-Shaded Comic Twin Exhaust Flames + Expanding Heat-Rings + Rear PointLight
+    const throttleNow = physics.throttle ?? 0;
+    const liftOffPop = (this._prevThrottle - throttleNow > 0.35) && (physics.turboBoost || 0) > 0.32 && physics.speedMs > 12;
+    this._prevThrottle = throttleNow;
+    this._ringCooldown = Math.max(0, (this._ringCooldown || 0) - clampedDt);
+
     if (activeFlame) {
       this.flameGroup.visible = true;
-      const isNitro = physics.isBoosting;
-      this.flameMat.color.setHex(isNitro ? 0x1ee6ff : 0xff7b1a);
+      const isNitro = Boolean(physics.isBoosting);
+      this.comicFlameMat.uniforms.uTime.value = this.moteTime;
+      this.comicFlameMat.uniforms.uIsNitro.value = isNitro ? 1.0 : 0.0;
+      this.comicFlameMat.uniforms.uAlpha.value = isNitro ? 0.98 : 0.92;
+      this.comicFlameInkMat.uniforms.uAlpha.value = isNitro ? 0.92 : 0.86;
       this.flameCoreMat.color.setHex(isNitro ? 0xe8fdff : 0xfffbe0);
       this.muzzleMat.color.setHex(isNitro ? 0x38bdf8 : 0xff9a2e);
-      this.flameGroup.position.copy(physics.position);
-      this.flameGroup.rotation.set(physics.chassisPitch, physics.yaw, physics.chassisRoll);
-      const baseLen = isNitro ? 1.28 : 0.78;
+
+      if (exhaustPivot) {
+        exhaustPivot.getWorldPosition(_vPos);
+        exhaustPivot.getWorldQuaternion(_quat);
+        this.flameGroup.position.copy(_vPos);
+        this.flameGroup.quaternion.copy(_quat);
+      } else {
+        this.flameGroup.position.set(px + sinY * 1.98, py + 0.29, pz + cosY * 1.98);
+        this.flameGroup.rotation.set(physics.chassisPitch || 0, physics.yaw, physics.chassisRoll || 0);
+      }
+
+      const baseLen = isNitro ? 1.32 : 0.84;
       for (let pi = 0; pi < this.flamePipes.length; pi++) {
         const pipe = this.flamePipes[pi];
         const flick = 0.78 + 0.34 * Math.sin(this.moteTime * 48.0 + pi * 2.1) + Math.random() * 0.28;
-        pipe.scale.set(0.92 + Math.random() * 0.18, 0.92 + Math.random() * 0.18, baseLen * flick);
-        pipe.rotation.z = this.moteTime * (pi === 0 ? 14.0 : -14.0);
+        pipe.scale.set(0.92 + Math.random() * 0.20, 0.92 + Math.random() * 0.20, baseLen * flick);
+        pipe.rotation.z = this.moteTime * (pi === 0 ? 15.0 : -15.0);
+      }
+
+      if (this._ringCooldown <= 0 && (physics.shiftEvent || (physics.alsPopPulse || 0) > 0.22 || liftOffPop || isNitro)) {
+        this.spawnHeatRing(
+          this.flameGroup.position.x,
+          this.flameGroup.position.y,
+          this.flameGroup.position.z,
+          sinY * 6.5, 0.35, cosY * 6.5,
+          physics.yaw, physics.chassisPitch || 0, isNitro
+        );
+        this._ringCooldown = isNitro ? 0.14 : 0.22;
       }
 
       this.rearLight.position.set(px + sinY * 2.35, py + 0.45, pz + cosY * 2.35);
@@ -1764,5 +2047,88 @@ export class RallyVFX {
       this.flameGroup.visible = false;
       this.rearLight.intensity = 0;
     }
+
+    // Step expanding exhaust heat-rings (zero alloc)
+    let ringDirty = false;
+    for (let i = 0; i < HEAT_RING_POOL; i++) {
+      const hr = this.heatRings[i];
+      if (!hr.active) continue;
+      hr.age += clampedDt;
+      if (hr.age >= hr.maxAge) {
+        hr.active = false;
+        _mat4.compose(_vPos.set(0, -500, 0), _quat.identity(), _zeroScale);
+        this.heatRingMesh.setMatrixAt(i, _mat4);
+        ringDirty = true;
+        continue;
+      }
+      const t = hr.age / hr.maxAge;
+      hr.x += hr.vx * clampedDt;
+      hr.y += hr.vy * clampedDt;
+      hr.z += hr.vz * clampedDt;
+      const sc = hr.startScale + (hr.endScale - hr.startScale) * t;
+      const thick = Math.max(0.05, 1.0 - t);
+      _vPos.set(hr.x, hr.y, hr.z);
+      _euler.set(hr.pitch, hr.yaw, 0, 'YXZ');
+      _quat.setFromEuler(_euler);
+      _vScale.set(sc, sc, thick);
+      _mat4.compose(_vPos, _quat, _vScale);
+      this.heatRingMesh.setMatrixAt(i, _mat4);
+      ringDirty = true;
+    }
+    if (ringDirty) this.heatRingMesh.instanceMatrix.needsUpdate = true;
+
+    // Step landing shockwave rings (zero alloc)
+    let shockDirty = false;
+    _quat.identity();
+    for (let i = 0; i < SHOCK_RING_POOL; i++) {
+      const sr = this.shockRings[i];
+      if (!sr.active) continue;
+      sr.age += clampedDt;
+      if (sr.age >= sr.maxAge) {
+        sr.active = false;
+        _mat4.compose(_vPos.set(0, -500, 0), _quat, _zeroScale);
+        this.shockRingMesh.setMatrixAt(i, _mat4);
+        shockDirty = true;
+        continue;
+      }
+      const t = sr.age / sr.maxAge;
+      const sc = sr.startScale + (sr.endScale - sr.startScale) * (1 - (1 - t) * (1 - t));
+      const fade = Math.max(0.05, 1.0 - t);
+      _vPos.set(sr.x, sr.y, sr.z);
+      _vScale.set(sc, 1.0, sc * (0.55 + 0.45 * fade));
+      _mat4.compose(_vPos, _quat, _vScale);
+      this.shockRingMesh.setMatrixAt(i, _mat4);
+      shockDirty = true;
+    }
+    if (shockDirty) this.shockRingMesh.instanceMatrix.needsUpdate = true;
+
+    // Step wet-road water spray fans (zero alloc)
+    let sprayDirty = false;
+    for (let i = 0; i < SPRAY_POOL; i++) {
+      const sp = this.sprays[i];
+      if (!sp.active) continue;
+      sp.age += clampedDt;
+      if (sp.age >= sp.maxAge) {
+        sp.active = false;
+        _mat4.compose(_vPos.set(0, -500, 0), _quat.identity(), _zeroScale);
+        this.sprayMesh.setMatrixAt(i, _mat4);
+        sprayDirty = true;
+        continue;
+      }
+      const t = sp.age / sp.maxAge;
+      sp.vy -= 13.5 * clampedDt;
+      sp.x += sp.vx * clampedDt;
+      sp.y += sp.vy * clampedDt;
+      sp.z += sp.vz * clampedDt;
+      const sc = (0.55 + t * 1.45) * (1.0 - t * 0.65);
+      _vPos.set(sp.x, sp.y, sp.z);
+      _euler.set(-0.45 + t * 0.5, sp.yaw + sp.spin * sp.age, sp.spin * 0.25, 'YXZ');
+      _quat.setFromEuler(_euler);
+      _vScale.set(sc, sc * 1.35, 1.0);
+      _mat4.compose(_vPos, _quat, _vScale);
+      this.sprayMesh.setMatrixAt(i, _mat4);
+      sprayDirty = true;
+    }
+    if (sprayDirty) this.sprayMesh.instanceMatrix.needsUpdate = true;
   }
 }

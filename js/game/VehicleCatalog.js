@@ -1,17 +1,18 @@
 /**
- * NEON RALLY 3D — VehicleCatalog.js
- * Single playable car: Group B Rally 80s (user's custom mobile-optimized 3D model, ~26k tris).
+ * GOLDEN HARVEST RALLY 3D — VehicleCatalog.js (v6.7 Stage 2)
+ * Playable classes: 4WD Group B Turbo (#4/#7) vs Classic RWD (#12).
  */
 import * as THREE from 'three';
 import { createRallyCar80s } from '../assets/models/RallyCar80s.js';
 
 export const LIVERY_OPTIONS = [
-  { key: 'red', label: '#4 TURBO (Красный)', swatch: '#c41d16' },
-  { key: 'blue', label: '#7 RALLY (Синий)', swatch: '#2162c4' },
+  { key: 'red', label: '#4 TURBO (Красный)', swatch: '#c41d16', defaultClass: '4wd' },
+  { key: 'blue', label: '#7 RALLY (Синий)', swatch: '#2162c4', defaultClass: '4wd' },
+  { key: 'classic', label: '#12 CLASSIC (Белый)', swatch: '#f4f1ea', defaultClass: 'rwd' },
 ];
 
 function createWrappedRallyCar80s(opts = {}) {
-  const livery = opts.livery === 'blue' ? 'blue' : 'red';
+  const livery = (opts.livery === 'blue' || opts.livery === 'classic') ? opts.livery : 'red';
   const car = createRallyCar80s(THREE, {
     livery,
     quality: opts.isRival ? 'lod1' : (opts.quality || 'mobile'),
@@ -29,8 +30,6 @@ function createWrappedRallyCar80s(opts = {}) {
   car.setBrakes(!!opts.brakeLightsOn);
 
   // Cache wheel pivots in physics order: [0=FL, 1=FR, 2=RL, 3=RR]
-  // Model wheelCoords are [0:(+0.86,+1.24), 1:(-0.86,+1.24), 2:(+0.86,-1.22), 3:(-0.86,-1.22)]
-  // After 180 deg Y rotation: 0->(-0.86,-1.24)=FL, 1->(+0.86,-1.24)=FR, 2->(-0.86,+1.22)=RL, 3->(+0.86,+1.22)=RR!
   const wheelPivots = car.wheels.map((w) => w.parent);
   const wheelBaseY = wheelPivots.map((p) => (p ? p.position.y : 0.39));
 
@@ -67,25 +66,26 @@ function createWrappedRallyCar80s(opts = {}) {
 
 export const VEHICLE_CATALOG = [
   {
-    id: 'strada',
+    id: '4wd',
     name: 'GROUP B #4',
-    classTag: 'GROUP B · 80s 4WD',
-    description: 'Классический раллийный хэтчбек Группы Б 80-х с полным приводом, турбонаддувом и сбалансированной гравийной подвеской.',
+    classTag: 'GROUP B · 4WD TURBO',
+    description: 'Турбо-монстр Группы Б с полным приводом 38/62, мощным подхватом и прижимной силой.',
     defaultLivery: 'red',
     supportsLightPod: true,
+    audio: { enginePitchMul: 1.0, turboScale: 1.0, gearboxScale: 1.0 },
     stats: {
-      speed: 88,
-      accel: 92,
-      handling: 93,
-      drift: 88,
+      speed: 90,
+      accel: 94,
+      handling: 92,
+      drift: 86,
       nitro: 85,
     },
     physics: {
       maxSpeedMs: 56,
-      engineForce: 20.2,
+      engineForce: 20.6,
       brakeForce: 28.5,
       turnRate: 2.38,
-      gripLat: 10.0,
+      gripLat: 10.2,
       driftGripLat: 4.1,
       nitroBoost: 14.5,
       suspensionStiffness: 1.0,
@@ -95,8 +95,39 @@ export const VEHICLE_CATALOG = [
       return createWrappedRallyCar80s(opts);
     },
   },
+  {
+    id: 'rwd',
+    name: 'CLASSIC #12',
+    classTag: 'CLASSIC · RWD',
+    description: 'Лёгкий заднеприводный олдскул (−14% массы), +4° выворота, острый вход и живой контролируемый занос.',
+    defaultLivery: 'classic',
+    supportsLightPod: true,
+    audio: { enginePitchMul: 1.12, turboScale: 0.0, gearboxScale: 0.65 },
+    stats: {
+      speed: 87,
+      accel: 86,
+      handling: 95,
+      drift: 96,
+      nitro: 85,
+    },
+    physics: {
+      maxSpeedMs: 54,
+      engineForce: 19.0,
+      brakeForce: 27.5,
+      turnRate: 2.52,
+      gripLat: 9.7,
+      driftGripLat: 3.9,
+      nitroBoost: 14.0,
+      suspensionStiffness: 0.94,
+      wheelBase: 2.46,
+    },
+    createMesh(opts = {}) {
+      return createWrappedRallyCar80s(opts);
+    },
+  },
 ];
 
 export function getVehicleById(id) {
-  return VEHICLE_CATALOG.find((v) => v.id === id) || VEHICLE_CATALOG[0];
+  const key = id === 'strada' ? '4wd' : id;
+  return VEHICLE_CATALOG.find((v) => v.id === key) || VEHICLE_CATALOG[0];
 }
