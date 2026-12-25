@@ -457,7 +457,8 @@ export class RallyCarPhysics {
     const handbrakeInput = input.handbrake ? 1 : 0;
 
     // Smooth surface puddle wetness blending (zero violent snap on touch controls)
-    const rawPuddle = (q && q.puddleWetness) ? q.puddleWetness : 0;
+    const _pq = (track && track.sampleNearest) ? track.sampleNearest(this.position, this.lastSampleIdx) : null;
+    const rawPuddle = (_pq && _pq.puddleWetness) ? _pq.puddleWetness : 0;
     const puddleBlend = 1.0 - Math.exp(-clampedDt / 0.075);
     this.puddleWetnessSmooth += (rawPuddle - this.puddleWetnessSmooth) * puddleBlend;
     this.puddleSplashIntensity = (!this.isAirborne && this.puddleWetnessSmooth > 0.12 && this.speedMs > 5.0)

@@ -1388,6 +1388,18 @@ export function createRallyCar80s(THREE, options = {}) {
   let shiftLedMats = [];
   let shiftLedColors = [0x1be34a, 0x1be34a, 0xffd400, 0xffd400, 0xff2828, 0xff2828];
   let redrawDigitalDash = null;
+  let shiftPodGroup = null;
+  const cockpitAnimState = {
+    steerWheelRot: 0,
+    hbAngle: 0,
+    shiftKick: 0,
+    shiftVel: 0,
+    lastGear: 1,
+    dashTimer: 0,
+    dashLastKey: '',
+    flashPhase: 0,
+    isCockpit: false,
+  };
 
 
   if (isLod1) {
@@ -1633,19 +1645,10 @@ export function createRallyCar80s(THREE, options = {}) {
   }
 
   // Animated Digital LED RPM shift-light strip + Live Group B Digital Telemetry Dash!
-  const cockpitAnimState = {
-    steerWheelRot: 0,
-    hbAngle: 0,
-    shiftKick: 0,
-    shiftVel: 0,
-    lastGear: 1,
-    dashTimer: 0,
-    dashLastKey: '',
-    flashPhase: 0,
-    isCockpit: false,
-  };
+  // cockpitAnimState hoisted to function scope
 
-  const shiftPodGroup = new THREE.Group();
+
+  shiftPodGroup = new THREE.Group();
   bodyGroup.add(shiftPodGroup);
   dynamicBodyPivots.push(shiftPodGroup);
 
@@ -2666,11 +2669,17 @@ export function createRallyCar80s(THREE, options = {}) {
   }
 
   if (mergeStatic) {
-    const excludeSet = new Set(doorPivots.map(d => d.pivot));
+    const excludeSet = options.staticDoors ? new Set() : new Set(doorPivots.map(d => d.pivot));
     for (let i = 0; i < dynamicBodyPivots.length; i++) excludeSet.add(dynamicBodyPivots[i]);
     mergeGroupByMaterial(bodyGroup, excludeSet);
-    for (let i = 0; i < doorPivots.length; i++) {
-      mergeGroupByMaterial(doorPivots[i].pivot, null);
+    if (!options.staticDoors) {
+      for (let i = 0; i < doorPivots.length; i++) {
+        mergeGroupByMaterial(doorPivots[i].pivot, null);
+      }
+    }
+    for (let i = 0; i < dynamicBodyPivots.length; i++) {
+      const dp = dynamicBodyPivots[i];
+      if (dp && dp !== shiftPodGroup) mergeGroupByMaterial(dp, null);
     }
     for (let i = 0; i < wheels.length; i++) {
       const spinGrp = wheels[i];

@@ -14,7 +14,8 @@ function createWrappedRallyCar80s(opts = {}) {
   const livery = opts.livery === 'blue' ? 'blue' : 'red';
   const car = createRallyCar80s(THREE, {
     livery,
-    quality: 'mobile',
+    quality: opts.isRival ? 'lod1' : (opts.quality || 'mobile'),
+    staticDoors: true,
     outline: false,
   });
 

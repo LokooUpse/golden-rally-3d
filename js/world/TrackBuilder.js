@@ -6,6 +6,7 @@
  * with our ~3.2 km, 5-sector DiRT simcade rally track, camber, crests & WRC 1-6 pacenotes!
  */
 import * as THREE from 'three';
+import { mergeStaticMeshesByMaterial } from '../render/StaticBatcher.js';
 import { getStageById } from '../game/StageCatalog.js';
 import { generateTrackLayout, createSeededRng, normalizeSeed } from './SeededTrackGen.js';
 import { samplePuddleWetness } from './RoadPuddleField.js';
@@ -1315,6 +1316,26 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
       distM,
     };
   }
+
+  // Batch static roadside props, barns, fences, signs & mountain backdrop by material
+  // while leaving animated objects (skyDome, clouds, windmill blades, flags, birds, start gantry lights) untouched!
+  try {
+    mergeStaticMeshesByMaterial(root, (node) => {
+      if (node === skyDome || node === cloudsGroup || node === roadMesh) return true;
+      const n = (node.name || '').toLowerCase();
+      if (n.includes('windmill') || n.includes('blade') || n.includes('rotor') ||
+          n.includes('flag') || n.includes('bird') || n.includes('flock') ||
+          n.includes('cloud') || n.includes('sky') || n.includes('gantry') ||
+          n.includes('start') || n.includes('light') || n.includes('lamp') ||
+          n.includes('road') || n.includes('terrain')) {
+        return true;
+      }
+      if (node.userData && (node.userData.animated || node.userData.isDynamic || node.userData.rotor || node.userData.isFlag || node.userData.isBird)) {
+        return true;
+      }
+      return false;
+    });
+  } catch (_) {}
 
   return {
     root,

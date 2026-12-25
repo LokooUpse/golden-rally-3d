@@ -882,6 +882,7 @@ export class RallyRaceScene {
     const rivalLivery = this.livery === 'blue' ? 'red' : 'blue';
     this.rivalMesh = spec.createMesh({
       livery: rivalLivery,
+      isRival: true,
       includeLightPod: true,
       headlightsOn: true,
       brakeLightsOn: false,

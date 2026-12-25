@@ -357,7 +357,7 @@ export function createGoldenHarvestClouds() {
   const group = new THREE.Group();
   group.name = 'GoldenHarvestClouds';
 
-  const puffGeo = new THREE.SphereGeometry(1, 18, 14);
+  const puffGeo = new THREE.SphereGeometry(1, 10, 7);
   const posAttr = puffGeo.attributes.position;
   const cols = new Float32Array(posAttr.count * 3);
   for (let i = 0; i < posAttr.count; i++) {
@@ -1406,7 +1406,7 @@ export function buildContinuousRanchFence(points) {
 
         const rMesh = new THREE.Mesh(railGeo, M.woodWarm);
         rMesh.scale.set(1, 1, segLen + 0.08);
-        rMesh.castShadow = true;
+        rMesh.castShadow = false;
         rMesh.receiveShadow = true;
         railHolder.add(rMesh);
 
@@ -1435,7 +1435,7 @@ export function buildContinuousRanchFence(points) {
 
         const bMesh = new THREE.Mesh(braceGeo, M.woodBrace);
         bMesh.scale.set(1, 1, Math.max(0.4, bLen - 0.18));
-        bMesh.castShadow = true;
+        bMesh.castShadow = false;
         bMesh.receiveShadow = true;
         braceHolder.add(bMesh);
 
@@ -1468,7 +1468,7 @@ export function buildCountrysideInstancedFoliage(treeSpots, bushSpots, sunflower
     trunkInst.castShadow = true;
     trunkInst.receiveShadow = true;
 
-    const puffGeo = new THREE.DodecahedronGeometry(2.25, 1);
+    const puffGeo = new THREE.DodecahedronGeometry(2.25, 0);
     const leafInst = new THREE.InstancedMesh(puffGeo, M.leafBase, treeSpots.length * 3);
     const leafOut = new THREE.InstancedMesh(puffGeo, M.ink, treeSpots.length * 3);
     leafInst.castShadow = true;
@@ -1518,11 +1518,11 @@ export function buildCountrysideInstancedFoliage(treeSpots, bushSpots, sunflower
 
   // 2. Multi-Lobe Textured Cartoon Bushes with Cheerful Blossoms & Berries!
   if (bushSpots.length > 0) {
-    const bushGeo = new THREE.DodecahedronGeometry(1.0, 1);
+    const bushGeo = new THREE.DodecahedronGeometry(1.0, 0);
     const lobesPerBush = 4;
     const bushInst = new THREE.InstancedMesh(bushGeo, M.bushGreen, bushSpots.length * lobesPerBush);
     const bushOut = new THREE.InstancedMesh(bushGeo, M.ink, bushSpots.length * lobesPerBush);
-    bushInst.castShadow = true;
+    bushInst.castShadow = false;
     bushInst.receiveShadow = true;
 
     const berryGeo = new THREE.SphereGeometry(0.11, 6, 5);
@@ -1606,8 +1606,8 @@ export function buildCountrysideInstancedFoliage(treeSpots, bushSpots, sunflower
     const coreInst = new THREE.InstancedMesh(coreGeo, M.sunflowerCore, sunflowerSpots.length);
     const calyxInst = new THREE.InstancedMesh(calyxGeo, M.stemGreen, sunflowerSpots.length);
     const coreOut = new THREE.InstancedMesh(coreGeo, M.ink, sunflowerSpots.length);
-    stemInst.castShadow = true;
-    petalsInst.castShadow = true;
+    stemInst.castShadow = false;
+    petalsInst.castShadow = false;
 
     for (let i = 0; i < sunflowerSpots.length; i++) {
       const sf = sunflowerSpots[i];
@@ -1785,6 +1785,10 @@ export function buildRoadsideGrassTufts(tuftSpots) {
     );
   };
 
+  const isMob = typeof window !== 'undefined' && ('ontouchstart' in window);
+  const stride = isMob ? 2 : 1;
+  const activeSpots = stride > 1 ? tuftSpots.filter((_, idx) => (idx % stride) === 0) : tuftSpots;
+  tuftSpots = activeSpots;
   const inst = new THREE.InstancedMesh(geo, mat, tuftSpots.length);
   inst.receiveShadow = true;
   const dummy = new THREE.Object3D();
@@ -2031,7 +2035,7 @@ export function buildScenicMountainBackdrop(centerX = 160, centerZ = 40, minSafe
   const snowCapMat = _patchAerialHaze(new THREE.MeshToonMaterial({ color: 0xf4f7fa, gradientMap: gradMap }));
 
   // Layer 1: 22 Rolling Midground Hills strictly OUTSIDE the entire track loop!
-  const hillGeo = new THREE.SphereGeometry(66, 14, 10);
+  const hillGeo = new THREE.SphereGeometry(66, 10, 7);
   for (let i = 0; i < 22; i++) {
     const ang = (i / 22) * Math.PI * 2 + 0.08;
     const rad = minSafeRadius + 95 + (i % 3) * 42;

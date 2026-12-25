@@ -62,7 +62,7 @@ export function bootTestDrive() {
   const wrap = document.getElementById('canvas-wrap');
   const canvas = document.createElement('canvas');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  const maxDpr = ('ontouchstart' in window) ? 1.65 : 2.0;
+  const maxDpr = ('ontouchstart' in window) ? 1.25 : 2.0;
   const getSafeSize = () => {
     const w = Math.max(1, Math.round(wrap.clientWidth || window.innerWidth || 360));
     const h = Math.max(1, Math.round(wrap.clientHeight || window.innerHeight || 640));
@@ -76,7 +76,7 @@ export function bootTestDrive() {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.02;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = ('ontouchstart' in window) ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
   wrap.appendChild(renderer.domElement);
 
   buildTachometerTicks();
@@ -276,7 +276,7 @@ export function bootTestDrive() {
   // =========================================================================
   // START MENU, GRAPHICS/AUDIO SETTINGS (localStorage) & WARM BOOT FADE-IN
   // =========================================================================
-  const SETTINGS_KEY = 'gh_rally_settings_v1';
+  const SETTINGS_KEY = 'golden_rally_settings_v52';
   const isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
   const PRESETS = {
     low:    { renderScale: 0.6,  shadows: 'off',    drawDist: 'near',   vfxDensity: 0.4,  bloom: false, carDirt: false },
@@ -285,8 +285,8 @@ export function bootTestDrive() {
     ultra:  { renderScale: 1.5,  shadows: 'high',   drawDist: 'far',    vfxDensity: 1.0,  bloom: true,  carDirt: true  },
   };
   const DEFAULT_SETTINGS = {
-    preset: isTouchDevice ? 'high' : 'high',
-    ...(isTouchDevice ? PRESETS.high : PRESETS.high),
+    preset: isTouchDevice ? 'medium' : 'high',
+    ...(isTouchDevice ? PRESETS.medium : PRESETS.high),
     exposure: 102,
     volume: 85,
     autoGas: false,
@@ -365,7 +365,7 @@ export function bootTestDrive() {
 
   function applySettings(save = true) {
     const scale = Math.max(0.5, Math.min(2.0, Number(settings.renderScale) || 1.0));
-    const dpr = Math.min((window.devicePixelRatio || 1) * scale, 2.25);
+    const dpr = Math.min((window.devicePixelRatio || 1) * scale, isTouchDevice ? 1.35 : 2.25);
     renderer.setPixelRatio(dpr);
     if (composer) composer.setPixelRatio(dpr);
     const { w, h } = getSafeSize();
@@ -842,8 +842,12 @@ export function bootTestDrive() {
       ? { steer: 0, throttle: 0, brake: 0.72, handbrake: false, nitro: false }
       : input.poll();
 
-    raceScene.update(dt, ctrl, camera);
-    audio.update(dt, raceScene.physics, raceScene.stageId, ctrl.throttle);
+    try {
+      raceScene.update(dt, ctrl, camera);
+      audio.update(dt, raceScene.physics, raceScene.stageId, ctrl.throttle);
+    } catch (err) {
+      console.error('[RallyLoop]', err);
+    }
     if (useBloom && composer) composer.render(); else renderer.render(raceScene.scene, camera);
 
     if (!firstFrameDone) firstFrameDone = true;
