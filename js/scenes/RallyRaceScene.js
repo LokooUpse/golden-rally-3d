@@ -10,6 +10,12 @@
  */
 import * as THREE from 'three';
 import { RallyDamageState, resolveObstacleCollisions } from '../physics/RallyCollisionDamage.js';
+import { CameraShake } from '../game/RaceTelemetry.js';
+import { CockpitMirror } from '../vfx/CockpitMirror.js';
+import { RallySkidmarks, ImpactSparks } from '../vfx/SkidmarksSparks.js';
+import { SunsetAtmosphere } from '../vfx/SunsetAtmosphere.js';
+import { mergeStaticMeshesByMaterial } from '../render/StaticBatcher.js';
+import { optimizeCarMesh } from '../render/CarMeshOptimizer.js';
 import { getVehicleById } from '../game/VehicleCatalog.js';
 import { getStageById } from '../game/StageCatalog.js';
 import { buildRallyTrack, buildRallyTrackAsync } from '../world/TrackBuilder.js';
@@ -650,6 +656,7 @@ export class RallyRaceScene {
     this.carMesh = null;
     this.rivalMesh = null;
     this.damageState = new RallyDamageState(true);
+    this.cameraShake = new CameraShake();
     this.rivalSampleF = 6.5;
     this.rivalPos = new THREE.Vector3();
     this.rivalVel = new THREE.Vector3();
@@ -668,6 +675,12 @@ export class RallyRaceScene {
     this.playerPositionRank = 2;
     this.physics = new RallyCarPhysics(getVehicleById(this.carId), getStageById(this.stageId));
     this.vfx = new RallyVFX(this.scene, this.stageId);
+    this.skidmarks = new RallySkidmarks(this.scene, 480);
+    this.impactSparks = new ImpactSparks(this.scene, 84);
+    this.cockpitMirror = null;
+    this._skidWheelPts = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    this._sparkPosTmp = new THREE.Vector3();
+    this._sparkNormTmp = new THREE.Vector3();
 
     this._setupLights();
     this.loadStage(this.stageId);
@@ -700,6 +713,7 @@ export class RallyRaceScene {
 
     this.sunFlare = createSunFlareBillboard();
     this.scene.add(this.sunFlare);
+    this.sunsetAtmosphere = new SunsetAtmosphere(this.scene, { pixelRatio: (typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1) });
     this._cockpitHead = { lat: 0, latV: 0, fwd: 0, fwdV: 0, vibPhase: 0, lastMode: '' };
   }
 
@@ -745,6 +759,7 @@ export class RallyRaceScene {
         this.sunFlare.userData.sunDir.set(0.55, 0.24, 0.45).normalize();
         this.sunFlare.material.uniforms.uSunColor.value.setHex(0xffd27a);
         this.sunFlare.material.uniforms.uHaloColor.value.setHex(0xff7733);
+      if (this.sunsetAtmosphere) this.sunsetAtmosphere.enhanceLighting(this.scene, { sunLight: this.sunLight, hemiLight: this.hemiLight });
       } else {
         this.sunFlare.userData.sunDir.set(0.48, 0.62, -0.52).normalize();
         this.sunFlare.material.uniforms.uSunColor.value.setHex(0xfff4d0);
@@ -796,6 +811,8 @@ export class RallyRaceScene {
     const spawn = this.track.getSpawnTransform();
     this.physics.reset(spawn.position, spawn.yaw);
     if (this.damageState) this.damageState.reset();
+    if (this.cameraShake) this.cameraShake.reset();
+    if (this.skidmarks) this.skidmarks.clear();
     this.physics.damageEngineMul = 1.0;
     this.physics.damageSteerBias = 0.0;
     this.physics.lastSampleIdx = this.track.startIdx || 0;
@@ -857,6 +874,10 @@ export class RallyRaceScene {
     this.livery = liveryOverride || spec.defaultLivery;
     this.physics.setSpecs(spec, getStageById(this.stageId));
 
+    if (this.cockpitMirror) {
+      this.cockpitMirror.dispose();
+      this.cockpitMirror = null;
+    }
     if (this.carMesh) {
       if (this.carMesh.userData?.dispose) this.carMesh.userData.dispose();
       this.scene.remove(this.carMesh);
@@ -876,7 +897,9 @@ export class RallyRaceScene {
     }
     this.carContactShadow = createCarContactShadow(2.35, 4.65);
     this.carMesh.add(this.carContactShadow);
+    optimizeCarMesh(this.carMesh, mergeStaticMeshesByMaterial);
     this.scene.add(this.carMesh);
+    this.cockpitMirror = new CockpitMirror(this.scene, this.carMesh);
     this.physics.applyToCarMesh(this.carMesh, 0.016);
 
     // Spawn Blue #7 Rival Rally Car (reference-matched!)
@@ -966,11 +989,19 @@ export class RallyRaceScene {
     return this.damageState ? this.damageState.getHudPercent() : 100;
   }
 
-  update(dt, input, camera) {
+  update(dt, input, camera, startState = null, renderer = null) {
     const clampedDt = Math.min(0.05, dt);
     this.elapsedTime += clampedDt;
-    if (!this.raceStarted && (input.throttle > 0.05 || this.physics.speedMs > 1.5)) this.raceStarted = true;
+    const locked = !!startState?.isLocked;
+    if (!locked && !this.raceStarted && (startState?.justLaunched || input.throttle > 0.05 || this.physics.speedMs > 1.5)) {
+      this.raceStarted = true;
+    }
     if (this.raceStarted && !this.stageFinished) this.raceTime += clampedDt;
+    const physInput = locked
+      ? { ...input, throttle: startState?.revAllowed ? (input.throttle || 0) : 0, brake: 1, handbrake: true, nitro: false }
+      : (startState?.launchBoostActive
+          ? { ...input, throttle: Math.min(1.2, (input.throttle || 0) * 1.2) }
+          : input);
 
     // Fixed 60Hz physics outer step (240Hz internal substeps) + render interpolation!
     const FIXED_DT = 1 / 60;
@@ -982,9 +1013,16 @@ export class RallyRaceScene {
         this.physics.damageEngineMul = this.damageState.getEngineMultiplier();
         this.physics.damageSteerBias = this.damageState.getSteerBias();
       }
-      const res = this.physics.step(FIXED_DT, input, this.track);
+      const res = this.physics.step(FIXED_DT, physInput, this.track);
+      if (locked) { this.physics.velocity.set(0, 0, 0); this.physics.speedMs = 0; this.physics.speedKmh = 0; }
       if (this.track?.obstacleGrid) {
         const obsHit = resolveObstacleCollisions(this.physics, this.track.obstacleGrid, this.damageState, FIXED_DT);
+        if (obsHit && obsHit.hit && obsHit.severity > 0.12 && this.cameraShake) this.cameraShake.addTrauma(Math.min(0.85, obsHit.severity * 0.72));
+        if (obsHit && obsHit.hit && obsHit.severity > 0.12 && this.impactSparks) {
+          this._sparkPosTmp.set(obsHit.cx, this.physics.position.y + 0.55, obsHit.cz);
+          this._sparkNormTmp.set(this.physics.position.x - obsHit.cx, 0.45, this.physics.position.z - obsHit.cz).normalize();
+          this.impactSparks.emit(this._sparkPosTmp, this._sparkNormTmp, Math.min(1.6, obsHit.severity * 1.35));
+        }
         if (obsHit && obsHit.hit && obsHit.severity > 0.18 && this.vfx?.spawnSpark) {
           for (let si = 0; si < 5; si++) {
             const ang = Math.random() * Math.PI * 2;
@@ -1248,6 +1286,11 @@ export class RallyRaceScene {
 
             // 3. Bright metal contact sparks + camera thud + audio crunch!
             if (this.rivalCollisionCd <= 0 && impactSpd > 0.6) {
+              if (this.impactSparks) { // rivalSparkEmit
+                this._sparkPosTmp.set((this.physics.position.x + this.rivalPos.x) * 0.5, this.physics.position.y + 0.55, (this.physics.position.z + this.rivalPos.z) * 0.5);
+                this._sparkNormTmp.set(hitNx, 0.45, hitNz).normalize();
+                this.impactSparks.emit(this._sparkPosTmp, this._sparkNormTmp, Math.min(1.5, impactSpd * 0.18));
+              }
               this.rivalCollisionCd = 0.08;
               this.physics.impactEvent = Math.max(this.physics.impactEvent || 0, Math.min(1.0, impactSpd / 14.0));
               this.camLandingVel -= Math.min(1.6, impactSpd * 0.16);
@@ -1548,8 +1591,57 @@ export class RallyRaceScene {
           this.carMesh.userData.setCockpitMode(mode === 'cockpit');
         }
       }
-      if (this.sunFlare?.userData?.update) {
+      if (this.cameraShake) {
+      const sh = this.cameraShake.update(clampedDt, this.isCockpitCamera());
+      camera.position.x += sh.ox;
+      camera.position.y += sh.oy;
+      camera.position.z += sh.oz;
+    }
+    if (this.sunFlare?.userData?.update) {
         this.sunFlare.userData.update(camera);
+      }
+      if (this.skidmarks && this.physics) {
+        const pyaw = this.physics.yaw || 0;
+        const psin = Math.sin(pyaw), pcos = Math.cos(pyaw);
+        const px0 = this.physics.position.x, py0 = this.physics.position.y, pz0 = this.physics.position.z;
+        // 4 wheel world positions: FL, FR, RL, RR
+        this._skidWheelPts[0].set(px0 + pcos * -0.78 + psin * 1.24, py0, pz0 - psin * -0.78 + pcos * 1.24);
+        this._skidWheelPts[1].set(px0 + pcos * 0.78 + psin * 1.24, py0, pz0 - psin * 0.78 + pcos * 1.24);
+        this._skidWheelPts[2].set(px0 + pcos * -0.80 + psin * -1.24, py0, pz0 - psin * -0.80 + pcos * -1.24);
+        this._skidWheelPts[3].set(px0 + pcos * 0.80 + psin * -1.24, py0, pz0 - psin * 0.80 + pcos * -1.24);
+        const slipDeg = Math.abs(this.physics.signedSlipDeg || 0);
+        const slipInt = Math.min(1, Math.max(
+          this.physics.isDrifting ? 0.55 : 0,
+          slipDeg / 26,
+          (input?.handbrake ? 0.85 : 0),
+          (input?.brake > 0.45 && Math.abs(this.physics.speedMs || 0) > 8 ? 0.52 : 0)
+        ));
+        this.skidmarks.update(clampedDt, {
+          wheelPositions: this._skidWheelPts,
+          slipIntensity: Math.abs(this.physics.speedMs || 0) > 3.5 ? slipInt : 0,
+          isGrounded: !this.physics.isAirborne,
+          isWet: !!(this.physics.offRoad || this.physics.inPuddle),
+        });
+      }
+      if (this.impactSparks) {
+        this.impactSparks.update(clampedDt, (this.physics?.position?.y || 0) + 0.04);
+      }
+      if (this.sunsetAtmosphere) {
+        this.sunsetAtmosphere.update(clampedDt, camera, Math.abs(this.physics?.speedMs || 0), this.sunFlare?.userData?.sunDir || null);
+      }
+      if (this.cockpitMirror && this.carMesh) {
+        const rpmRatio = THREE.MathUtils.clamp(((this.physics?.rpm || 1200) - 1200) / 6300, 0, 1);
+        const bumpVal = Math.min(2, Math.abs(this.physics?.velocity?.y || 0) * 0.25);
+        this.cockpitMirror.update(clampedDt, {
+          renderer,
+          scene: this.scene,
+          carMesh: this.carMesh,
+          isCockpit: this.isCockpitCamera(),
+          rpmRatio,
+          speedKmh: this.physics?.speedKmh || 0,
+          bump: bumpVal,
+          forwardSign: 1,
+        });
       }
     }
   }
