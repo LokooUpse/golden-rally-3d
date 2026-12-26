@@ -615,7 +615,10 @@ export function bootTestDrive() {
 
   function applySettings(save = true) {
     const scale = Math.max(0.5, Math.min(2.0, Number(settings.renderScale) || 1.0));
-    const dpr = Math.min((window.devicePixelRatio || 1) * scale, isTouchDevice ? 1.65 : 2.25);
+    // On mobile, renderScale maps directly to effective DPR (capped at 1.25x) instead of multiplying 3x devicePixelRatio -> 1.65x!
+    const dpr = isTouchDevice
+      ? Math.min(scale, Math.min(window.devicePixelRatio || 1, 1.25))
+      : Math.min((window.devicePixelRatio || 1) * scale, 2.25);
     const autoOn = !!settings.autoDpr;
     const rng = DPR_RANGES[settings.dprRange] || DPR_RANGES['0.68-1.05'];
     if (typeof adaptiveQuality !== 'undefined' && adaptiveQuality) {
@@ -1358,11 +1361,12 @@ export function bootTestDrive() {
   function animate() {
     requestAnimationFrame(animate);
     syncViewport();
-    const dt = Math.min(0.05, clock.getDelta());
+    const rawDt = Math.max(0.001, Math.min(0.25, clock.getDelta()));
+    const dt = Math.min(0.05, rawDt);
 
-    // Live FPS meter (single writer; AdaptiveQuality receives null so text never flickers)
+    // Live FPS meter uses real unclamped rawDt (never artificially pinned at 20 FPS!)
     fpsFrames++;
-    fpsTime += dt;
+    fpsTime += rawDt;
     if (fpsTime >= 0.45) {
       const fps = Math.round(fpsFrames / fpsTime);
       if (elFpsBadge && settings.showFps) {
@@ -1433,7 +1437,7 @@ export function bootTestDrive() {
       raceScene._hitStopTimer = Math.max(0, raceScene._hitStopTimer - dt);
       simDt = dt * 0.08;
     }
-    const aqState = adaptiveQuality.update(dt, null);
+    const aqState = adaptiveQuality.update(rawDt, null);
     if (composer && aqState?.dpr && Math.abs((composer._pixelRatio || 0) - aqState.dpr) > 0.01) {
       composer.setPixelRatio(aqState.dpr);
     }
@@ -1740,7 +1744,7 @@ export function bootTestDrive() {
         } else {
           const gap = raceScene.rivalGapSec || 0;
           const sign = gap >= 0 ? '+' : '';
-          elBest.textContent = `ОТРЫВ: ${sign}${gap.toFixed(1)}s`;
+          elBest.textContent = `ОТРЫВ: ${sign}${gap.toFixed(1)}с`;
           elBest.classList.toggle('ahead', gap < 0);
         }
       }
@@ -1785,7 +1789,7 @@ export function bootTestDrive() {
           elActionCallout.textContent = 'LAUNCH!';
           elActionCallout.className = 'show callout-launch';
         } else if ((p.jumpTelemetryTimer || 0) > 0 && (p.lastJumpAirTime || 0) >= 0.45) {
-          elActionCallout.textContent = `AIR ${(p.lastJumpAirTime || 0).toFixed(1)}s!`;
+          elActionCallout.textContent = `ПОЛЁТ ${(p.lastJumpAirTime || 0).toFixed(1)}с!`;
           elActionCallout.className = 'show callout-air';
         } else if (p.isDrifting && Math.abs(p.driftAngleDeg || 0) >= 14) {
           elActionCallout.textContent = `DRIFT ${Math.round(Math.abs(p.driftAngleDeg))}°!`;

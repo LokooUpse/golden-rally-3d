@@ -572,7 +572,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
     polygonOffsetUnits: -3,
   });
   roadMat.userData.roadUniforms = roadShaderUniforms;
-  roadMat.customProgramCacheKey = () => 'ghr-gravel-puddle-v5';
+  roadMat.customProgramCacheKey = () => 'ghr-gravel-puddle-v6';
   roadMat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, roadShaderUniforms);
     shader.vertexShader = shader.vertexShader
@@ -598,10 +598,11 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
         uniform float uRainIntensity;
         uniform float uRainTime;
 
+        // 100% mobile mediump (fp16) safe hash — keeps intermediates < 64 so fract() never collapses to 0!
         float ghrHash21(vec2 p) {
-          p = fract(p * vec2(123.34, 456.21));
-          p += vec2(dot(p, p + vec2(45.32)));
-          return fract(p.x * p.y);
+          p = fract(mod(p, 289.0) * vec2(0.1031, 0.1030));
+          p += vec2(dot(p, p.yx + vec2(1.97)));
+          return fract((p.x + p.y) * p.x);
         }
         float ghrNoise(vec2 p) {
           vec2 i = floor(p);
@@ -642,7 +643,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
         float ghrRut2 = 1.0 - smoothstep(0.04, 0.13, abs(vGhrRoadUv.x - 0.68));
         float ghrRutMask = max(ghrRut1, ghrRut2);
         float ghrField = ghrPuddleField(vGhrRoadUv, vGhrRoadWp.xz) * vGhrPuddleSeam;
-        float ghrThresh = mix(0.755, 0.50, clamp(uWeatherWetness, 0.0, 1.0));
+        float ghrThresh = mix(0.725, 0.49, clamp(uWeatherWetness, 0.0, 1.0));
         float ghrPuddle = smoothstep(ghrThresh, ghrThresh + 0.095, ghrField) * uPuddleEnable;
         float ghrPuddleDepth = smoothstep(ghrThresh + 0.01, ghrThresh + 0.18, ghrField) * uPuddleEnable;
         float ghrPuddleRim = smoothstep(ghrThresh - 0.085, ghrThresh + 0.015, ghrField) * (1.0 - ghrPuddle * 0.85) * uPuddleEnable;
@@ -700,8 +701,12 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
         }
         #include <tonemapping_fragment>`);
   };
+  // Dedicated shoulder texture repeat (1.5x instead of meadowFloor's 64x — eliminates corduroy stripes!)
+  const shoulderGrassTex = grassTex.clone();
+  shoulderGrassTex.repeat.set(1.5, 1.5);
+  shoulderGrassTex.needsUpdate = true;
   const shoulderMat = new THREE.MeshToonMaterial({
-    map: grassTex,
+    map: shoulderGrassTex,
     color: 0xffffff,
     gradientMap: toonGrad,
   });

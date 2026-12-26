@@ -22,13 +22,17 @@ function fract(x) {
   return x - Math.floor(x);
 }
 
+function glMod(a, b) {
+  return a - b * Math.floor(a / b);
+}
+
 function hash21(px, py) {
-  let x = fract(px * 123.34);
-  let y = fract(py * 456.21);
-  const d = x * (x + 45.32) + y * (y + 45.32);
+  let x = fract(glMod(px, 289.0) * 0.1031);
+  let y = fract(glMod(py, 289.0) * 0.1030);
+  const d = x * (y + 1.97) + y * (x + 1.97);
   x += d;
   y += d;
-  return fract(x * y);
+  return fract((x + y) * x);
 }
 
 function smoothstep(e0, e1, x) {
@@ -83,7 +87,7 @@ export function samplePuddleWetnessWorld(u, wx, wz, weatherWetness = 0) {
   const rutBias = Math.max(r1, r2) * 0.14;
   const field = (n + rutBias) * edgeMask;
   const w = Math.max(0, Math.min(1, weatherWetness || 0));
-  const thresh = 0.755 + (0.50 - 0.755) * w;
+  const thresh = 0.725 + (0.49 - 0.725) * w;
   return smoothstep(thresh, thresh + 0.095, field);
 }
 

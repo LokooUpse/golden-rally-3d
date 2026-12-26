@@ -1001,93 +1001,86 @@ function buildStylizedRidgeRingGeo({
   shadowTop,
   snowThreshold = 9999,
 }) {
-  const positions = [];
-  const colors = [];
   const cBotSun = new THREE.Color(sunlitBot);
   const cTopSun = new THREE.Color(sunlitTop);
   const cBotShd = new THREE.Color(shadowBot);
   const cTopShd = new THREE.Color(shadowTop);
-  const cSnow = new THREE.Color(0xfff4e0);
+  const cSnowLit = new THREE.Color(0xf9fcff);
+  const cSnowShd = new THREE.Color(0xc4daf0);
   const cTmp = new THREE.Color();
+  const cTmpShd = new THREE.Color();
 
-  // Sun direction matches Golden Harvest sunset (-0.62, 0.24, -0.75)
   const sunX = -0.62;
   const sunZ = -0.75;
 
-  const ringInner = [];
-  const ringMid = [];
-  const ringCrest = [];
-  const ringOuter = [];
   const midR = innerR + (crestR - innerR) * 0.54;
+  const positions = new Float32Array(segs * 4 * 3);
+  const heights = new Float32Array(segs * 4);
+  let maxH = 1;
 
   for (let i = 0; i < segs; i++) {
     const a = (i / segs) * Math.PI * 2;
     const ca = Math.cos(a);
     const sa = Math.sin(a);
     const h = heightFn(a, i);
+    maxH = Math.max(maxH, h);
     const rJitter = Math.sin(a * 5.0 + 0.7) * 16.0 + Math.cos(a * 11.0 - 0.4) * 8.0;
-    // Sculpted mid-slope rock spurs & gullies so mountains have real 3D facets, not flat triangles!
-    const spurR = Math.sin(a * 17.0 + i * 0.65) * 18.0;
-    const midH = h * (0.44 + 0.14 * Math.sin(a * 13.0 + 1.2) + ((i % 2) ? 0.05 : -0.04));
-    ringInner.push([ca * (innerR + rJitter * 0.5), baseY, sa * (innerR + rJitter * 0.5)]);
-    ringMid.push([ca * (midR + rJitter * 0.75 + spurR), baseY + midH, sa * (midR + rJitter * 0.75 + spurR)]);
-    ringCrest.push([ca * (crestR + rJitter), baseY + h, sa * (crestR + rJitter)]);
-    ringOuter.push([ca * (outerR + rJitter * 0.7), baseY - 12, sa * (outerR + rJitter * 0.7)]);
+    const spurR = Math.sin(a * 13.0 + 0.6) * 14.0;
+    const midH = h * (0.46 + 0.12 * Math.sin(a * 11.0 + 1.2));
+    const rings = [
+      [ca * (innerR + rJitter * 0.5), baseY, sa * (innerR + rJitter * 0.5), 0],
+      [ca * (midR + rJitter * 0.75 + spurR), baseY + midH, sa * (midR + rJitter * 0.75 + spurR), midH],
+      [ca * (crestR + rJitter), baseY + h, sa * (crestR + rJitter), h],
+      [ca * (outerR + rJitter * 0.7), baseY - 12, sa * (outerR + rJitter * 0.7), 0],
+    ];
+    for (let r = 0; r < 4; r++) {
+      const vi = r * segs + i;
+      positions[vi * 3] = rings[r][0];
+      positions[vi * 3 + 1] = rings[r][1];
+      positions[vi * 3 + 2] = rings[r][2];
+      heights[vi] = rings[r][3];
+    }
   }
 
-  const cSnowLit = new THREE.Color(0xf8fbff);
-  const cSnowShd = new THREE.Color(0xc5d8ee);
-  const cTmpShd = new THREE.Color();
-  const pushTri = (A, B, C, hA, hB, hC, maxH) => {
-    const abx = B[0] - A[0], aby = B[1] - A[1], abz = B[2] - A[2];
-    const acx = C[0] - A[0], acy = C[1] - A[1], acz = C[2] - A[2];
-    const nx = aby * acz - abz * acy;
-    const nz = abx * acy - aby * acx;
-    const nLen = Math.hypot(nx, nz) || 1;
-    const sunDot = (nx / nLen) * sunX + (nz / nLen) * sunZ;
-    // Stronger sunlit vs cool-shadow facet separation
-    const sunMix = THREE.MathUtils.smoothstep(sunDot, -0.45, 0.55);
-
-    const pts = [[A, hA], [B, hB], [C, hC]];
-    for (const [P, hP] of pts) {
-      positions.push(P[0], P[1], P[2]);
-      const ht = THREE.MathUtils.clamp(hP / Math.max(1, maxH), 0, 1);
-      cTmp.copy(cBotSun).lerp(cTopSun, ht);
-      cTmpShd.copy(cBotShd).lerp(cTopShd, ht);
-      cTmpShd.lerp(cTmp, sunMix);
-      if (hP > snowThreshold) {
-        const sMix = THREE.MathUtils.clamp((hP - snowThreshold) / 24, 0, 0.92);
-        cTmp.copy(cSnowShd).lerp(cSnowLit, sunMix);
-        cTmpShd.lerp(cTmp, sMix);
-      }
-      colors.push(cTmpShd.r, cTmpShd.g, cTmpShd.b);
+  const indices = [];
+  for (let r = 0; r < 3; r++) {
+    const rowA = r * segs;
+    const rowB = (r + 1) * segs;
+    for (let i = 0; i < segs; i++) {
+      const j = (i + 1) % segs;
+      indices.push(rowA + i, rowA + j, rowB + i, rowA + j, rowB + j, rowB + i);
     }
-  };
-
-  let maxH = 1;
-  for (let i = 0; i < segs; i++) maxH = Math.max(maxH, ringCrest[i][1] - baseY);
-
-  for (let i = 0; i < segs; i++) {
-    const j = (i + 1) % segs;
-    const mi = ringMid[i][1] - baseY;
-    const mj = ringMid[j][1] - baseY;
-    const hi = ringCrest[i][1] - baseY;
-    const hj = ringCrest[j][1] - baseY;
-    // Lower forested / foothill apron
-    pushTri(ringInner[i], ringInner[j], ringMid[i], 0, 0, mi, maxH);
-    pushTri(ringInner[j], ringMid[j], ringMid[i], 0, mj, mi, maxH);
-    // Upper sculpted rocky & snow-capped ridge
-    pushTri(ringMid[i], ringMid[j], ringCrest[i], mi, mj, hi, maxH);
-    pushTri(ringMid[j], ringCrest[j], ringCrest[i], mj, hj, hi, maxH);
-    // Outer backing slope for clean 360 silhouette
-    pushTri(ringCrest[i], ringCrest[j], ringOuter[i], hi, hj, 0, maxH);
-    pushTri(ringCrest[j], ringOuter[j], ringOuter[i], hj, 0, 0, maxH);
   }
 
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setIndex(indices);
   geo.computeVertexNormals();
+
+  // Painterly vertex shading using smooth averaged ridge normals (eliminates harsh flat triangle creases!)
+  const nAttr = geo.attributes.normal;
+  const colors = new Float32Array(segs * 4 * 3);
+  for (let vi = 0; vi < segs * 4; vi++) {
+    const nx = nAttr.getX(vi);
+    const nz = nAttr.getZ(vi);
+    const nLen = Math.hypot(nx, nz) || 1;
+    const sunDot = (nx / nLen) * sunX + (nz / nLen) * sunZ;
+    const sunMix = THREE.MathUtils.smoothstep(sunDot, -0.55, 0.55);
+    const hP = heights[vi];
+    const ht = THREE.MathUtils.clamp(hP / Math.max(1, maxH), 0, 1);
+    cTmp.copy(cBotSun).lerp(cTopSun, ht);
+    cTmpShd.copy(cBotShd).lerp(cTopShd, ht);
+    cTmpShd.lerp(cTmp, sunMix);
+    if (hP > snowThreshold) {
+      const sMix = THREE.MathUtils.clamp((hP - snowThreshold) / 22, 0, 0.94);
+      cTmp.copy(cSnowShd).lerp(cSnowLit, sunMix);
+      cTmpShd.lerp(cTmp, sMix);
+    }
+    colors[vi * 3] = cTmpShd.r;
+    colors[vi * 3 + 1] = cTmpShd.g;
+    colors[vi * 3 + 2] = cTmpShd.b;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.computeBoundingSphere();
   return geo;
 }
