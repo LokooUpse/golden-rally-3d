@@ -4,7 +4,6 @@
  */
 import * as THREE from 'three';
 import { createRallyCar80s } from '../assets/models/RallyCar80s.js';
-import { createStratosRallyCar } from '../assets/models/StratosRallyCar.js';
 
 export const LIVERY_OPTIONS = [
   { key: 'red', label: '#4 TURBO (Красный)', swatch: '#c41d16', defaultClass: '4wd' },
@@ -71,58 +70,6 @@ function createWrappedRallyCar80s(opts = {}) {
   return wrapper;
 }
 
-function createWrappedStratosRallyCar(opts = {}) {
-  const livery = (opts.livery === 'red' || opts.livery === 'blue') ? opts.livery : 'alitalia';
-  const car = createStratosRallyCar(THREE, {
-    livery,
-    quality: opts.isRival ? 'lod1' : (opts.quality || 'mobile'),
-  });
-
-  const wrapper = new THREE.Group();
-  wrapper.name = 'Group4_StratosHF_Root';
-  car.root.rotation.y = Math.PI;
-  wrapper.add(car.root);
-
-  car.setLights(opts.headlightsOn !== undefined ? opts.headlightsOn : true);
-  car.setBrakes(!!opts.brakeLightsOn);
-
-  const wheelPivots = car.wheels.map((w) => (w ? w.parent : null));
-  const wheelBaseY = wheelPivots.map((p) => (p ? p.position.y : 0.39));
-
-  wrapper.userData.car80s = car;
-  wrapper.userData.wiperPivots = car.wiperPivots || null;
-  wrapper.userData.exhaustPivot = car.exhaustPivot || null;
-  wrapper.userData.wiperSweep = 0;
-  wrapper.userData.setSteerAngle = (rad) => car.setSteer(rad);
-  wrapper.userData.setLights = (headlightsOn, brakeLightsOn, brokenL = false, brokenR = false) => {
-    car.setLights(!!headlightsOn, !!brokenL, !!brokenR);
-    car.setBrakes(!!brakeLightsOn);
-  };
-  wrapper.userData.applyPhysicsWheels = (visualOffsetsY, wheelOmegas, dt) => {
-    for (let i = 0; i < 4; i++) {
-      const piv = wheelPivots[i];
-      if (piv) piv.position.y = wheelBaseY[i] + visualOffsetsY[i];
-      const w = car.wheels[i];
-      if (w) w.rotation.x += wheelOmegas[i] * dt;
-    }
-    if (car.setSuspensionOffsets) car.setSuspensionOffsets(visualOffsetsY);
-  };
-  wrapper.userData.updateDynamicBody = (dt, state) => {
-    if (car.updateDynamicBody) car.updateDynamicBody(dt, state);
-    if (car.root && car.root.userData) {
-      wrapper.userData.wiperSweep = car.root.userData.wiperSweep || 0;
-    }
-  };
-  wrapper.userData.updateCockpit = (dt, state) => {
-    if (car.updateCockpit) car.updateCockpit(dt, state);
-  };
-  wrapper.userData.setCockpitMode = (isCockpit) => {
-    if (car.setCockpitMode) car.setCockpitMode(isCockpit);
-  };
-  wrapper.userData.dispose = () => car.dispose(false);
-
-  return wrapper;
-}
 
 export const VEHICLE_CATALOG = [
   {
@@ -183,38 +130,6 @@ export const VEHICLE_CATALOG = [
     },
     createMesh(opts = {}) {
       return createWrappedRallyCar80s(opts);
-    },
-  },
-  {
-    id: 'stratos',
-    name: 'STRATOS V6 #1',
-    classTag: 'GROUP 4 · MR V6',
-    description: 'Среднемоторный клин Lancia Stratos HF (910 кг, база 2.18 м, 43/57, Dino V6 8000 об/мин): мгновенный вход в поворот и мощнейший зацеп на выходе.',
-    defaultLivery: 'classic',
-    supportsLightPod: true,
-    cockpitEye: { eyeRight: -0.32, eyeRightPortrait: -0.26, eyeFwd: -0.04, eyeUp: 1.09, lookDrop: 0.72 },
-    cockpitMirrorPos: { x: 0, y: 1.19, z: -0.38 },
-    audio: { enginePitchMul: 1.42, turboScale: 0.0, gearboxScale: 0.82 },
-    stats: {
-      speed: 91,
-      accel: 92,
-      handling: 98,
-      drift: 97,
-      nitro: 86,
-    },
-    physics: {
-      maxSpeedMs: 56.5,
-      engineForce: 20.2,
-      brakeForce: 28.0,
-      turnRate: 2.68,
-      gripLat: 10.1,
-      driftGripLat: 4.0,
-      nitroBoost: 14.5,
-      suspensionStiffness: 0.94,
-      wheelBase: 2.18,
-    },
-    createMesh(opts = {}) {
-      return createWrappedStratosRallyCar(opts);
     },
   },
 ];

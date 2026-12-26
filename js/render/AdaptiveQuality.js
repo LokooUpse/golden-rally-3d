@@ -43,10 +43,10 @@ export class AdaptiveQualityController {
         (window.matchMedia?.('(pointer: coarse)')?.matches ||
           ('ontouchstart' in window && window.innerWidth <= 1024)));
 
-    const baseMaxDpr = options.maxDpr ?? (this.isMobile ? 1.55 : 1.85);
+    const baseMaxDpr = options.maxDpr ?? (this.isMobile ? 1.25 : 1.85);
     this.baseMaxDpr = baseMaxDpr;
     this.maxDpr = baseMaxDpr;
-    this.minDpr = options.minDpr ?? (this.isMobile ? 1.0 : 0.95);
+    this.minDpr = options.minDpr ?? (this.isMobile ? 0.68 : 0.90);
     this.targetLowFps = options.targetLowFps ?? 44;
     this.targetHighFps = options.targetHighFps ?? 56;
     this.enabled = options.enabled !== false;
@@ -190,6 +190,29 @@ export class AdaptiveQualityController {
     this.enabled = Boolean(flag);
     this.lowHoldSec = 0;
     this.highHoldSec = 0;
+  }
+
+  setDprRange(minDpr, maxDpr) {
+    if (!Number.isFinite(minDpr) || !Number.isFinite(maxDpr)) return;
+    const lo = Math.max(0.45, Math.min(2.25, +minDpr.toFixed(2)));
+    const hi = Math.max(lo, Math.min(2.25, +maxDpr.toFixed(2)));
+    this.minDpr = lo;
+    this.maxDpr = hi;
+    const deviceDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+    const effMax = Math.min(this.maxDpr, deviceDpr);
+    const clamped = Math.max(this.minDpr, Math.min(effMax, this.currentDpr));
+    if (Math.abs(this.currentDpr - clamped) > 0.01) {
+      this.currentDpr = +clamped.toFixed(2);
+      this._applyPixelRatio(this.currentDpr);
+    }
+  }
+
+  lockDpr(fixedDpr) {
+    if (!Number.isFinite(fixedDpr) || fixedDpr <= 0) return;
+    const val = Math.max(0.45, Math.min(2.25, +fixedDpr.toFixed(2)));
+    this.currentDpr = val;
+    this.maxDpr = val;
+    this._applyPixelRatio(val);
   }
 
   setMaxDpr(maxDpr) {

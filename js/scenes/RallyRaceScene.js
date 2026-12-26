@@ -2108,9 +2108,9 @@ export class RallyRaceScene {
         const aspect = camera.aspect || 1.6;
         const isPortrait = aspect < 0.85;
         const cEye = getVehicleById(this.carId)?.cockpitEye;
-        const eyeRight = (isPortrait ? (cEye?.eyeRightPortrait ?? -0.30) : (cEye?.eyeRight ?? -0.34)) + chHead.lat + (sh ? sh.ox : 0);
-        const eyeFwd = (cEye?.eyeFwd ?? -0.02) + chHead.fwd + (sh ? sh.oz : 0);
-        const eyeUp = (cEye?.eyeUp ?? 1.31) + this.camLandingOffset * 0.14 + (sh ? sh.oy : 0);
+        const eyeRight = (isPortrait ? (cEye?.eyeRightPortrait ?? -0.26) : (cEye?.eyeRight ?? -0.32)) + chHead.lat + (sh ? sh.ox : 0);
+        const eyeFwd = (isPortrait ? (cEye?.eyeFwdPortrait ?? 0.20) : (cEye?.eyeFwd ?? 0.08)) + chHead.fwd + (sh ? sh.oz : 0);
+        const eyeUp = (cEye?.eyeUp ?? 1.25) + this.camLandingOffset * 0.12 + (sh ? sh.oy : 0);
 
         // Local car frame has forward = -Z, right = +X, up = +Y
         chHead.eyeLocal.set(eyeRight, eyeUp, -eyeFwd).applyMatrix4(this.carMesh.matrixWorld);
@@ -2130,7 +2130,7 @@ export class RallyRaceScene {
         const lookPitch = chHead.pitchSmooth * 0.55 - longG * 0.012;
         _desiredLookAt.set(
           _desiredCamPos.x + mFwdX * 18 + mRightX * this.camDriftLookOffset,
-          _desiredCamPos.y - (cEye?.lookDrop ?? 1.05) + Math.sin(lookPitch) * 18.0,
+          _desiredCamPos.y - (cEye?.lookDrop ?? 0.78) + Math.sin(lookPitch) * 18.0,
           _desiredCamPos.z + mFwdZ * 18 + mRightZ * this.camDriftLookOffset
         );
 
@@ -2140,8 +2140,8 @@ export class RallyRaceScene {
         camera.lookAt(_desiredLookAt);
         if (camera.near !== 0.08) camera.near = 0.08;
         const baseCockpitFov = aspect < 1.0
-          ? THREE.MathUtils.clamp(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(60) / 2) / aspect) * (180 / Math.PI), 66, 90)
-          : 66;
+          ? THREE.MathUtils.clamp(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(52) / 2) / aspect) * (180 / Math.PI), 62, 74)
+          : 64;
         const spdN = THREE.MathUtils.clamp(this.physics.speedMs / 48.0, 0, 1.1);
         const targetFov = THREE.MathUtils.clamp(baseCockpitFov + 9.0 * Math.pow(spdN, 1.2) + (this.physics.isBoosting ? 6.0 : 0), 62, 94);
         camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-7.5 * clampedDt));
@@ -2154,7 +2154,7 @@ export class RallyRaceScene {
         if (!chHead.eyeLocal) chHead.eyeLocal = new THREE.Vector3();
         if (!Number.isFinite(chHead.pitchSmooth)) chHead.pitchSmooth = 0;
         if (!Number.isFinite(chHead.rollSmooth)) chHead.rollSmooth = 0;
-        if (camera.near !== 0.2) camera.near = 0.2;
+        if (camera.near !== 0.15) camera.near = 0.15;
         this.carMesh.updateMatrixWorld(true);
         const meshPitch = this.carMesh.rotation.x || 0;
         const meshYaw = this.carMesh.rotation.y || 0;
@@ -2163,8 +2163,8 @@ export class RallyRaceScene {
         chHead.pitchSmooth += (meshPitch - chHead.pitchSmooth) * horizK;
         chHead.rollSmooth += (meshRoll - chHead.rollSmooth) * horizK;
 
-        const vibY = this.camLandingOffset * 0.25;
-        chHead.eyeLocal.set(0, 1.02 + vibY, -1.05).applyMatrix4(this.carMesh.matrixWorld);
+        const vibY = this.camLandingOffset * 0.22;
+        chHead.eyeLocal.set(0, 1.29 + vibY, -0.78).applyMatrix4(this.carMesh.matrixWorld);
         _desiredCamPos.copy(chHead.eyeLocal);
 
         const mSinY = Math.sin(meshYaw);

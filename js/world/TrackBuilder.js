@@ -647,12 +647,14 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
         float ghrPuddleRim = smoothstep(ghrThresh - 0.07, ghrThresh + 0.02, ghrField) * (1.0 - ghrPuddle) * uPuddleEnable;
         float ghrDamp = clamp(uWeatherWetness * 0.54, 0.0, 0.54);
         float ghrWet = max(ghrPuddle, ghrDamp);
-        diffuseColor.rgb *= mix(0.92, 1.08, ghrPebble * 0.65 + ghrMicro * 0.35);
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.84, 0.78, 0.72), ghrRutMask * 0.34);
-        // Damp gravel darkens moderately while preserving texture; puddles get crisp dark rim + reflective water body
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.66, 0.62, 0.58), ghrDamp);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.18, 0.14, 0.11), ghrPuddleRim * 0.62);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.09, 0.13, 0.17), ghrPuddle * 0.86);`)
+        float ghrMacroVar = ghrNoise(vGhrRoadWp.xz * 0.08 + vec2(5.2, 1.7));
+        diffuseColor.rgb *= mix(0.86, 1.13, ghrPebble * 0.58 + ghrMicro * 0.42);
+        diffuseColor.rgb *= mix(vec3(0.95, 0.93, 0.90), vec3(1.05, 1.01, 0.94), ghrMacroVar);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.76, 0.70, 0.63), ghrRutMask * 0.46);
+        // Natural darkened wet mud rim + translucent shallow water showing subtle gravel bed underneath
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.64, 0.60, 0.56), ghrDamp);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.42, 0.36, 0.30), ghrPuddleRim * 0.82);
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb * vec3(0.32, 0.38, 0.42), vec3(0.08, 0.15, 0.21), 0.62), ghrPuddle * 0.82);`)
       .replace('#include <tonemapping_fragment>', `
         vec3 _ghrVVec = cameraPosition - vGhrRoadWp;
         vec3 ghrV = _ghrVVec / max(length(_ghrVVec), 0.0001);
@@ -667,14 +669,23 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
           float ghrSpec = pow(max(dot(ghrN, ghrH), 0.0001), 96.0);
           // Subtle sheen on damp gravel
           gl_FragColor.rgb += (uSkyReflect * ghrFresnel * 0.18 + uSunSpec * ghrSpec * 0.35) * ghrDamp * (1.0 - ghrPuddle);
-          // Mirror-like standing-water puddles with sky reflection & animated raindrop ripples
+          // Reference-grade shallow-water puddles: reflected sky + soft procedural clouds, dark mud edge & sun shimmer!
           if (ghrPuddle > 0.02) {
-            vec3 ghrSkyWater = mix(vec3(0.18, 0.25, 0.32), uSkyReflect, 0.35 + 0.65 * ghrFresnel);
-            gl_FragColor.rgb = mix(gl_FragColor.rgb, ghrSkyWater, ghrPuddle * (0.42 + 0.44 * ghrFresnel));
-            gl_FragColor.rgb += uSunSpec * ghrSpec * 1.25 * ghrPuddle;
+            float windWave = sin(vGhrRoadWp.x * 3.6 + uRainTime * 2.4) * cos(vGhrRoadWp.z * 3.2 - uRainTime * 1.9);
+            vec3 waterN = normalize(ghrN + vec3(windWave * 0.032, 0.0, windWave * 0.032));
+            vec3 reflDir = reflect(-ghrV, waterN);
+            vec2 cloudUv = reflDir.xz / max(abs(reflDir.y) + 0.28, 0.28) * 1.35 + vec2(uRainTime * 0.015, 0.0);
+            float reflCloud = smoothstep(0.50, 0.78, ghrNoise(cloudUv) * 0.65 + ghrNoise(cloudUv * 2.1 + vec2(3.7, 1.9)) * 0.35);
+            vec3 skyGrad = mix(uSkyReflect * vec3(1.04, 1.06, 1.08), uSkyReflect * vec3(0.74, 0.88, 1.02), clamp(reflDir.y * 1.6, 0.0, 1.0));
+            vec3 reflSkyWithClouds = mix(skyGrad, vec3(0.97, 0.96, 0.93), reflCloud * 0.52);
+            float waterSpec = pow(max(dot(waterN, ghrH), 0.0001), 115.0);
+            vec3 deepWater = mix(vec3(0.14, 0.21, 0.26), reflSkyWithClouds, 0.42 + 0.55 * ghrFresnel);
+            gl_FragColor.rgb = mix(gl_FragColor.rgb, deepWater, ghrPuddle * (0.34 + 0.56 * ghrFresnel));
+            gl_FragColor.rgb += uSunSpec * (waterSpec * 2.35 + ghrSpec * 0.60) * ghrPuddle;
+            gl_FragColor.rgb += vec3(0.90, 0.96, 1.0) * smoothstep(0.52, 0.94, windWave) * 0.09 * ghrPuddle;
             if (uRainIntensity > 0.05) {
               float rip = ghrRainRipples(vGhrRoadWp.xz, uRainTime) + 0.65 * ghrRainRipples(vGhrRoadWp.xz * 1.63 + vec2(4.2, -7.8), uRainTime * 1.18);
-              gl_FragColor.rgb += vec3(0.68, 0.80, 0.92) * rip * ghrPuddle * min(1.0, uRainIntensity) * 0.42;
+              gl_FragColor.rgb += vec3(0.75, 0.88, 0.98) * rip * ghrPuddle * min(1.0, uRainIntensity) * 0.48;
             }
           }
         }
@@ -931,11 +942,15 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
         for (let fi = 0; fi < segPts.length; fi++) {
           registerZone(segPts[fi].x, segPts[fi].z, 1.45, 'fence');
           if (fi + 1 < segPts.length) {
-            registerZone(
-              (segPts[fi].x + segPts[fi + 1].x) * 0.5,
-              (segPts[fi].z + segPts[fi + 1].z) * 0.5,
-              1.35, 'fence'
-            );
+            const mx = (segPts[fi].x + segPts[fi + 1].x) * 0.5;
+            const mz = (segPts[fi].z + segPts[fi + 1].z) * 0.5;
+            const dx = segPts[fi + 1].x - segPts[fi].x;
+            const dz = segPts[fi + 1].z - segPts[fi].z;
+            const segLen = Math.hypot(dx, dz);
+            registerZone(mx, mz, 1.35, 'fence');
+            if (segLen > 0.25) {
+              obstacleGrid.addBox(mx, mz, 0.38, segLen * 0.52, Math.atan2(dx, dz), 'fence', 1.15);
+            }
           }
         }
       }

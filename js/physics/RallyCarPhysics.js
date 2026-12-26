@@ -127,43 +127,6 @@ const CHASSIS_PROFILES = {
     fPowerLock: 0.25,
     rPowerLock: 0.85,      // Tight 2-way rear drift diff
   },
-  // Lancia Stratos HF Group 4 (1974-1978) — Real-formula Mid-Engine RWD (MR) Wedge
-  stratos: {
-    mass: 910,                // Homologated 880 kg Gr.4 + fluids/rally trim
-    wheelBase: 2.18,          // Exact Stratos HF ultra-short 2,180 mm wheelbase
-    halfTrackF: 0.78,         // Front Gr.4 track
-    halfTrackR: 0.85,         // Staggered wider Gr.4 rear track
-    hCg: 0.43,                // Low Bertone wedge CG height
-    izFactor: 0.82,           // Compact mid-engine polar inertia centralization
-    cgFrontBias: 0.57,        // b/L = 0.57 -> real 43% F / 57% R static weight!
-    weightShiftBase: 0.43,    // Match static front weight ratio for trail-braking
-    frontSplit: 0.0,          // Pure RWD
-    gearRatios: [3.143, 2.240, 1.762, 1.417, 1.154], // Exact Gr.4 Rally 5-speed
-    finalDrive: 4.92,         // ~203 km/h @ 8,000 RPM on 0.382m rally tire
-    powerScale: 1.04,         // Adapted 2.4L Ferrari Dino V6 output
-    torqueProfile: 'dino_v6_na',
-    turboScale: 0.0,          // Naturally aspirated V6 — zero turbo lag
-    redlineRpm: 8000,         // High-revving oversquare Dino V6 redline
-    aeroScale: 0.74,          // Roof-edge wing + rear ducktail
-    suspMul: 0.94,
-    alsFloor: 0.0,
-    engBrakeScale: 0.62,      // Smooth lift-off rotation without sudden snap-spin
-    maxLockDeg: 41,           // Extra lock to catch short-wheelbase MR slides
-    fPowerLock: 0.0,
-    rPowerLock: 0.54,         // Real ZF ~40% plate LSD feel
-    rCoastLock: 0.30,
-    frontGripMul: 1.00,
-    rearGripMul: 1.08,        // Staggered wide rear gravel tires
-    rMinLatFloor: 0.54,
-    rLongCoupling: 0.76,
-    yawDampMul: 1.12,         // Calm mobile touch control despite low Iz
-    flickScale: 0.78,
-    liftOffScale: 0.70,
-    spinGuardStartDeg: 20,
-    spinGuardHandsOffDeg: 12,
-    counterAssistMaxDeg: 32,
-    counterActiveGain: 0.56,
-  },
 };
 
 const SURFACE_PROFILES = {
@@ -417,6 +380,11 @@ export class RallyCarPhysics {
   setSpecs(vehicleSpec, stageSpec) {
     this.vehicleSpec = vehicleSpec;
     this.stageSpec = stageSpec;
+    const ch = CHASSIS_PROFILES[vehicleSpec?.id] || CHASSIS_PROFILES['4wd'];
+    const gr = ch?.gearRatios || GEAR_RATIOS;
+    if (this.gearIdx >= gr.length) this.gearIdx = 0;
+    if (!Number.isFinite(this.speedMs)) this.speedMs = 0;
+    if (!Number.isFinite(this.speedKmh)) this.speedKmh = 0;
   }
 
   reset(spawnPos, spawnYaw) {

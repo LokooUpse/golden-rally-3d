@@ -24,7 +24,7 @@ export class SeedRecords {
   _makeKey(seed, mode, carClass = null) {
     const normSeed = String(seed || 'HARVEST-84').trim().toUpperCase();
     const normMode = mode === 'stage' ? 'stage' : 'circuit';
-    const normClass = (carClass === 'rwd' || carClass === '4wd' || carClass === 'stratos') ? carClass : '';
+    const normClass = (carClass === 'rwd' || carClass === '4wd') ? carClass : (carClass === 'stratos' ? '4wd' : '');
     const legacyKey = `${normSeed}::${normMode}`;
     const key = normClass ? `${legacyKey}::${normClass}` : legacyKey;
     return { key, legacyKey, normSeed, normMode, normClass };

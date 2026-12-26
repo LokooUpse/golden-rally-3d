@@ -77,7 +77,7 @@ export function bootTestDrive() {
   const wrap = document.getElementById('canvas-wrap');
   const canvas = document.createElement('canvas');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  const maxDpr = ('ontouchstart' in window) ? 1.55 : 2.0;
+  const maxDpr = ('ontouchstart' in window) ? 1.25 : 2.0;
   const getSafeSize = () => {
     const w = Math.max(1, Math.round((wrap && wrap.clientWidth) || window.innerWidth || 360));
     const h = Math.max(1, Math.round((wrap && wrap.clientHeight) || window.innerHeight || 640));
@@ -457,7 +457,7 @@ export function bootTestDrive() {
   const PRESETS = {
     low:    { renderScale: 0.75, shadows: 'off',    drawDist: 'near',   vfxDensity: 0.4,  bloom: false, carDirt: false },
     medium: { renderScale: 0.95, shadows: 'low',    drawDist: 'medium', vfxDensity: 0.75, bloom: false, carDirt: true  },
-    high:   { renderScale: 1.0,  shadows: 'medium', drawDist: 'medium', vfxDensity: 1.0,  bloom: true,  carDirt: true  },
+    high:   { renderScale: 1.0,  shadows: 'medium', drawDist: 'medium', vfxDensity: 1.0,  bloom: !('ontouchstart' in window),  carDirt: true  },
     ultra:  { renderScale: 1.5,  shadows: 'high',   drawDist: 'far',    vfxDensity: 1.0,  bloom: true,  carDirt: true  },
   };
   const DEFAULT_SETTINGS = {
@@ -470,6 +470,14 @@ export function bootTestDrive() {
     coDriverVoice: true,
     vehicleDamage: true,
     analogSteer: true,
+    autoDpr: isTouchDevice,
+    dprRange: isTouchDevice ? '0.68-1.05' : '0.80-1.25',
+  };
+  const DPR_RANGES = {
+    '0.55-0.85': { min: 0.55, max: 0.85, label: '0.55–0.85x (Макс. FPS)' },
+    '0.68-1.05': { min: 0.68, max: 1.05, label: '0.68–1.05x (Баланс)' },
+    '0.80-1.25': { min: 0.80, max: 1.25, label: '0.80–1.25x (Чётко)' },
+    '1.00-1.50': { min: 1.00, max: 1.50, label: '1.00–1.50x (Ультра)' },
   };
 
   let settings = { ...DEFAULT_SETTINGS };
@@ -534,6 +542,8 @@ export function bootTestDrive() {
   const elBtnSetReset = document.getElementById('btn-set-reset');
 
   const elTogBloom = document.getElementById('tog-bloom');
+  const elTogAutoDpr = document.getElementById('tog-auto-dpr');
+  const elRowDprRange = document.getElementById('row-dpr-range');
   const elTogDirt = document.getElementById('tog-dirt');
   const elTogAutoGas = document.getElementById('tog-autogas');
   const elTogFps = document.getElementById('tog-fps');
@@ -570,6 +580,8 @@ export function bootTestDrive() {
     const setTxt = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
     setTxt('val-preset', PRESET_NAMES[settings.preset] || 'Своя');
     setTxt('val-scale', `${Number(settings.renderScale).toFixed(2).replace(/\.00$/, '.0')}x`);
+    const rngInfo = DPR_RANGES[settings.dprRange] || DPR_RANGES['0.68-1.05'];
+    setTxt('val-dpr-range', settings.autoDpr ? rngInfo.label : 'Ручной режим');
     setTxt('val-shadows', SHADOW_NAMES[settings.shadows] || 'Средние');
     setTxt('val-drawDist', DIST_NAMES[settings.drawDist] || 'Средняя');
     setTxt('val-vfx', `${Math.round(Number(settings.vfxDensity) * 100)}%`);
@@ -582,6 +594,11 @@ export function bootTestDrive() {
       el.textContent = on ? 'ВКЛ' : 'ВЫКЛ';
     };
     syncTog(elTogBloom, settings.bloom);
+    syncTog(elTogAutoDpr, settings.autoDpr);
+    if (elRowDprRange) {
+      elRowDprRange.style.opacity = settings.autoDpr ? '1' : '0.45';
+      elRowDprRange.style.pointerEvents = settings.autoDpr ? '' : 'none';
+    }
     syncTog(elTogDirt, settings.carDirt);
     syncTog(elTogAutoGas, settings.autoGas);
     syncTog(elTogFps, settings.showFps);
@@ -599,10 +616,23 @@ export function bootTestDrive() {
   function applySettings(save = true) {
     const scale = Math.max(0.5, Math.min(2.0, Number(settings.renderScale) || 1.0));
     const dpr = Math.min((window.devicePixelRatio || 1) * scale, isTouchDevice ? 1.65 : 2.25);
-    renderer.setPixelRatio(dpr);
-    if (composer) composer.setPixelRatio(dpr);
-    if (typeof adaptiveQuality !== 'undefined' && adaptiveQuality?.setMaxDpr) {
-      adaptiveQuality.setMaxDpr(dpr);
+    const autoOn = !!settings.autoDpr;
+    const rng = DPR_RANGES[settings.dprRange] || DPR_RANGES['0.68-1.05'];
+    if (typeof adaptiveQuality !== 'undefined' && adaptiveQuality) {
+      adaptiveQuality.setEnabled(autoOn);
+      if (autoOn && adaptiveQuality.setDprRange) {
+        adaptiveQuality.setDprRange(rng.min, rng.max);
+        const effDpr = adaptiveQuality.currentDpr;
+        renderer.setPixelRatio(effDpr);
+        if (composer) composer.setPixelRatio(effDpr);
+      } else {
+        if (adaptiveQuality.lockDpr) adaptiveQuality.lockDpr(dpr);
+        renderer.setPixelRatio(dpr);
+        if (composer) composer.setPixelRatio(dpr);
+      }
+    } else {
+      renderer.setPixelRatio(dpr);
+      if (composer) composer.setPixelRatio(dpr);
     }
     const { w, h } = getSafeSize();
     renderer.setSize(w, h, false);
@@ -668,6 +698,7 @@ export function bootTestDrive() {
   });
 
   if (elTogBloom) elTogBloom.addEventListener('click', () => { settings.bloom = !settings.bloom; settings.preset = 'custom'; applySettings(true); });
+  if (elTogAutoDpr) elTogAutoDpr.addEventListener('click', () => { settings.autoDpr = !settings.autoDpr; applySettings(true); });
   if (elTogDirt) elTogDirt.addEventListener('click', () => { settings.carDirt = !settings.carDirt; settings.preset = 'custom'; applySettings(true); });
   if (elTogAutoGas) elTogAutoGas.addEventListener('click', () => { settings.autoGas = !settings.autoGas; applySettings(true); });
   if (elTogFps) elTogFps.addEventListener('click', () => { settings.showFps = !settings.showFps; applySettings(true); });
@@ -740,7 +771,8 @@ export function bootTestDrive() {
         if (!sp.get('seed') && parsed.seed) seed = normalizeSeed(parsed.seed);
         if (!sp.get('mode') && (parsed.mode === 'stage' || parsed.mode === 'circuit')) mode = parsed.mode;
         if (VALID_RACE_MODES.includes(parsed.raceMode)) raceMode = parsed.raceMode;
-        if (parsed.carClass === '4wd' || parsed.carClass === 'rwd' || parsed.carClass === 'stratos') carClass = parsed.carClass;
+        if (parsed.carClass === '4wd' || parsed.carClass === 'rwd') carClass = parsed.carClass;
+        else if (parsed.carClass === 'stratos') carClass = '4wd';
       }
     } catch (_) {}
     return { seed, mode, raceMode, carClass };
@@ -1048,7 +1080,7 @@ export function bootTestDrive() {
         sectorDeltaTimer = 0;
         if (elHudSeedPb) {
           const rec = seedRecords.getRecord(loadedSeed, loadedMode, selectedCarClass);
-          elHudSeedPb.textContent = rec ? `PB: ${formatTime(rec.bestTime)}` : 'PB: --:--.--';
+          elHudSeedPb.textContent = rec ? `РЕК: ${formatTime(rec.bestTime)}` : 'РЕК: --:--.--';
         }
         gameState = 'playing';
         audio.setPaused(false); coDriver.setPaused(false);
@@ -1107,7 +1139,7 @@ export function bootTestDrive() {
     countdown.start();
     if (elHudSeedPb) {
       const rec = seedRecords.getRecord(loadedSeed, loadedMode, selectedCarClass);
-      elHudSeedPb.textContent = rec ? `PB: ${formatTime(rec.bestTime)}` : 'PB: --:--.--';
+      elHudSeedPb.textContent = rec ? `РЕК: ${formatTime(rec.bestTime)}` : 'РЕК: --:--.--';
     }
     gameState = 'playing';
     audio.setPaused(false); coDriver.setPaused(false);
@@ -1192,16 +1224,39 @@ export function bootTestDrive() {
   const elMenuCarClassic = document.getElementById('menu-car-classic');
   const setMenuCar = (idx, carClassOverride = null) => {
     liveryIdx = idx;
-    const carId = carClassOverride || selectedCarClass || '4wd';
+    const inferredClass = liveries[liveryIdx]?.defaultClass || '4wd';
+    const carId = (carClassOverride === 'rwd' || carClassOverride === '4wd')
+      ? carClassOverride
+      : ((selectedCarClass === 'rwd' || selectedCarClass === '4wd') ? selectedCarClass : inferredClass);
+    selectedCarClass = carId;
+    raceScene.setCarClass(carId);
     raceScene.loadCar(carId, liveries[liveryIdx].key);
     if (elCarBtn) elCarBtn.textContent = liveries[liveryIdx].label;
     if (elMenuCarRed) elMenuCarRed.classList.toggle('active', liveryIdx === 0);
     if (elMenuCarBlue) elMenuCarBlue.classList.toggle('active', liveryIdx === 1);
     if (elMenuCarClassic) elMenuCarClassic.classList.toggle('active', liveryIdx === 2);
   };
-  if (elMenuCarRed) elMenuCarRed.addEventListener('click', () => setMenuCar(0));
-  if (elMenuCarBlue) elMenuCarBlue.addEventListener('click', () => setMenuCar(1));
-  if (elMenuCarClassic) elMenuCarClassic.addEventListener('click', () => setMenuCar(2));
+  if (elMenuCarRed) elMenuCarRed.addEventListener('click', () => {
+    selectedCarClass = '4wd';
+    saveTrackCfg(selectedSeed, selectedMode, selectedRaceMode, selectedCarClass);
+    setMenuCar(0, '4wd');
+    syncRaceConfigUI();
+    refreshMenuPreview({ persist: false });
+  });
+  if (elMenuCarBlue) elMenuCarBlue.addEventListener('click', () => {
+    selectedCarClass = '4wd';
+    saveTrackCfg(selectedSeed, selectedMode, selectedRaceMode, selectedCarClass);
+    setMenuCar(1, '4wd');
+    syncRaceConfigUI();
+    refreshMenuPreview({ persist: false });
+  });
+  if (elMenuCarClassic) elMenuCarClassic.addEventListener('click', () => {
+    selectedCarClass = 'rwd';
+    saveTrackCfg(selectedSeed, selectedMode, selectedRaceMode, selectedCarClass);
+    setMenuCar(2, 'rwd');
+    syncRaceConfigUI();
+    refreshMenuPreview({ persist: false });
+  });
 
   const syncRaceConfigUI = () => {
     document.querySelectorAll('[data-car-class]').forEach((btn) => {
@@ -1212,12 +1267,12 @@ export function bootTestDrive() {
     });
     const garBadge = document.getElementById('gh-garage-badge');
     if (garBadge) {
-      const clsShort = selectedCarClass === 'stratos' ? 'MR V6' : (selectedCarClass === 'rwd' ? 'RWD' : '4WD');
+      const clsShort = selectedCarClass === 'rwd' ? 'RWD' : '4WD';
       garBadge.textContent = `${clsShort} · ${selectedRaceMode === 'solo' ? 'TA' : (RACE_MODE_LABELS[selectedRaceMode] || 'Ралли')}`;
     }
     const loadPlayerChip = document.getElementById('loader-player-chip');
     if (loadPlayerChip) {
-      loadPlayerChip.textContent = selectedCarClass === 'stratos' ? 'ВЫ · STRATOS MR V6' : (selectedCarClass === 'rwd' ? 'ВЫ · CLASSIC RWD' : 'ВЫ · GROUP B 4WD');
+      loadPlayerChip.textContent = selectedCarClass === 'rwd' ? 'ВЫ · CLASSIC RWD' : 'ВЫ · GROUP B 4WD';
     }
     const loadChip = document.getElementById('loader-rival-chip');
     if (loadChip) {
@@ -1242,10 +1297,10 @@ export function bootTestDrive() {
   document.querySelectorAll('[data-car-class]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const rawCls = btn.dataset.carClass;
-      const nextClass = (rawCls === 'rwd' || rawCls === 'stratos') ? rawCls : '4wd';
+      const nextClass = (rawCls === 'rwd') ? 'rwd' : '4wd';
       selectedCarClass = nextClass;
       // Pair iconic livery automatically on class switch (player can still pick any livery afterwards)
-      if ((nextClass === 'rwd' || nextClass === 'stratos') && liveryIdx !== 2) liveryIdx = 2;
+      if (nextClass === 'rwd' && liveryIdx !== 2) liveryIdx = 2;
       else if (nextClass === '4wd' && liveryIdx === 2) liveryIdx = 0;
       saveTrackCfg(selectedSeed, selectedMode, selectedRaceMode, selectedCarClass);
       raceScene.setCarClass(selectedCarClass);
@@ -1392,6 +1447,7 @@ export function bootTestDrive() {
         telemetry.update(simDt, raceScene.physics, raceScene.getIntegrityPercent ? raceScene.getIntegrityPercent() : 100);
       }
       const isCockpitNow = raceScene.isCockpitCamera ? raceScene.isCockpitCamera() : false;
+      document.body.classList.toggle('cam-cockpit', isCockpitNow);
       const camModeNow = raceScene.getCameraModeId ? raceScene.getCameraModeId() : (isCockpitNow ? 'cockpit' : 'chase');
       splatter.update(dt, {
         isCockpit: isCockpitNow,
@@ -1509,7 +1565,7 @@ export function bootTestDrive() {
       const gripKey = p.isAirborne ? 'air' : (p.isDrifting ? 'drift' : (isWet ? 'wet' : 'gravel'));
       if (elGripPill && gripKey !== hudCache.gripKey) {
         hudCache.gripKey = gripKey;
-        const label = gripKey === 'air' ? 'AIR!' : (gripKey === 'drift' ? 'DRIFT!' : (gripKey === 'wet' ? 'WET!' : 'GRAVEL'));
+        const label = gripKey === 'air' ? 'AIR!' : (gripKey === 'drift' ? 'DRIFT!' : (gripKey === 'wet' ? 'WET!' : 'ГРАВИЙ'));
         elGripPill.textContent = label;
         elGripPill.className = `grip-pill state-${gripKey}`;
       }
@@ -1523,7 +1579,7 @@ export function bootTestDrive() {
       }
 
       const posRank = raceScene.playerPositionRank || 2;
-      const lapText = activeSoloMode ? 'TIME ATTACK' : `POS: ${posRank} / 2`;
+      const lapText = activeSoloMode ? 'TIME ATTACK' : `МЕСТО: ${posRank} / 2`;
       if (elLap && lapText !== hudCache.lapText) {
         hudCache.lapText = lapText;
         elLap.textContent = lapText;
@@ -1595,7 +1651,7 @@ export function bootTestDrive() {
           }
         }
         if (elHudSeedPb && finRec.bestTime) {
-          elHudSeedPb.textContent = `PB: ${formatTime(finRec.bestTime)}`;
+          elHudSeedPb.textContent = `РЕК: ${formatTime(finRec.bestTime)}`;
         }
         if (elFinScorecard) {
           const rawTotalT = raceScene.stageFinishTime || raceScene.raceTime;
@@ -1655,7 +1711,7 @@ export function bootTestDrive() {
         if (elFinTime) elFinTime.textContent = formatTime((raceScene.stageFinishTime || raceScene.raceTime) + (telemetry.falseStartPenaltySec || 0));
         const km = ((raceScene.track?.competitiveLength || 3000) / 1000).toFixed(1);
         if (elFinMeta) {
-          const clsLbl = selectedCarClass === 'stratos' ? 'STRATOS MR' : (selectedCarClass === 'rwd' ? 'RWD' : '4WD');
+          const clsLbl = selectedCarClass === 'rwd' ? 'RWD' : '4WD';
           if (activeSoloMode) {
             const deltaTxt = finRec.prevBest !== null ? `Δ ${seedRecords.formatDelta(finRec.deltaSec)}` : 'Первый PB';
             const pbTxt = finRec.bestTime ? formatTime(finRec.bestTime) : '--:--.--';
@@ -1684,7 +1740,7 @@ export function bootTestDrive() {
         } else {
           const gap = raceScene.rivalGapSec || 0;
           const sign = gap >= 0 ? '+' : '';
-          elBest.textContent = `GAP: ${sign}${gap.toFixed(1)}s`;
+          elBest.textContent = `ОТРЫВ: ${sign}${gap.toFixed(1)}s`;
           elBest.classList.toggle('ahead', gap < 0);
         }
       }

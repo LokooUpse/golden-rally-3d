@@ -1227,10 +1227,11 @@ export function createRallyCar80s(THREE, options = {}) {
   bodyGroup.add(roofCore);
   addOutline(roofCore, 0.016);
 
-  // Dark headliner + overhead intercom box + rear-view mirror + sun visors
-  const headliner = new THREE.Mesh(new THREE.PlaneGeometry(1.22, 1.24), interiorFloorMat);
+  // Dark headliner (DoubleSide so roof is never transparent/green from inside cockpit!)
+  const headlinerMat = new THREE.MeshStandardMaterial({ color: 0x1a1d22, roughness: 0.92, metalness: 0.04, side: THREE.DoubleSide });
+  const headliner = new THREE.Mesh(new THREE.PlaneGeometry(1.28, 1.32), headlinerMat);
   headliner.rotation.x = Math.PI * 0.5;
-  headliner.position.set(0, 1.435, -0.14);
+  headliner.position.set(0, 1.445, -0.10);
   bodyGroup.add(headliner);
 
   const intercomBox = new THREE.Mesh(createRoundedBoxGeo(0.24, 0.055, 0.14, 0.012, 0.006), carbonMat);
@@ -1958,7 +1959,7 @@ export function createRallyCar80s(THREE, options = {}) {
     weldCollar.position.set(cx * 0.50, 1.40, 0.46);
     bodyGroup.add(weldCollar);
   }
-  bodyGroup.add(makeTube([[-0.52, 1.40, 0.46], [0.52, 1.40, 0.46]], cageR * 0.88, rollCageMat, 10, 8));
+  bodyGroup.add(makeTube([[-0.52, 1.445, 0.40], [0.52, 1.445, 0.40]], cageR * 0.72, rollCageMat, 10, 8));
 
   // 6E. Rear Hatch Cargo Bay: Red Fuel Cell + Braided Fuel Lines + Rear Strut-Tower Brace + Spare Wheel!
   const fuelCell = new THREE.Mesh(createRoundedBoxGeo(0.56, 0.24, 0.36, 0.03, 0.012), siliconeRedMat);

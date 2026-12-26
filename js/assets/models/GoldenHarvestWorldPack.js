@@ -356,12 +356,14 @@ let _cachedToonGradientMap = null;
 export function createToonGradientMap() {
   if (_cachedToonGradientMap) return _cachedToonGradientMap;
   const data = new Uint8Array([
-    78, 78, 78, 255,
-    152, 152, 152, 255,
-    220, 220, 220, 255,
-    255, 255, 255, 255,
+    114, 118, 126, 255,
+    152, 154, 158, 255,
+    188, 188, 186, 255,
+    218, 217, 212, 255,
+    240, 239, 234, 255,
+    255, 255, 252, 255,
   ]);
-  const tex = new THREE.DataTexture(data, 4, 1, THREE.RGBAFormat);
+  const tex = new THREE.DataTexture(data, 6, 1, THREE.RGBAFormat);
   tex.minFilter = THREE.NearestFilter;
   tex.magFilter = THREE.NearestFilter;
   tex.generateMipmaps = false;
@@ -476,7 +478,7 @@ export function createGoldenHarvestClouds() {
   const group = new THREE.Group();
   group.name = 'GoldenHarvestClouds';
 
-  const puffGeo = new THREE.SphereGeometry(1, 10, 7);
+  const puffGeo = new THREE.SphereGeometry(1, 14, 10);
   const posAttr = puffGeo.attributes.position;
   const cols = new Float32Array(posAttr.count * 3);
   for (let i = 0; i < posAttr.count; i++) {
@@ -506,11 +508,7 @@ export function createGoldenHarvestClouds() {
       m.position.set(px, py, pz);
       cGrp.add(m);
 
-      const out = new THREE.Mesh(puffGeo, inkMat);
-      out.scale.set(s * 1.355, s * 0.805, s * 1.045);
-      out.position.set(px, py, pz);
-      out.renderOrder = -1;
-      cGrp.add(out);
+      // Removed jagged 1px BackSide ink outline on distant clouds for clean sky + half the draw calls
     }
     const ang = (i / 18) * Math.PI * 2 + 0.15;
     const rad = 110 + (i % 4) * 78;
@@ -569,24 +567,25 @@ export function createMeadowGrassTexture(size = 1024) {
     return fb;
   }
 
-  ctx.fillStyle = '#5bb342';
+  // Warm olive-meadow base (matches stylized reference, zero acid-green glare!)
+  ctx.fillStyle = '#6f9c46';
   ctx.fillRect(0, 0, size, size);
 
-  // Organic painterly sunlit meadow patches (ZERO football-pitch stripes!)
-  for (let i = 0; i < 85; i++) {
+  // Organic painterly sunlit meadow & warm golden-hay patches
+  for (let i = 0; i < 95; i++) {
     const x = (i * 271 + 47) % size;
     const y = (i * 389 + 91) % size;
-    const rad = 52 + (i % 5) * 26;
+    const rad = 58 + (i % 5) * 28;
     const g = ctx.createRadialGradient(x, y, 6, x, y, rad);
     if (i % 3 === 0) {
-      g.addColorStop(0, 'rgba(132, 214, 76, 0.28)');
-      g.addColorStop(1, 'rgba(132, 214, 76, 0)');
+      g.addColorStop(0, 'rgba(156, 184, 86, 0.28)');
+      g.addColorStop(1, 'rgba(156, 184, 86, 0)');
     } else if (i % 3 === 1) {
-      g.addColorStop(0, 'rgba(56, 134, 40, 0.22)');
-      g.addColorStop(1, 'rgba(56, 134, 40, 0)');
+      g.addColorStop(0, 'rgba(72, 114, 48, 0.24)');
+      g.addColorStop(1, 'rgba(72, 114, 48, 0)');
     } else {
-      g.addColorStop(0, 'rgba(162, 218, 88, 0.20)');
-      g.addColorStop(1, 'rgba(162, 218, 88, 0)');
+      g.addColorStop(0, 'rgba(198, 186, 98, 0.22)');
+      g.addColorStop(1, 'rgba(198, 186, 98, 0)');
     }
     ctx.fillStyle = g;
     ctx.beginPath();
@@ -594,11 +593,11 @@ export function createMeadowGrassTexture(size = 1024) {
     ctx.fill();
   }
 
-  // Hand-painted organic grass tufts & clover clusters
-  for (let i = 0; i < 2200; i++) {
+  // Hand-painted organic warm olive & dry-gold grass blades
+  for (let i = 0; i < 2400; i++) {
     const x = (i * 197 + (i % 7) * 23) % size;
     const y = (i * 331 + (i % 5) * 41) % size;
-    ctx.fillStyle = i % 3 === 0 ? '#76ce4e' : (i % 3 === 1 ? '#449432' : '#89d858');
+    ctx.fillStyle = i % 3 === 0 ? '#89b358' : (i % 3 === 1 ? '#557d38' : '#b8b864');
     ctx.fillRect(x, y, 3 + (i % 2), 9 + (i % 9));
   }
 
@@ -1298,7 +1297,7 @@ function getMats() {
   if (_sharedMats) return _sharedMats;
   const gradMap = createToonGradientMap();
   _sharedMats = {
-    ink: new THREE.MeshBasicMaterial({ color: 0x1e140c, side: THREE.BackSide }),
+    ink: new THREE.MeshBasicMaterial({ color: 0x1e140c, side: THREE.BackSide, visible: false }),
     barnRed: new THREE.MeshToonMaterial({ color: 0xc93028, gradientMap: gradMap }),
     barnRoof: new THREE.MeshToonMaterial({ color: 0x3b3332, gradientMap: gradMap }),
     creamTrim: new THREE.MeshToonMaterial({ color: 0xf7f0dc, gradientMap: gradMap }),
@@ -1327,16 +1326,11 @@ function getMats() {
   return _sharedMats;
 }
 
-function addOutlined(parent, geo, mat, scaleOut = 1.055, castShadow = false) {
+function addOutlined(parent, geo, mat, _scaleOut = 1.055, castShadow = false) {
   const m = new THREE.Mesh(geo, mat);
   m.castShadow = castShadow;
   m.receiveShadow = true;
   parent.add(m);
-  const out = new THREE.Mesh(geo, getMats().ink);
-  out.scale.setScalar(scaleOut);
-  out.castShadow = false;
-  out.receiveShadow = false;
-  parent.add(out);
   return m;
 }
 

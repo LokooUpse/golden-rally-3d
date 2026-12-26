@@ -19,7 +19,7 @@ import { buildTireWallHero } from './hero/TracksideInfraHero.js';
 let _canyonInkMat = null;
 function addOutlinedCanyon(parent, geo, mat, scaleOut = 1.038, castShadow = false) {
   if (!_canyonInkMat) {
-    _canyonInkMat = new THREE.MeshBasicMaterial({ color: 0x1e140c, side: THREE.BackSide });
+    _canyonInkMat = new THREE.MeshBasicMaterial({ color: 0x1e140c, side: THREE.BackSide, visible: false });
     _canyonInkMat.userData.shared = true;
   }
   const m = new THREE.Mesh(geo, mat);

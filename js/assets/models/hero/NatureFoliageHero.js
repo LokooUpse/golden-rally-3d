@@ -44,7 +44,7 @@ function getHeroMats(helpers) {
     : (m) => m;
 
   cached = {
-    ink: ext.ink || new THREE.MeshBasicMaterial({ color: 0x1e140c, side: THREE.BackSide }),
+    ink: new THREE.MeshBasicMaterial({ color: 0x1e140c, side: THREE.BackSide, visible: false }),
     barkVert: new THREE.MeshToonMaterial({
       color: 0xffffff,
       vertexColors: true,
@@ -1084,54 +1084,54 @@ export function buildScenicMountainBackdropHero(centerX = 160, centerZ = 40, min
   grp.name = 'ScenicMountainBackdrop';
   const M = getHeroMats(helpers);
 
-  // Layer 1: Rolling Golden-Emerald Harvest Midground Hills (256 tris)
+  // Layer 1: Warm Olive-Sage Harvest Foothills (blends smoothly into meadow & haze)
   const hillsGeo = buildStylizedRidgeRingGeo({
-    segs: 64,
+    segs: 80,
     innerR: minSafeRadius + 55,
     crestR: minSafeRadius + 135,
     outerR: minSafeRadius + 220,
     baseY: -12,
     heightFn: (a) => 28 + Math.sin(a * 5 + 0.4) * 12 + Math.cos(a * 9 - 0.8) * 7 + Math.sin(a * 13) * 4,
-    sunlitBot: 0x4f9938,
-    sunlitTop: 0xe6bc47,
-    shadowBot: 0x336334,
-    shadowTop: 0x7b9944,
+    sunlitBot: 0x6c9452,
+    sunlitTop: 0xc2b86d,
+    shadowBot: 0x4b6e49,
+    shadowTop: 0x7e9664,
   });
   const hillsMesh = new THREE.Mesh(hillsGeo, M.hillsMat);
   hillsMesh.position.set(centerX, 0, centerZ);
   grp.add(hillsMesh);
 
-  // Layer 2: Near Jagged Golden-Ochre & Twilight-Violet Mountain Ridge (256 tris)
+  // Layer 2: Richer Multi-Crest Forested & Rocky Mountain Ridge
   const nearGeo = buildStylizedRidgeRingGeo({
-    segs: 64,
-    innerR: minSafeRadius + 150,
-    crestR: minSafeRadius + 250,
+    segs: 96,
+    innerR: minSafeRadius + 145,
+    crestR: minSafeRadius + 245,
     outerR: minSafeRadius + 370,
     baseY: -18,
-    heightFn: (a, i) => 68 + Math.abs(Math.sin(a * 7 + 0.3)) * 52 + Math.cos(a * 13 + 1.1) * 20 + ((i % 2) * 8),
-    sunlitBot: 0x8a6d52,
-    sunlitTop: 0xe8a75c,
-    shadowBot: 0x45446b,
-    shadowTop: 0x6a6e96,
-    snowThreshold: 122,
+    heightFn: (a, i) => 72 + Math.abs(Math.sin(a * 7 + 0.3)) * 56 + Math.cos(a * 13 + 1.1) * 22 + Math.sin(a * 23) * 8 + ((i % 2) * 6),
+    sunlitBot: 0x4f7842,
+    sunlitTop: 0xc9965c,
+    shadowBot: 0x344658,
+    shadowTop: 0x5c6887,
+    snowThreshold: 108,
   });
   const nearMesh = new THREE.Mesh(nearGeo, M.nearRidgeMat);
   nearMesh.position.set(centerX, 0, centerZ);
   grp.add(nearMesh);
 
-  // Layer 3: Far Alpine Sunset Silhouette Range (256 tris)
+  // Layer 3: Soft Atmospheric Blue-Sage Distant Alpine Range
   const farGeo = buildStylizedRidgeRingGeo({
-    segs: 64,
+    segs: 96,
     innerR: minSafeRadius + 280,
     crestR: minSafeRadius + 420,
     outerR: minSafeRadius + 560,
     baseY: -24,
     heightFn: (a, i) => 118 + Math.abs(Math.cos(a * 6 - 0.5)) * 78 + Math.sin(a * 11 + 0.8) * 28 + ((i % 3 === 0) ? 14 : 0),
-    sunlitBot: 0x807994,
-    sunlitTop: 0xf2b980,
-    shadowBot: 0x52577a,
-    shadowTop: 0x7d84ab,
-    snowThreshold: 175,
+    sunlitBot: 0x8da4a6,
+    sunlitTop: 0xcdd6c8,
+    shadowBot: 0x6f8799,
+    shadowTop: 0x9eb2bd,
+    snowThreshold: 162,
   });
   const farMesh = new THREE.Mesh(farGeo, M.farRidgeMat);
   farMesh.position.set(centerX, 0, centerZ);

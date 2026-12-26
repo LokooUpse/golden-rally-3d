@@ -1671,25 +1671,28 @@ export class RallyVFX {
     }
     if (rocksDirty) this.rockMesh.instanceMatrix.needsUpdate = true;
 
-    // 3B-2. Wet Mud / Water Puddle Splash Spray when driving through road puddles!
-    if (!physics.isAirborne && (physics.puddleSplashIntensity || 0) > 0.08 && this.densityScale > 0.15) {
+    // 3B-2. Crisp White Foamy Water Splash Fans + Warm Mud Spray in Road Puddles!
+    if (!physics.isAirborne && (physics.puddleSplashIntensity || 0) > 0.06 && this.densityScale > 0.15) {
       const spInt = physics.puddleSplashIntensity * this.densityScale;
-      if (Math.random() < spInt * 0.85) {
-        const wSide = Math.random() > 0.5 ? 0.82 : -0.82;
-        const wx = physics.position.x + cosY * wSide + sinY * (Math.random() > 0.5 ? 1.15 : -1.15);
-        const wz = physics.position.z - sinY * wSide + cosY * (Math.random() > 0.5 ? 1.15 : -1.15);
-        const outX = cosY * wSide * (1.8 + Math.random() * 2.4);
-        const outZ = -sinY * wSide * (1.8 + Math.random() * 2.4);
-        this._spawn(
-          wx, physics.position.y + 0.14, wz,
-          outX + (Math.random() - 0.5) * 1.4,
-          2.2 + spInt * 3.2 + Math.random() * 1.4,
-          outZ + (Math.random() - 0.5) * 1.4,
-          0.32 + Math.random() * 0.22,
-          0.26, 0.85 + spInt * 0.45,
-          0.55 * spInt,
-          Math.random() > 0.42 ? 0xdbe9f4 : 0x5c432b
-        );
+      const bursts = spInt > 0.45 ? 2 : 1;
+      for (let bi = 0; bi < bursts; bi++) {
+        if (Math.random() < Math.min(1.0, spInt * 1.15)) {
+          const wSide = (bi % 2 === 0 ? 1 : -1) * (Math.random() > 0.5 ? 0.86 : -0.86);
+          const wx = physics.position.x + cosY * wSide + sinY * (Math.random() > 0.45 ? 1.18 : -1.12);
+          const wz = physics.position.z - sinY * wSide + cosY * (Math.random() > 0.45 ? 1.18 : -1.12);
+          const outX = cosY * wSide * (2.4 + Math.random() * 3.0);
+          const outZ = -sinY * wSide * (2.4 + Math.random() * 3.0);
+          this._spawn(
+            wx, physics.position.y + 0.16, wz,
+            outX + (Math.random() - 0.5) * 1.6,
+            2.6 + spInt * 3.6 + Math.random() * 1.6,
+            outZ + (Math.random() - 0.5) * 1.6,
+            0.38 + Math.random() * 0.24,
+            0.34, 1.05 + spInt * 0.55,
+            Math.min(0.88, 0.78 * spInt),
+            Math.random() > 0.22 ? 0xf2f8ff : 0xa68964
+          );
+        }
       }
     }
 

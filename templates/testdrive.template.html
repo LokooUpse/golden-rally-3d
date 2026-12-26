@@ -1788,6 +1788,69 @@
       .hud-top-center { transform: translateX(-50%) scale(0.86); transform-origin: top center; }
     }
 
+
+    /* === v8.18 QA FIX: Zero-Overlap Portrait HUD + Cockpit HUD + Clean FPS Badge === */
+    body.cam-cockpit .tach-wrap {
+      transform: scale(0.72);
+      transform-origin: bottom right;
+      opacity: 0.78;
+    }
+    @media (orientation: portrait), (max-width: 600px) {
+      .hud-top-left {
+        top: calc(env(safe-area-inset-top, 0px) + 6px) !important;
+        left: calc(env(safe-area-inset-left, 0px) + 6px) !important;
+        max-width: 44vw !important;
+        min-width: 112px !important;
+        transform: skewX(-4deg) scale(0.84) !important;
+        transform-origin: top left !important;
+      }
+      .quick-btns {
+        top: calc(env(safe-area-inset-top, 0px) + 6px) !important;
+        right: calc(env(safe-area-inset-right, 0px) + 6px) !important;
+        gap: 4px !important;
+      }
+      .quick-btn {
+        width: 34px !important;
+        height: 34px !important;
+        font-size: 14px !important;
+      }
+      #fps-badge {
+        top: calc(env(safe-area-inset-top, 0px) + 46px) !important;
+        right: calc(env(safe-area-inset-right, 0px) + 8px) !important;
+        left: auto !important;
+        transform: none !important;
+        font-size: 9.5px !important;
+        padding: 2px 7px !important;
+        z-index: 15 !important;
+      }
+      .hud-top-center {
+        top: calc(env(safe-area-inset-top, 0px) + 92px) !important;
+        left: 50% !important;
+        transform: translateX(-50%) scale(0.88) !important;
+        transform-origin: top center !important;
+        max-width: 94vw !important;
+      }
+      .hud-chrono-plate {
+        display: none !important;
+      }
+      #pacenote-hud {
+        max-width: 92vw;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .tach-wrap {
+        width: 138px !important;
+        right: calc(env(safe-area-inset-right, 0px) + 8px) !important;
+        bottom: calc(env(safe-area-inset-bottom, 0px) + 174px) !important;
+      }
+      .drive-pad {
+        font-size: 11px !important;
+        letter-spacing: 0.02em !important;
+      }
+      body.cam-cockpit .tach-wrap {
+        display: none !important;
+      }
+    }
   </style>
   <script type="importmap">
 /*__IMPORTMAP_JSON__*/
@@ -2026,7 +2089,6 @@
           <div class="pick-row">
             <button type="button" class="pick-btn active" data-car-class="4wd">4WD Gr.B</button>
             <button type="button" class="pick-btn" data-car-class="rwd">RWD Classic</button>
-            <button type="button" class="pick-btn" data-car-class="stratos">Stratos V6</button>
           </div>
         </div>
         <div class="pick-card" style="margin-top:8px;">
@@ -2046,7 +2108,7 @@
     </div>
 
     <div class="gh-menu-meta">
-      <div>GOLDEN HARVEST RALLY 3D · v8.16</div>
+      <div>GOLDEN HARVEST RALLY 3D · v8.20</div>
       <div><b>WASD / СТРЕЛКИ / ТАЧ</b></div>
     </div>
   </div>
@@ -2132,6 +2194,20 @@
             <button class="seg-btn active" data-val="1">1.0x</button>
             <button class="seg-btn" data-val="1.25">1.25x</button>
             <button class="seg-btn" data-val="1.5">1.5x</button>
+          </div>
+        </div>
+
+        <div class="set-row">
+          <div class="set-label"><span>Авто-масштаб разрешения (FPS)</span><button type="button" class="tog-btn on" id="tog-auto-dpr">ВКЛ</button></div>
+        </div>
+
+        <div class="set-row" id="row-dpr-range">
+          <div class="set-label"><span>Диапазон авто-масштаба</span><span class="set-val" id="val-dpr-range">0.68–1.05x</span></div>
+          <div class="seg-group" data-setting="dprRange">
+            <button class="seg-btn" data-val="0.55-0.85">0.55–0.85</button>
+            <button class="seg-btn active" data-val="0.68-1.05">0.68–1.05</button>
+            <button class="seg-btn" data-val="0.80-1.25">0.80–1.25</button>
+            <button class="seg-btn" data-val="1.00-1.50">1.00–1.50</button>
           </div>
         </div>
 
@@ -2223,11 +2299,11 @@
   <div class="hud-top-left">
     <div class="rally-plate-top">
       <span class="rally-plate-badge" aria-hidden="true">★</span>
-      <div class="comic-txt hud-pos-line" id="hud-lap">POS: 2 / 2</div>
+      <div class="comic-txt hud-pos-line" id="hud-lap">МЕСТО: 2 / 2</div>
     </div>
     <div class="rally-plate-row">
       <span class="rally-row-icon" aria-hidden="true">⏱</span>
-      <div class="comic-txt hud-gap-line" id="hud-best">GAP: +1.2s</div>
+      <div class="comic-txt hud-gap-line" id="hud-best">ОТРЫВ: +1.2с</div>
     </div>
     <div class="rally-plate-row">
       <span class="rally-row-icon" aria-hidden="true">⚑</span>
@@ -2235,7 +2311,7 @@
     </div>
     <div class="rally-plate-row">
       <span class="rally-row-icon" aria-hidden="true">🏆</span>
-      <div class="comic-txt hud-stage-line" id="hud-seed-pb">PB: --:--.--</div>
+      <div class="comic-txt hud-stage-line" id="hud-seed-pb">РЕК: --:--.--</div>
     </div>
     <div id="hud-integrity-wrap" title="Целостность машины">
       <span class="integrity-icon" aria-hidden="true">🛡</span>
@@ -2276,7 +2352,7 @@
   <!-- BOTTOM-LEFT: v7.2 Comic Ink-Framed Heading-Up Rally Radar -->
   <div class="minimap-wrap">
     <canvas id="minimap" width="160" height="160"></canvas>
-    <span class="minimap-label" aria-hidden="true">RADAR</span>
+    <span class="minimap-label" aria-hidden="true">РАДАР</span>
   </div>
 
   <!-- BOTTOM-RIGHT: v7.2 Cartoon 80s Group B Rally Tachometer & Instrument Cluster -->
@@ -2308,7 +2384,7 @@
       <g id="tach-ticks" stroke="#181210" stroke-width="2.2"></g>
       <g id="tach-labels"></g>
 
-      <text class="tach-brand" x="124" y="68">RPM x1000</text>
+      <text class="tach-brand" x="124" y="68">ОБ/МИН x1000</text>
 
       <g id="tach-needle" transform="translate(124, 106) rotate(-135)">
         <polygon points="-4,15 0,-68 4,15" fill="#ef4444" stroke="#181210" stroke-width="2" stroke-linejoin="round" />
@@ -2317,7 +2393,7 @@
 
       <text id="hud-gear" x="124" y="102">1</text>
       <text id="hud-speed" x="124" y="144">0</text>
-      <text class="tach-unit" x="124" y="164">KM/H</text>
+      <text class="tach-unit" x="124" y="164">КМ/Ч</text>
 
       <g id="hud-tire" transform="translate(182, 146)">
         <rect x="-15" y="-21" width="18" height="42" rx="6" fill="#6b7280" stroke="#181210" stroke-width="2.6" />
@@ -2331,13 +2407,13 @@
 
     <div class="tach-subrow">
       <div class="boost-box" id="hud-boost-wrap">
-        <span class="boost-lbl">BOOST</span>
+        <span class="boost-lbl">НАДДУВ</span>
         <div class="boost-track">
           <div class="boost-fill" id="hud-boost-bar"></div>
         </div>
         <span class="boost-val" id="hud-boost-val">0%</span>
       </div>
-      <div class="grip-pill state-gravel" id="hud-grip-pill">GRAVEL</div>
+      <div class="grip-pill state-gravel" id="hud-grip-pill">ГРАВИЙ</div>
     </div>
   </div>
 
@@ -2348,9 +2424,9 @@
   </div>
 
   <div class="touch-right" aria-label="Педали и дрифт">
-    <button type="button" class="drive-pad drift-btn" id="pad-drift" aria-label="Ручник">РУЧН</button>
-    <button type="button" class="drive-pad nitro-btn" id="pad-nitro" aria-label="Нитро">NITRO</button>
-    <button type="button" class="drive-pad brake-btn" id="pad-brake" aria-label="Тормоз">ТОРМ</button>
+    <button type="button" class="drive-pad drift-btn" id="pad-drift" aria-label="Ручник">РУЧНИК</button>
+    <button type="button" class="drive-pad nitro-btn" id="pad-nitro" aria-label="Нитро">НИТРО</button>
+    <button type="button" class="drive-pad brake-btn" id="pad-brake" aria-label="Тормоз">ТОРМОЗ</button>
     <button type="button" class="drive-pad gas-btn" id="pad-gas" aria-label="Газ">ГАЗ</button>
   </div>
 
