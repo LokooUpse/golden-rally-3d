@@ -11,6 +11,20 @@ import { ObstacleSpatialGrid } from '../physics/RallyCollisionDamage.js';
 import { getStageById } from '../game/StageCatalog.js';
 import { generateTrackLayout, createSeededRng, normalizeSeed } from './SeededTrackGen.js';
 import { samplePuddleWetness, samplePuddleWetnessWorld } from './RoadPuddleField.js';
+import {
+  createUltraRallyRoadTextures,
+  createUltraMeadowTextures,
+  patchUltraRoadPuddleShader,
+  buildUltraRoadsideVergeProps
+} from '../assets/models/ultra/HeroRoadSurfaceUltra.js';
+import {
+  createFIASpectatorTape,
+  createRoadsideReflectorPost,
+  createLayeredCountrysideHorizon,
+  createSunShaftsUltra
+} from '../assets/models/ultra/HeroAtmosphereVFXUltra.js';
+import { createHeroServiceTentUltra } from '../assets/models/ultra/HeroRallyArchUltra.js';
+
 
 function yieldToMain() {
   if (typeof globalThis !== 'undefined' && globalThis.scheduler && typeof globalThis.scheduler.yield === 'function') {
@@ -549,8 +563,12 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
   shoulderGeo.setAttribute('uv', new THREE.Float32BufferAttribute(shoulderUvs, 2));
   shoulderGeo.setIndex(shoulderIndices);
 
-  const roadTex = createCountryRallyRoadTextures(1024);
-  const grassTex = createMeadowGrassTexture(1024);
+  const roadTex = createUltraRallyRoadTextures(THREE, 1024);
+  const meadowUltraTex = createUltraMeadowTextures(THREE, 1024);
+  const grassTex = meadowUltraTex.map;
+  grassTex.repeat.set(64, 64);
+  const grassNorm = meadowUltraTex.normalMap;
+  grassNorm.repeat.set(64, 64);
 
   const toonGrad = createToonGradientMap();
   const roadShaderUniforms = {
@@ -558,171 +576,37 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
     uSkyReflect: { value: new THREE.Color(0x6ec6ff) },
     uSunSpec: { value: new THREE.Color(0xfff5cc) },
     uPuddleEnable: { value: 1.0 },
-    uWeatherWetness: { value: 0.0 },
+    uWeatherWetness: { value: 0.22 },
     uRainIntensity: { value: 0.0 },
     uRainTime: { value: 0.0 },
   };
   const roadMat = new THREE.MeshStandardMaterial({
     map: roadTex.map,
-    roughness: 0.92,
+    normalMap: roadTex.normalMap,
+    normalScale: new THREE.Vector2(1.15, 1.15),
+    roughnessMap: roadTex.roughnessMap,
+    roughness: 1.0,
     metalness: 0.02,
-    envMapIntensity: 1.25,
+    envMapIntensity: 1.15,
     transparent: true,
-    depthWrite: false,
+    depthWrite: true,
     polygonOffset: true,
     polygonOffsetFactor: -3,
     polygonOffsetUnits: -3,
   });
   roadMat.userData.roadUniforms = roadShaderUniforms;
-  roadMat.customProgramCacheKey = () => 'ghr-pbr-road-puddle-v8';
-  roadMat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, roadShaderUniforms);
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aPuddleSeam;\nvarying vec2 vGhrRoadUv;\nvarying vec3 vGhrRoadWp;\nvarying vec3 vGhrRoadWn;\nvarying float vGhrPuddleSeam;')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vGhrRoadUv = uv;
-        vGhrRoadWp = (modelMatrix * vec4(transformed, 1.0)).xyz;
-        vec3 _ghrRawN = mat3(modelMatrix) * objectNormal;
-        float _ghrNLen = length(_ghrRawN);
-        vGhrRoadWn = _ghrNLen > 0.0001 ? _ghrRawN / _ghrNLen : vec3(0.0, 1.0, 0.0);
-        vGhrPuddleSeam = aPuddleSeam;`);
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>
-        varying vec2 vGhrRoadUv;
-        varying vec3 vGhrRoadWp;
-        varying vec3 vGhrRoadWn;
-        varying float vGhrPuddleSeam;
-        uniform vec3 uSunDir;
-        uniform vec3 uSkyReflect;
-        uniform vec3 uSunSpec;
-        uniform float uPuddleEnable;
-        uniform float uWeatherWetness;
-        uniform float uRainIntensity;
-        uniform float uRainTime;
-
-        // 100% mobile mediump (fp16) safe hash — keeps intermediates < 64 so fract() never collapses to 0!
-        float ghrHash21(vec2 p) {
-          p = fract(mod(p, 289.0) * vec2(0.1031, 0.1030));
-          p += vec2(dot(p, p.yx + vec2(1.97)));
-          return fract((p.x + p.y) * p.x);
-        }
-        float ghrNoise(vec2 p) {
-          vec2 i = floor(p);
-          vec2 f = fract(p);
-          f = f * f * (vec2(3.0) - vec2(2.0) * f);
-          float a = ghrHash21(i);
-          float b = ghrHash21(i + vec2(1.0, 0.0));
-          float c = ghrHash21(i + vec2(0.0, 1.0));
-          float d = ghrHash21(i + vec2(1.0, 1.0));
-          return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-        }
-        float ghrPuddleField(vec2 uv, vec2 wp) {
-          float edgeMask = smoothstep(0.08, 0.18, uv.x) * (1.0 - smoothstep(0.82, 0.92, uv.x));
-          if (edgeMask <= 0.001) return 0.0;
-          vec2 warp = vec2(ghrNoise(wp * 0.17 + vec2(3.1, 7.4)), ghrNoise(wp * 0.17 + vec2(14.2, 2.8))) * 1.65;
-          float n = ghrNoise((wp + warp) * 0.155) * 0.64
-                  + ghrNoise((wp - warp * 0.55) * 0.34 + vec2(9.3, 4.7)) * 0.36;
-          float r1 = 1.0 - smoothstep(0.0, 0.15, abs(uv.x - 0.31));
-          float r2 = 1.0 - smoothstep(0.0, 0.15, abs(uv.x - 0.69));
-          float rutBias = max(r1, r2) * 0.14;
-          return (n + rutBias) * edgeMask;
-        }
-        float ghrRainRipples(vec2 wp, float t) {
-          vec2 cell = floor(wp * 0.95);
-          vec2 f = fract(wp * 0.95) - vec2(0.5);
-          float rnd = ghrHash21(cell);
-          float phase = fract(t * (1.15 + rnd * 0.75) + rnd * 6.283);
-          vec2 center = (vec2(ghrHash21(cell + vec2(11.3, 4.7)), ghrHash21(cell + vec2(3.1, 19.2))) - vec2(0.5)) * 0.55;
-          float d = length(f - center);
-          float radius = phase * 0.44;
-          float ring = smoothstep(0.055, 0.0, abs(d - radius)) * (1.0 - phase);
-          return ring;
-        }`)
-      .replace('#include <color_fragment>', `#include <color_fragment>
-        float ghrPebble = ghrNoise(vGhrRoadUv * vec2(78.0, 11.5));
-        float ghrMicro = ghrNoise(vGhrRoadUv * vec2(165.0, 24.0));
-        float ghrRut1 = 1.0 - smoothstep(0.04, 0.13, abs(vGhrRoadUv.x - 0.32));
-        float ghrRut2 = 1.0 - smoothstep(0.04, 0.13, abs(vGhrRoadUv.x - 0.68));
-        float ghrRutMask = max(ghrRut1, ghrRut2);
-        float ghrField = ghrPuddleField(vGhrRoadUv, vGhrRoadWp.xz) * vGhrPuddleSeam;
-        float ghrThresh = mix(0.725, 0.49, clamp(uWeatherWetness, 0.0, 1.0));
-        float ghrPuddle = smoothstep(ghrThresh, ghrThresh + 0.095, ghrField) * uPuddleEnable;
-        float ghrPuddleDepth = smoothstep(ghrThresh + 0.01, ghrThresh + 0.18, ghrField) * uPuddleEnable;
-        float ghrPuddleRim = smoothstep(ghrThresh - 0.085, ghrThresh + 0.015, ghrField) * (1.0 - ghrPuddle * 0.85) * uPuddleEnable;
-        float ghrMeniscus = smoothstep(ghrThresh - 0.012, ghrThresh + 0.018, ghrField) * (1.0 - smoothstep(ghrThresh + 0.018, ghrThresh + 0.055, ghrField)) * uPuddleEnable;
-        float ghrDamp = clamp(uWeatherWetness * 0.52, 0.0, 0.52);
-        float ghrWet = max(max(ghrPuddle, ghrPuddleRim * 0.65), ghrDamp);
-        float ghrMacroVar = ghrNoise(vGhrRoadWp.xz * 0.08 + vec2(5.2, 1.7));
-        diffuseColor.rgb *= mix(0.86, 1.13, ghrPebble * 0.58 + ghrMicro * 0.42);
-        diffuseColor.rgb *= mix(vec3(0.95, 0.93, 0.90), vec3(1.05, 1.01, 0.94), ghrMacroVar);
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.76, 0.70, 0.63), ghrRutMask * 0.46);
-        // Wide dark wet-earth mud rim + translucent shallow gravel bed deepening into cool dark slate-brown water
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.64, 0.59, 0.54), ghrDamp);
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.52, 0.44, 0.35), ghrPuddleRim * 0.64);
-        vec3 ghrBedColor = mix(diffuseColor.rgb * vec3(0.36, 0.32, 0.27), vec3(0.06, 0.13, 0.20), 0.42 + 0.50 * ghrPuddleDepth);
-        diffuseColor.rgb = mix(diffuseColor.rgb, ghrBedColor, ghrPuddle * 0.90);`)
-      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        // True PBR roughness modulation: dry gravel (0.92) -> damp mud (0.36) -> mirror puddle water (0.03)!
-        float ghrPbrRough = mix(0.92, 0.36, max(ghrDamp, ghrPuddleRim * 0.85));
-        roughnessFactor = mix(ghrPbrRough, 0.03, ghrPuddle);`)
-      .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
-        metalnessFactor = mix(0.02, 0.16, ghrPuddle);`)
-      .replace('#include <tonemapping_fragment>', `
-        vec3 _ghrVVec = cameraPosition - vGhrRoadWp;
-        vec3 ghrV = _ghrVVec / max(length(_ghrVVec), 0.0001);
-        vec3 ghrN = vGhrRoadWn / max(length(vGhrRoadWn), 0.0001);
-        vec3 _ghrHVec = uSunDir + ghrV;
-        vec3 ghrH = _ghrHVec / max(length(_ghrHVec), 0.0001);
-        // Procedural gravel micro-relief directional lighting (gives real 3D tactile depth to ruts & pebbles!)
-        float ghrPebbleDx = ghrNoise(vGhrRoadUv * vec2(78.0, 11.5) + vec2(0.35, 0.0)) - ghrPebble;
-        float ghrPebbleDz = ghrNoise(vGhrRoadUv * vec2(78.0, 11.5) + vec2(0.0, 0.35)) - ghrPebble;
-        vec3 gravelN = normalize(ghrN + vec3(ghrPebbleDx * 0.42, 0.0, ghrPebbleDz * 0.42));
-        float gravelShade = clamp(dot(gravelN, uSunDir) * 0.5 + 0.5, 0.0, 1.0);
-        gl_FragColor.rgb *= mix(1.0, 0.88 + 0.24 * gravelShade, 1.0 - ghrPuddle);
-        float ghrGlint = pow(max(dot(gravelN, ghrH), 0.0001), 24.0) * (0.07 + 0.13 * ghrMicro) * (1.0 - ghrWet);
-        gl_FragColor.rgb += uSunSpec * ghrGlint;
-        if (ghrWet > 0.02) {
-          float ghrNdotV = clamp(dot(ghrN, ghrV), 0.0, 1.0);
-          float ghrFresnel = 0.08 + 0.92 * pow(max(1.0 - ghrNdotV, 0.0001), 2.8);
-          float ghrSpec = pow(max(dot(ghrN, ghrH), 0.0001), 96.0);
-          // Damp mud rim & wet gravel sheen
-          float dampSheen = max(ghrDamp, ghrPuddleRim * 0.65) * (1.0 - ghrPuddle);
-          gl_FragColor.rgb += (uSkyReflect * ghrFresnel * 0.22 + uSunSpec * ghrSpec * 0.48) * dampSheen;
-          // Vivid mirror-like standing water reflecting rich azure sky, sunlit clouds & golden sun sparkle!
-          if (ghrPuddle > 0.02) {
-            float rN1 = ghrNoise(vGhrRoadWp.xz * 1.15 + vec2(uRainTime * 0.28, -uRainTime * 0.19)) - 0.5;
-            float rN2 = ghrNoise(vGhrRoadWp.xz * 2.35 + vec2(-uRainTime * 0.21, uRainTime * 0.31)) - 0.5;
-            vec3 waterN = normalize(ghrN + vec3(rN1 * 0.022, 0.0, rN2 * 0.022));
-            vec3 reflDir = reflect(-ghrV, waterN);
-            float skyElev = clamp(reflDir.y * 1.35, 0.0, 1.0);
-            vec3 horizonTint = mix(uSkyReflect, vec3(1.0, 0.96, 0.86), 0.42);
-            vec3 zenithTint = uSkyReflect * vec3(0.45, 0.72, 1.05);
-            vec3 reflSky = mix(horizonTint, zenithTint, skyElev);
-            // Soft drifting reflected cloud ribbons in the puddle mirror
-            float cBand = ghrNoise(reflDir.xz * 2.4 / max(0.28, reflDir.y + 0.35) + vec2(uRainTime * 0.03, 0.0));
-            float cloudRefl = smoothstep(0.54, 0.84, cBand) * (1.0 - skyElev * 0.45);
-            reflSky = mix(reflSky, vec3(1.0, 0.99, 0.96), cloudRefl * 0.42);
-            // Rich mirror blend (vivid sky reflection + translucent dark bed depth)
-            float reflWeight = ghrPuddle * (0.24 + 0.72 * ghrFresnel) * (0.72 + 0.28 * ghrPuddleDepth);
-            gl_FragColor.rgb = mix(gl_FragColor.rgb, reflSky, reflWeight);
-            // Crisp golden sun sparkle + wet meniscus highlight
-            float waterSpec = pow(max(dot(waterN, ghrH), 0.0001), 120.0);
-            gl_FragColor.rgb += uSunSpec * (waterSpec * 2.40 + ghrSpec * 0.55) * ghrPuddle;
-            gl_FragColor.rgb += mix(uSkyReflect, vec3(1.0, 0.98, 0.92), 0.45) * ghrMeniscus * (0.14 + 0.22 * ghrFresnel);
-            if (uRainIntensity > 0.05) {
-              float rip = ghrRainRipples(vGhrRoadWp.xz, uRainTime) + 0.65 * ghrRainRipples(vGhrRoadWp.xz * 1.63 + vec2(4.2, -7.8), uRainTime * 1.18);
-              gl_FragColor.rgb += vec3(0.76, 0.88, 0.98) * rip * ghrPuddle * min(1.0, uRainIntensity) * 0.45;
-            }
-          }
-        }
-        #include <tonemapping_fragment>`);
-  };
+  patchUltraRoadPuddleShader(roadMat, roadShaderUniforms);
   // Dedicated shoulder texture repeat (1.5x instead of meadowFloor's 64x — eliminates corduroy stripes!)
   const shoulderGrassTex = grassTex.clone();
   shoulderGrassTex.repeat.set(1.5, 1.5);
   shoulderGrassTex.needsUpdate = true;
+  const shoulderGrassNorm = grassNorm.clone();
+  shoulderGrassNorm.repeat.set(1.5, 1.5);
+  shoulderGrassNorm.needsUpdate = true;
   const shoulderMat = new THREE.MeshStandardMaterial({
     map: shoulderGrassTex,
+    normalMap: shoulderGrassNorm,
+    normalScale: new THREE.Vector2(0.7, 0.7),
     color: 0xffffff,
     roughness: 0.92,
     metalness: 0.0,
@@ -742,7 +626,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
   // Lush Emerald Rolling Countryside Valley Floor
   const meadowFloor = new THREE.Mesh(
     new THREE.PlaneGeometry(4600, 4600),
-    new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.93, metalness: 0.0, envMapIntensity: 0.40 })
+    new THREE.MeshStandardMaterial({ map: grassTex, normalMap: grassNorm, normalScale: new THREE.Vector2(0.75, 0.75), roughness: 0.93, metalness: 0.0, envMapIntensity: 0.40 })
   );
   meadowFloor.rotation.x = -Math.PI / 2;
   meadowFloor.position.set(0, 0.5, 0);
@@ -829,6 +713,33 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
       2.6, 'arch'
     );
     obstacleGrid.addCircle(s0.point.x + s0.right.x * side * (roadHalfW + 1.4), s0.point.z + s0.right.z * side * (roadHalfW + 1.4), 0.75, 'arch');
+  }
+  // Service Paddock Tents + Arch Leg Tire Barriers + Paddock FIA Tape near Start/Finish!
+  {
+    const archYaw = Math.atan2(s0.tangent.x, s0.tangent.z);
+    for (const side of [-1, 1]) {
+      const tbArch = buildTireWall(3);
+      tbArch.position.set(
+        s0.point.x + s0.right.x * side * (roadHalfW + 1.85) - s0.tangent.x * 1.4,
+        s0.point.y,
+        s0.point.z + s0.right.z * side * (roadHalfW + 1.85) - s0.tangent.z * 1.4
+      );
+      tbArch.rotation.y = archYaw + (side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5);
+      sceneryGroup.add(tbArch);
+    }
+    for (let ti = 0; ti < 2; ti++) {
+      const sTent = samples[closed ? ((startIdx + ti * 2 + 1) % SAMPLE_COUNT) : Math.min(SAMPLE_COUNT - 1, startIdx + ti * 2 + 1)];
+      const tx = sTent.point.x + sTent.right.x * (roadHalfW + 7.4);
+      const tz = sTent.point.z + sTent.right.z * (roadHalfW + 7.4);
+      if (isClearOfRoad(tx, tz, roadHalfW + 4.8) && isClearOfZones(tx, tz, 3.8)) {
+        const tent = createHeroServiceTentUltra(THREE, {});
+        tent.position.set(tx, sTent.point.y, tz);
+        tent.rotation.y = Math.atan2(sTent.tangent.x, sTent.tangent.z) - Math.PI * 0.5;
+        sceneryGroup.add(tent);
+        registerZone(tx, tz, 4.4, 'paddock');
+        obstacleGrid.addBox(tx, tz, 2.2, 2.2, tent.rotation.y, 'paddock');
+      }
+    }
   }
   const flagColors = [0xef4444, 0xfacc15, 0x3b82f6, 0x22c55e];
   for (let f = 0; f < 4; f++) {
@@ -1143,17 +1054,26 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
 
   for (let i = 4; i < SAMPLE_COUNT; i += 2) {
     const s = samples[i];
-    // Lush painterly tree groves framing hill crests & roadsides
-    if (i % 3 === 0) {
+    // Dense natural tree copses (grouped oaks + cypresses + base bushes) framing hill crests & roadsides
+    if (i % 2 === 0) {
       for (const side of [-1, 1]) {
-        const dist = edge + 5.8 + rng() * 19.0;
+        const dist = edge + 5.2 + rng() * 21.0;
         const tx = s.point.x + s.right.x * side * dist;
         const tz = s.point.z + s.right.z * side * dist;
-        if (isClearOfRoad(tx, tz, roadHalfW + 5.6) && isClearOfZones(tx, tz, 3.6)) {
+        if (isClearOfRoad(tx, tz, roadHalfW + 5.2) && isClearOfZones(tx, tz, 3.4)) {
           const ty = s.point.y + (side < 0 ? Math.min(3.5, (dist - edge) * 0.22) : -Math.min(2.2, (dist - edge) * 0.12));
-          treeSpots.push({ x: tx, y: ty, z: tz, s: 1.05 + rng() * 0.60, rot: rng() * Math.PI * 2 });
-          registerZone(tx, tz, 3.8, 'tree');
-          obstacleGrid.addCircle(tx, tz, 0.58 * (treeSpots[treeSpots.length - 1]?.s || 1.0), 'tree');
+          const sc = 1.02 + rng() * 0.58;
+          treeSpots.push({ x: tx, y: ty, z: tz, s: sc, rot: rng() * Math.PI * 2 });
+          registerZone(tx, tz, 3.5, 'tree');
+          obstacleGrid.addCircle(tx, tz, 0.58 * sc, 'tree');
+          // Tuck a wildflower bush at the base of the tree for natural ground-to-canopy layering
+          const bAng = rng() * Math.PI * 2;
+          const btx = tx + Math.cos(bAng) * 2.15;
+          const btz = tz + Math.sin(bAng) * 2.15;
+          if (isClearOfRoad(btx, btz, roadHalfW + 2.6) && isClearOfZones(btx, btz, 1.35, 'tree')) {
+            bushSpots.push({ x: btx, y: ty, z: btz, s: 0.78 + rng() * 0.45 });
+            registerZone(btx, btz, 1.35, 'bush');
+          }
         }
       }
     }
@@ -1219,6 +1139,66 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
   }
 
   root.add(buildScenicMountainBackdrop(trackCx, trackCz, maxTrackR + 65));
+  // Layered Countryside Horizon Hills + Subtle Sun Shafts (zero spectators, zero floating dots!)
+  const ultraHorizon = createLayeredCountrysideHorizon(THREE, { radius: Math.max(260, maxTrackR + 120) });
+  ultraHorizon.position.set(trackCx, -2.0, trackCz);
+  root.add(ultraHorizon);
+  const ultraSunShafts = createSunShaftsUltra(THREE, { rayOpacity: 0.18 });
+  ultraSunShafts.position.set(trackCx, 0, trackCz);
+  root.add(ultraSunShafts);
+
+  // Ultra 3D Instanced Roadside Verge Cobbles & Arched Grass Clumps!
+  root.add(buildUltraRoadsideVergeProps(THREE, samples, roadHalfW, {
+    sampleStep: 2,
+    maxRocks: 480,
+    maxClumps: 640
+  }));
+
+  // Double-Tier FIA Tape Fences on sharp outer corners + Roadside Reflector Posts!
+  {
+    let cornerPts = [];
+    let cornerSide = 0;
+    const flushFiaTape = () => {
+      if (cornerPts.length >= 3) {
+        sceneryGroup.add(createFIASpectatorTape(THREE, cornerPts));
+      }
+      cornerPts = [];
+      cornerSide = 0;
+    };
+    for (let i = 10; i < SAMPLE_COUNT - 8; i += 2) {
+      const s = samples[i];
+      const absC = Math.abs(s.curvature);
+      if (absC > 0.19) {
+        const outSide = s.curvature > 0 ? -1 : 1;
+        if (cornerSide !== 0 && cornerSide !== outSide) flushFiaTape();
+        cornerSide = outSide;
+        const fx = s.point.x + s.right.x * outSide * (roadHalfW + 2.35);
+        const fz = s.point.z + s.right.z * outSide * (roadHalfW + 2.35);
+        if (isClearOfRoad(fx, fz, roadHalfW + 1.65) && isClearOfZones(fx, fz, 1.0, 'fence')) {
+          cornerPts.push(new THREE.Vector3(fx, s.point.y, fz));
+        } else {
+          flushFiaTape();
+        }
+      } else {
+        flushFiaTape();
+      }
+    }
+    flushFiaTape();
+
+    // Roadside Reflector Posts every ~6 samples along both shoulders
+    for (let i = 6; i < SAMPLE_COUNT - 6; i += 6) {
+      const s = samples[i];
+      for (const side of [-1, 1]) {
+        const rx = s.point.x + s.right.x * side * (roadHalfW + 0.92);
+        const rz = s.point.z + s.right.z * side * (roadHalfW + 0.92);
+        if (isClearOfRoad(rx, rz, roadHalfW + 0.72) && isClearOfZones(rx, rz, 0.75)) {
+          const post = createRoadsideReflectorPost(THREE);
+          post.position.set(rx, s.point.y, rz);
+          sceneryGroup.add(post);
+        }
+      }
+    }
+  }
   root.add(buildCountrysideBirds(trackCx, trackCz));
 
   // 6 Iconic Hilltop Horizon Windmills strictly outside the track loop (grounded on sculpted hill mounds)!

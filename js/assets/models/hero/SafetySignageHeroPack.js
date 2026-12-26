@@ -1,3 +1,5 @@
+import { createRallyTireBarrier } from '../ultra/HeroAtmosphereVFXUltra.js';
+import { createHeroRallySignUltra } from '../ultra/HeroTracksideUltra.js';
 /**
  * GOLDEN HARVEST RALLY 3D — SafetySignageHeroPack.js
  * High-detail stylized Group B rally trackside safety & signage prop pack.
@@ -138,119 +140,10 @@ function createSandbagGeometry(THREE) {
  * Footprint: width ~3.74m (x: -1.87..1.87), depth ~1.16m, height ~1.22m, minY = 0, front +Z.
  * castShadow = true ONLY on front rubber apron & 4 main tire stacks.
  */
-export function buildTireWallHero(THREE, helpers) {
-  const MAT = helpers.MAT;
-  const g = new THREE.Group();
-  g.name = 'TireWallHero';
-
-  // Stylized chunky rally tire geometry (6 tubular x 8 radial = 96 tris/tire)
-  const tireGeo = new THREE.TorusGeometry(0.28, 0.165, 6, 8);
-  tireGeo.rotateX(Math.PI / 2);
-
-  // 4 staggered vertical stacks (3 + 3 + 3 + 2 = 11 tires)
-  const stacks = [
-    { x: -1.17, z: -0.04, count: 3, mats: [MAT.redRally, MAT.whiteRally, MAT.redRally] },
-    { x: -0.39, z: 0.03,  count: 3, mats: [MAT.whiteRally, MAT.redRally, MAT.whiteRally] },
-    { x: 0.39,  z: -0.04, count: 3, mats: [MAT.redRally, MAT.whiteRally, MAT.redRally] },
-    { x: 1.17,  z: 0.03,  count: 2, mats: [MAT.whiteRally, MAT.redRally] },
-  ];
-
-  const tireStepY = 0.32;
-  const baseCenterY = 0.165;
-
-  stacks.forEach((st) => {
-    const stackH = (st.count - 1) * tireStepY + 0.31;
-    // Dark inner tire core cylinder (no outline, tucked inside tire bore)
-    const coreGeo = new THREE.CylinderGeometry(0.20, 0.20, stackH, 6);
-    addMesh(THREE, g, coreGeo, MAT.rubber, {
-      pos: [st.x, stackH * 0.5, st.z],
-      castShadow: false,
-      receiveShadow: true,
-    });
-
-    for (let k = 0; k < st.count; k++) {
-      const yaw = (k % 2 === 0 ? 0.12 : -0.14) + st.x * 0.05;
-      addPart(THREE, helpers, g, tireGeo, st.mats[k], {
-        pos: [st.x, baseCenterY + k * tireStepY, st.z],
-        rot: [0, yaw, 0],
-        outline: 1.045,
-        castShadow: true,
-      });
-    }
-  });
-
-  // Bolted steel strapping bands tying the stacks together (front & back)
-  const frontStrapGeo = new THREE.BoxGeometry(3.22, 0.055, 0.03);
-  const backStrapGeo = new THREE.BoxGeometry(3.22, 0.055, 0.03);
-  const backUpperStrapGeo = new THREE.BoxGeometry(2.42, 0.055, 0.03);
-  const boltGeo = new THREE.CylinderGeometry(0.02, 0.02, 0.035, 6);
-  boltGeo.rotateX(Math.PI / 2);
-
-  addPart(THREE, helpers, g, frontStrapGeo, MAT.steelLight, { pos: [0, 0.28, 0.455], outline: 1.04 });
-  addPart(THREE, helpers, g, frontStrapGeo, MAT.steelLight, { pos: [0, 0.61, 0.455], outline: 1.04 });
-  addPart(THREE, helpers, g, backStrapGeo, MAT.steelLight, { pos: [0, 0.28, -0.455], outline: 1.04 });
-  addPart(THREE, helpers, g, backUpperStrapGeo, MAT.steelLight, { pos: [-0.39, 0.66, -0.455], outline: 1.04 });
-
-  // Vertical tie plates between stacks on rear straps
-  const rearClampGeo = new THREE.BoxGeometry(0.09, 0.48, 0.045);
-  [-0.78, 0.0, 0.78].forEach((cx) => {
-    addPart(THREE, helpers, g, rearClampGeo, MAT.steelDark, { pos: [cx, 0.44, -0.47], outline: 1.05 });
-    addMesh(THREE, g, boltGeo, MAT.steelLight, { pos: [cx, 0.28, -0.495] });
-    addMesh(THREE, g, boltGeo, MAT.steelLight, { pos: [cx, 0.62, -0.495] });
-  });
-
-  // Heavy front rubber conveyor-belt impact apron (castShadow = true)
-  const apronW = 3.16;
-  const apronH = 0.84;
-  const apronD = 0.09;
-  const apronGeo = new THREE.BoxGeometry(apronW, apronH, apronD);
-  addPart(THREE, helpers, g, apronGeo, MAT.rubber, {
-    pos: [0, 0.46, 0.51],
-    outline: 1.03,
-    castShadow: true,
-  });
-
-  // Vertical steel clamping battens + hex bolt plates along the apron front
-  const battenGeo = new THREE.BoxGeometry(0.075, apronH + 0.02, 0.042);
-  const plateGeo = new THREE.BoxGeometry(0.11, 0.09, 0.024);
-  [-1.38, -0.69, 0.0, 0.69, 1.38].forEach((bx) => {
-    addPart(THREE, helpers, g, battenGeo, MAT.steelLight, { pos: [bx, 0.46, 0.566], outline: 1.04 });
-    [0.18, 0.74].forEach((by) => {
-      addMesh(THREE, g, plateGeo, MAT.steelDark, { pos: [bx, by, 0.585] });
-      addMesh(THREE, g, boltGeo, MAT.steelLight, { pos: [bx, by, 0.602] });
-    });
-  });
-
-  // Steel riser brackets supporting the top hazard rail
-  const riserGeo = new THREE.BoxGeometry(0.07, 0.28, 0.06);
-  [-1.22, 0.0, 1.22].forEach((rx) => {
-    addPart(THREE, helpers, g, riserGeo, MAT.steelDark, { pos: [rx, 1.0, 0.50], outline: 1.05 });
-  });
-
-  // Red/white striped top hazard rail
-  const hazardRailGeo = new THREE.BoxGeometry(3.26, 0.16, 0.11);
-  addPart(THREE, helpers, g, hazardRailGeo, MAT.hazard, { pos: [0, 1.13, 0.51], outline: 1.03 });
-  const endCapGeo = new THREE.BoxGeometry(0.05, 0.19, 0.13);
-  addPart(THREE, helpers, g, endCapGeo, MAT.steelDark, { pos: [-1.64, 1.13, 0.51], outline: 1.05 });
-  addPart(THREE, helpers, g, endCapGeo, MAT.steelDark, { pos: [1.64, 1.13, 0.51], outline: 1.05 });
-
-  // 2 crisp striped orange/white rally safety cones flanking outer ends
-  const coneBaseGeo = new THREE.BoxGeometry(0.32, 0.055, 0.32);
-  const coneBodyGeo = new THREE.CylinderGeometry(0.032, 0.132, 0.62, 8);
-  const coneBandLowGeo = new THREE.CylinderGeometry(0.088, 0.106, 0.105, 8);
-  const coneBandHighGeo = new THREE.CylinderGeometry(0.054, 0.072, 0.105, 8);
-
-  [-1.70, 1.70].forEach((cx) => {
-    const cg = new THREE.Group();
-    cg.position.set(cx, 0, 0.38);
-    addPart(THREE, helpers, cg, coneBaseGeo, MAT.rubber, { pos: [0, 0.0275, 0], outline: 1.05 });
-    addPart(THREE, helpers, cg, coneBodyGeo, MAT.orangeCone, { pos: [0, 0.055 + 0.31, 0], outline: 1.045 });
-    addMesh(THREE, cg, coneBandLowGeo, MAT.whiteRally, { pos: [0, 0.255, 0] });
-    addMesh(THREE, cg, coneBandHighGeo, MAT.whiteRally, { pos: [0, 0.465, 0] });
-    g.add(cg);
-  });
-
-  return g;
+export function buildTireWallHero(THREE, helpers, count = 5) {
+  const wall = createRallyTireBarrier(THREE, count || 5);
+  wall.name = 'TireWallHero';
+  return wall;
 }
 
 /**
@@ -259,118 +152,11 @@ export function buildTireWallHero(THREE, helpers) {
  * castShadow = true ONLY on the main board.
  */
 export function buildTurnChevronHero(THREE, helpers, dir = 'right') {
-  const MAT = helpers.MAT;
-  const { amberLamp, sandbagTan } = getExtraMats(THREE, MAT);
-  const g = new THREE.Group();
-  g.name = dir === 'left' ? 'TurnChevronHero_Left' : 'TurnChevronHero_Right';
-
-  const legX = [-0.58, 0.58];
-  const legGeo = new THREE.CylinderGeometry(0.052, 0.056, 1.94, 8);
-  const footGeo = new THREE.BoxGeometry(0.24, 0.032, 0.26);
-  const rearFootGeo = new THREE.BoxGeometry(0.22, 0.032, 0.22);
-  const boltGeo = new THREE.CylinderGeometry(0.018, 0.018, 0.03, 6);
-  const sandbagGeo = createSandbagGeometry(THREE);
-  const tieGeo = new THREE.BoxGeometry(0.05, 0.04, 0.14);
-
-  legX.forEach((px) => {
-    // Front galvanized steel leg
-    addPart(THREE, helpers, g, legGeo, MAT.steelLight, { pos: [px, 0.99, 0], outline: 1.05 });
-
-    // Bolted front ground footplate
-    addPart(THREE, helpers, g, footGeo, MAT.steelDark, { pos: [px, 0.016, 0], outline: 1.05 });
-    [[-0.08, -0.09], [0.08, -0.09], [-0.08, 0.09], [0.08, 0.09]].forEach(([bx, bz]) => {
-      addMesh(THREE, g, boltGeo, MAT.steelLight, { pos: [px + bx, 0.036, bz] });
-    });
-
-    // Angled rear stabilizing strut + lower cross-brace (A-frame)
-    addStrut(
-      THREE, helpers, g,
-      new THREE.Vector3(px, 1.62, -0.04),
-      new THREE.Vector3(px, 0.055, -0.74),
-      0.032, MAT.steelLight, 6, 1.06
-    );
-    addStrut(
-      THREE, helpers, g,
-      new THREE.Vector3(px, 0.42, -0.03),
-      new THREE.Vector3(px, 0.42, -0.58),
-      0.025, MAT.steelDark, 6, 1.06
-    );
-
-    // Rear ground footplate + sculpted tan canvas sandbag
-    addPart(THREE, helpers, g, rearFootGeo, MAT.steelDark, { pos: [px, 0.016, -0.76], outline: 1.05 });
-    addPart(THREE, helpers, g, sandbagGeo, sandbagTan, {
-      pos: [px, 0.03, -0.74],
-      rot: [0, px < 0 ? 0.14 : -0.14, 0],
-      outline: 1.04,
-    });
-    // Cinch tie on sandbag end
-    addMesh(THREE, g, tieGeo, MAT.steelDark, { pos: [px + (px < 0 ? 0.17 : -0.17), 0.065, -0.74] });
-  });
-
-  // Heavy beveled steel-framed chevron board (1.96 x 0.98m)
-  const boardW = 1.96;
-  const boardH = 0.98;
-  const boardD = 0.09;
-  const boardGrp = new THREE.Group();
-  boardGrp.position.set(0, 1.48, 0.07);
-  g.add(boardGrp);
-
-  // Main solid backing board (ONLY castShadow = true mesh)
-  const boardGeo = new THREE.BoxGeometry(boardW, boardH, boardD);
-  addPart(THREE, helpers, boardGrp, boardGeo, MAT.steelDark, {
-    pos: [0, 0, 0],
-    outline: 1.028,
-    castShadow: true,
-  });
-
-  // Raised beveled perimeter frame rails
-  addBevelFrame(THREE, helpers, boardGrp, boardW, boardH, 0.028, 0.055, 0.062, MAT.steelLight);
-
-  // Crisp +Z chevron decal face
-  const matFace = dir === 'left' ? MAT.chevronLeft : MAT.chevronRight;
-  const faceGeo = new THREE.PlaneGeometry(boardW - 0.12, boardH - 0.12);
-  addMesh(THREE, boardGrp, faceGeo, matFace, {
-    pos: [0, 0, boardD * 0.5 + 0.016],
-    castShadow: false,
-    receiveShadow: true,
-  });
-
-  // Rear horizontal steel mounting channels + clamp collars
-  const chanGeo = new THREE.BoxGeometry(1.74, 0.07, 0.055);
-  const collarGeo = new THREE.BoxGeometry(0.14, 0.10, 0.12);
-  [-0.24, 0.24].forEach((ry) => {
-    addPart(THREE, helpers, boardGrp, chanGeo, MAT.steelDark, { pos: [0, ry, -0.065], outline: 1.04 });
-    legX.forEach((px) => {
-      addMesh(THREE, boardGrp, collarGeo, MAT.steelLight, { pos: [px, ry, -0.075] });
-    });
-  });
-
-  // Twin top-mounted amber rally warning flasher beacons
-  const stalkGeo = new THREE.CylinderGeometry(0.032, 0.04, 0.07, 6);
-  const housingGeo = new THREE.CylinderGeometry(0.095, 0.105, 0.09, 8);
-  const bezelGeo = new THREE.CylinderGeometry(0.102, 0.102, 0.028, 8);
-  const lensGeo = new THREE.CylinderGeometry(0.078, 0.088, 0.095, 8);
-  const domeGeo = new THREE.SphereGeometry(0.078, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.5);
-
-  [-0.68, 0.68].forEach((bx) => {
-    const bg = new THREE.Group();
-    bg.position.set(bx, boardH * 0.5 + 0.01, 0.0);
-    addPart(THREE, helpers, bg, stalkGeo, MAT.steelDark, { pos: [0, 0.035, 0], outline: 1.06 });
-    addPart(THREE, helpers, bg, housingGeo, MAT.steelDark, { pos: [0, 0.11, 0], outline: 1.05 });
-    addMesh(THREE, bg, bezelGeo, MAT.steelLight, { pos: [0, 0.162, 0] });
-    addMesh(THREE, bg, lensGeo, amberLamp, { pos: [0, 0.205, 0] });
-    addMesh(THREE, bg, domeGeo, amberLamp, { pos: [0, 0.248, 0], scale: [1, 0.45, 1] });
-    boardGrp.add(bg);
-  });
-
-  return g;
+  const sign = createHeroRallySignUltra(THREE, { direction: dir === 'left' ? 'left' : 'right' });
+  sign.name = dir === 'left' ? 'TurnChevronHeroUltra_Left' : 'TurnChevronHeroUltra_Right';
+  return sign;
 }
 
-/**
- * 3. HERO 100m COUNTDOWN SIGN
- * Footprint: width ~0.95m, height ~3.10m, minY = 0, faces +Z.
- * castShadow = true ONLY on the 2 sign boards.
- */
 export function buildDist100SignHero(THREE, helpers) {
   const MAT = helpers.MAT;
   const { amberLamp } = getExtraMats(THREE, MAT);

@@ -631,17 +631,7 @@ export class CartoonActionVFX {
     const landingImpact = state?.landingImpact || 0;
     const absSlip = physics ? Math.abs(physics.signedSlipDeg || 0) : 0;
 
-    if (impactEv >= 0.35) {
-      this.triggerComicPopup('crunch', 'CRUNCH!', '#fde047', '#ef4444', 0.56, 0.90, 1.05);
-    } else if (landingImpact >= 4.2) {
-      this.triggerComicPopup('thud', 'CRUMP!', '#fde68a', '#ea580c', 0.50, 1.10, 1.0);
-    } else if (alsPulse > 0.25 || (physics && physics.backfireTimer > 0.08)) {
-      this.triggerComicPopup('bang', 'BANG!', '#ffedd5', '#ff5a1f', 0.40, 1.45, 0.92);
-    }
-
-    if (isBoosting && !this._prevBoosting) {
-      this.triggerComicPopup('whoosh', 'WHOOSH!', '#cffafe', '#0ea5e9', 0.50, 1.65, 0.98);
-    }
+    // Comic word popups (BANG!/CRUNCH!/CRUMP!/WHOOSH!) disabled for clean realistic rally visuals
     this._prevBoosting = isBoosting;
 
     if (isAirborne && !this._prevAirbornePopup && ((physics?.velocity?.y ?? physics?.vel?.y) || 0) > 2.2) {

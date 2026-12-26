@@ -1,3 +1,5 @@
+import { createHeroOakTreeUltra, createHeroCypressTreeUltra, createHeroBushUltra } from '../ultra/HeroFoliageUltra.js';
+import { createHeroSunflowerUltra, createHeroWheatClusterUltra } from '../ultra/HeroTracksideUltra.js';
 /**
  * GOLDEN HARVEST RALLY 3D — NatureFoliageHero.js (Wave 3 / v6.8)
  * High-craft cel-shaded, ink-outlined stylized countryside nature & foliage hero props:
@@ -773,6 +775,92 @@ function buildMeadowFlowerGeo() {
 /**
  * PUBLIC #1: Instanced Countryside Hero Foliage
  */
+// Helper: bake a prototype Three.js Group into per-material merged BufferGeometries for ultra-fast InstancedMesh rendering!
+function _extractMaterialBatches(protoGroup) {
+  protoGroup.updateMatrixWorld(true);
+  const byMat = new Map();
+  const normMat = new THREE.Matrix3();
+
+  protoGroup.traverse((obj) => {
+    if (!obj.isMesh || !obj.geometry) return;
+    const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+    if (!mat) return;
+    let bucket = byMat.get(mat);
+    if (!bucket) {
+      bucket = { mat, pos: [], norm: [], uv: [], hasUv: true, castShadow: !!obj.castShadow, receiveShadow: !!obj.receiveShadow };
+      byMat.set(mat, bucket);
+    }
+    const srcGeo = obj.geometry.index ? obj.geometry.toNonIndexed() : obj.geometry;
+    const posAttr = srcGeo.attributes.position;
+    if (!posAttr) return;
+    let normAttr = srcGeo.attributes.normal;
+    if (!normAttr) {
+      srcGeo.computeVertexNormals();
+      normAttr = srcGeo.attributes.normal;
+    }
+    const uvAttr = srcGeo.attributes.uv;
+    if (!uvAttr) bucket.hasUv = false;
+
+    const m = obj.matrixWorld;
+    normMat.getNormalMatrix(m);
+    const v = new THREE.Vector3();
+    const n = new THREE.Vector3();
+    const count = posAttr.count;
+    for (let i = 0; i < count; i++) {
+      v.fromBufferAttribute(posAttr, i).applyMatrix4(m);
+      bucket.pos.push(v.x, v.y, v.z);
+      n.fromBufferAttribute(normAttr, i).applyMatrix3(normMat).normalize();
+      bucket.norm.push(n.x, n.y, n.z);
+      if (uvAttr) {
+        bucket.uv.push(uvAttr.getX(i), uvAttr.getY(i));
+      } else {
+        bucket.uv.push(0, 0);
+      }
+    }
+    if (obj.geometry.index) srcGeo.dispose();
+  });
+
+  const batches = [];
+  for (const b of byMat.values()) {
+    if (b.pos.length === 0) continue;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(b.norm, 3));
+    if (b.hasUv) geo.setAttribute('uv', new THREE.Float32BufferAttribute(b.uv, 2));
+    geo.computeBoundingSphere();
+    batches.push({ geo, mat: b.mat, castShadow: b.castShadow, receiveShadow: b.receiveShadow });
+  }
+  return batches;
+}
+
+function _buildInstancedFromProto(root, protoGroup, spots, scaleMul = 1.0, castShadowOverride = null) {
+  if (!spots || spots.length === 0) return;
+  const batches = _extractMaterialBatches(protoGroup);
+  const dummy = new THREE.Object3D();
+
+  for (const b of batches) {
+    const inst = new THREE.InstancedMesh(b.geo, b.mat, spots.length);
+    inst.castShadow = castShadowOverride !== null ? castShadowOverride : b.castShadow;
+    inst.receiveShadow = b.receiveShadow;
+    inst.frustumCulled = false;
+
+    for (let i = 0; i < spots.length; i++) {
+      const sp = spots[i];
+      const s = (sp.s || 1.0) * scaleMul;
+      const rotY = (sp.rot !== undefined ? sp.rot : (i * 2.39996)) % (Math.PI * 2);
+      const leanX = Math.sin(i * 1.73) * 0.025;
+      const leanZ = Math.cos(i * 2.11) * 0.025;
+      dummy.position.set(sp.x, sp.y, sp.z);
+      dummy.rotation.set(leanX, rotY, leanZ);
+      dummy.scale.set(s, s * (0.94 + (i % 4) * 0.045), s);
+      dummy.updateMatrix();
+      inst.setMatrixAt(i, dummy.matrix);
+    }
+    inst.instanceMatrix.needsUpdate = true;
+    root.add(inst);
+  }
+}
+
 export function buildCountrysideInstancedFoliageHero(
   treeSpots = [],
   bushSpots = [],
@@ -781,232 +869,54 @@ export function buildCountrysideInstancedFoliageHero(
   helpers = null
 ) {
   const root = new THREE.Group();
-  root.name = 'CountrysideInstancedFoliage';
-  const M = getHeroMats(helpers);
-  const dummy = new THREE.Object3D();
-  const col = new THREE.Color();
+  root.name = 'CountrysideInstancedFoliageUltra';
 
-  // 1. Sculpted 3-Tier Asymmetric Trees (4 InstancedMeshes total)
+  // 1. Ultra Trees (Model #2): 48% Summer Oak, 32% Golden Autumn Oak, 20% Mediterranean Cypress
   if (treeSpots && treeSpots.length > 0) {
-    const trunkGeo = buildTreeTrunkHeroGeo();
-    const trunkOutGeo = makeNormalExtrudedOutline(trunkGeo, 0.065);
-    const trunkInst = new THREE.InstancedMesh(trunkGeo, M.barkVert, treeSpots.length);
-    const trunkOut = new THREE.InstancedMesh(trunkOutGeo, M.ink, treeSpots.length);
-    trunkInst.castShadow = true;
-    trunkInst.receiveShadow = true;
-
-    const crownGeo = buildTreeCrownHeroGeo();
-    const crownOutGeo = makeNormalExtrudedOutline(crownGeo, 0.13);
-    const leafInst = new THREE.InstancedMesh(crownGeo, M.crownVert, treeSpots.length);
-    const leafOut = new THREE.InstancedMesh(crownOutGeo, M.ink, treeSpots.length);
-    leafInst.castShadow = true;
-    leafInst.receiveShadow = true;
-
-    const treeTints = [0xffffff, 0xfff5d6, 0xe8ffd8, 0xffe4b8, 0xf2ffc8];
-
+    const oakSummerSpots = [];
+    const oakGoldenSpots = [];
+    const cypressSpots = [];
     for (let i = 0; i < treeSpots.length; i++) {
-      const t = treeSpots[i];
-      const s = t.s || 1.0;
-      const rotY = (t.rot !== undefined ? t.rot : (i * 2.399)) % (Math.PI * 2);
-      const leanX = Math.sin(i * 1.73) * 0.035;
-      const leanZ = Math.cos(i * 2.11) * 0.035;
-
-      dummy.position.set(t.x, t.y, t.z);
-      dummy.rotation.set(leanX, rotY, leanZ);
-      dummy.scale.set(s, s * (0.94 + (i % 4) * 0.05), s);
-      dummy.updateMatrix();
-      trunkInst.setMatrixAt(i, dummy.matrix);
-      trunkOut.setMatrixAt(i, dummy.matrix);
-      leafInst.setMatrixAt(i, dummy.matrix);
-      leafOut.setMatrixAt(i, dummy.matrix);
-
-      col.setHex(treeTints[i % treeTints.length]);
-      leafInst.setColorAt(i, col);
-      col.setHex(0xffffff);
-      trunkInst.setColorAt(i, col);
+      const mod = i % 10;
+      if (mod < 5) oakSummerSpots.push(treeSpots[i]);
+      else if (mod < 8) oakGoldenSpots.push(treeSpots[i]);
+      else cypressSpots.push(treeSpots[i]);
     }
-
-    trunkInst.instanceMatrix.needsUpdate = true;
-    trunkOut.instanceMatrix.needsUpdate = true;
-    leafInst.instanceMatrix.needsUpdate = true;
-    leafOut.instanceMatrix.needsUpdate = true;
-    if (leafInst.instanceColor) leafInst.instanceColor.needsUpdate = true;
-    if (trunkInst.instanceColor) trunkInst.instanceColor.needsUpdate = true;
-
-    root.add(trunkInst, trunkOut, leafInst, leafOut);
+    if (oakSummerSpots.length > 0) {
+      const p = createHeroOakTreeUltra(THREE, { variant: 'summer', seed: 101 });
+      _buildInstancedFromProto(root, p.root || p, oakSummerSpots, 0.96, true);
+    }
+    if (oakGoldenSpots.length > 0) {
+      const p = createHeroOakTreeUltra(THREE, { variant: 'golden', seed: 202 });
+      _buildInstancedFromProto(root, p.root || p, oakGoldenSpots, 0.96, true);
+    }
+    if (cypressSpots.length > 0) {
+      const p = createHeroCypressTreeUltra(THREE, { seed: 303 });
+      _buildInstancedFromProto(root, p.root || p, cypressSpots, 0.92, true);
+    }
   }
 
-  // 2. Multi-Lobe Stylized Bushes + Wildflower Buds (3 InstancedMeshes total)
+  // 2. Ultra Flowering Bushes (Model #2)
   if (bushSpots && bushSpots.length > 0) {
-    const bushGeo = buildBushClusterHeroGeo();
-    const bushOutGeo = makeNormalExtrudedOutline(bushGeo, 0.085);
-    const bushInst = new THREE.InstancedMesh(bushGeo, M.bushVert, bushSpots.length);
-    const bushOut = new THREE.InstancedMesh(bushOutGeo, M.ink, bushSpots.length);
-    bushInst.receiveShadow = true;
-
-    const budGeo = buildBushBudsHeroGeo();
-    const budInst = new THREE.InstancedMesh(budGeo, M.budVert, bushSpots.length);
-
-    const bushTints = [0xffffff, 0xf2ffd6, 0xffeec2, 0xe2ffc8];
-    const budTints = [0xff5252, 0xffd54f, 0xfff59d, 0xff7043, 0xffb74d];
-
-    for (let i = 0; i < bushSpots.length; i++) {
-      const b = bushSpots[i];
-      const s = b.s || 1.0;
-      const rotY = (b.rot !== undefined ? b.rot : (i * 1.97)) % (Math.PI * 2);
-
-      dummy.position.set(b.x, b.y - 0.06, b.z);
-      dummy.rotation.set(0, rotY, 0);
-      dummy.scale.set(s * 1.05, s * (0.90 + (i % 3) * 0.10), s * 1.05);
-      dummy.updateMatrix();
-      bushInst.setMatrixAt(i, dummy.matrix);
-      bushOut.setMatrixAt(i, dummy.matrix);
-      budInst.setMatrixAt(i, dummy.matrix);
-
-      col.setHex(bushTints[i % bushTints.length]);
-      bushInst.setColorAt(i, col);
-      col.setHex(budTints[i % budTints.length]);
-      budInst.setColorAt(i, col);
-    }
-
-    bushInst.instanceMatrix.needsUpdate = true;
-    bushOut.instanceMatrix.needsUpdate = true;
-    budInst.instanceMatrix.needsUpdate = true;
-    if (bushInst.instanceColor) bushInst.instanceColor.needsUpdate = true;
-    if (budInst.instanceColor) budInst.instanceColor.needsUpdate = true;
-
-    root.add(bushInst, bushOut, budInst);
+    const p = createHeroBushUltra(THREE, { seed: 404 });
+    _buildInstancedFromProto(root, p.root || p, bushSpots, 1.0, true);
   }
 
-  // 3. Layered Double-Ring Golden Sunflowers (4 InstancedMeshes total, -1 vs baseline)
+  // 3. Ultra Sunflowers (Model #4 — clean sunlit veined leaves, zero black shadow blobs!)
   if (sunflowerSpots && sunflowerSpots.length > 0) {
-    const stemGeo = buildSunflowerStemLeavesCalyxHeroGeo();
-    const petalGeo = buildSunflowerPetalsHeroGeo();
-    const coreGeo = new THREE.SphereGeometry(0.24, 9, 6);
-    coreGeo.scale(1.0, 1.0, 0.44);
-    const coreOutGeo = makeNormalExtrudedOutline(coreGeo, 0.03);
-
-    const stemInst = new THREE.InstancedMesh(stemGeo, M.stemGreen, sunflowerSpots.length);
-    const petalInst = new THREE.InstancedMesh(petalGeo, M.sunflowerPetal, sunflowerSpots.length);
-    const coreInst = new THREE.InstancedMesh(coreGeo, M.sunflowerCore, sunflowerSpots.length);
-    const coreOutMat = M.ink.clone();
-    if (typeof M.sunflowerCore?.onBeforeCompile === 'function' && M.sunflowerCore.customProgramCacheKey) {
-      coreOutMat.onBeforeCompile = M.sunflowerCore.onBeforeCompile;
-      coreOutMat.customProgramCacheKey = () => `ink-${M.sunflowerCore.customProgramCacheKey()}`;
-    }
-    const coreOutInst = new THREE.InstancedMesh(coreOutGeo, coreOutMat, sunflowerSpots.length);
-    stemInst.receiveShadow = true;
-    petalInst.receiveShadow = true;
-
-    const headDummy = new THREE.Object3D();
-    for (let i = 0; i < sunflowerSpots.length; i++) {
-      const sf = sunflowerSpots[i];
-      const s = sf.s || 1.0;
-      const rotY = sf.rot !== undefined ? sf.rot : (i * 1.43);
-
-      dummy.position.set(sf.x, sf.y, sf.z);
-      dummy.rotation.set(0, rotY, 0);
-      dummy.scale.set(s, s, s);
-      dummy.updateMatrix();
-      stemInst.setMatrixAt(i, dummy.matrix);
-
-      const hx = sf.x + Math.sin(rotY) * 0.07 * s;
-      const hy = sf.y + 1.90 * s;
-      const hz = sf.z + Math.cos(rotY) * 0.07 * s;
-      headDummy.position.set(hx, hy, hz);
-      headDummy.rotation.set(-0.22, rotY, 0);
-      headDummy.scale.set(s, s, s);
-      headDummy.updateMatrix();
-      petalInst.setMatrixAt(i, headDummy.matrix);
-      coreInst.setMatrixAt(i, headDummy.matrix);
-      coreOutInst.setMatrixAt(i, headDummy.matrix);
-    }
-
-    stemInst.instanceMatrix.needsUpdate = true;
-    petalInst.instanceMatrix.needsUpdate = true;
-    coreInst.instanceMatrix.needsUpdate = true;
-    coreOutInst.instanceMatrix.needsUpdate = true;
-
-    root.add(stemInst, petalInst, coreInst, coreOutInst);
+    const p = createHeroSunflowerUltra(THREE, { height: 1.85, seed: 505 });
+    _buildInstancedFromProto(root, p.root || p, sunflowerSpots, 1.0, false);
   }
 
-  // 4. Fuller Golden Wheat Sheaves + Wildflower Accents (2 InstancedMeshes total)
+  // 4. Ultra Golden Wheat Clusters (Model #4 — braided 3D LatheGeometry grain heads!)
   if (wheatSpots && wheatSpots.length > 0) {
-    const wheatGeo = buildWheatSheafHeroGeo();
-    const wheatMat = M.wheatGold.clone();
-    const hasSlipstream = typeof M.wheatGold.customProgramCacheKey === 'function'
-      && String(M.wheatGold.customProgramCacheKey()).startsWith('gh-slipstream-');
-    if (hasSlipstream && typeof M.wheatGold.onBeforeCompile === 'function') {
-      wheatMat.onBeforeCompile = M.wheatGold.onBeforeCompile;
-      wheatMat.customProgramCacheKey = M.wheatGold.customProgramCacheKey;
-    } else if (!hasSlipstream && helpers && helpers.windUniform) {
-      wheatMat.customProgramCacheKey = () => 'gh-hero-wheat-v3';
-      wheatMat.onBeforeCompile = (shader) => {
-        shader.uniforms.uWindTime = helpers.windUniform;
-        shader.vertexShader = 'uniform float uWindTime;\n' + shader.vertexShader;
-        shader.vertexShader = shader.vertexShader.replace(
-          '#include <begin_vertex>',
-          `#include <begin_vertex>
-          float wPhase = uWindTime * 2.1 + position.x * 0.9;
-          #ifdef USE_INSTANCING
-            wPhase += instanceMatrix[3][0] * 0.16 + instanceMatrix[3][2] * 0.14;
-          #endif
-          float wFlex = max(0.0, position.y) * max(0.0, position.y);
-          transformed.x += sin(wPhase) * 0.095 * wFlex;
-          transformed.z += cos(wPhase * 0.8) * 0.065 * wFlex;`
-        );
-      };
-    }
-
-    const wheatInst = new THREE.InstancedMesh(wheatGeo, wheatMat, wheatSpots.length);
-    wheatInst.receiveShadow = true;
-
-    const flowerCount = Math.ceil(wheatSpots.length / 4);
-    const flowerGeo = buildMeadowFlowerGeo();
-    const flowerInst = new THREE.InstancedMesh(flowerGeo, M.flowerMat, flowerCount);
-    const flowerColors = [0xff5252, 0xffd54f, 0xfff8d6, 0x7cb8ff];
-    const wheatTints = [0xffffff, 0xfff4c8, 0xffe8a3, 0xfff9db];
-
-    let fi = 0;
-    for (let i = 0; i < wheatSpots.length; i++) {
-      const w = wheatSpots[i];
-      const s = w.s || 1.0;
-      const rotY = w.rot !== undefined ? w.rot : (i * 2.17);
-
-      dummy.position.set(w.x, w.y, w.z);
-      dummy.rotation.set(0, rotY, 0);
-      dummy.scale.set(s * 1.08, s * (0.90 + (i % 4) * 0.09), s * 1.08);
-      dummy.updateMatrix();
-      wheatInst.setMatrixAt(i, dummy.matrix);
-      col.setHex(wheatTints[i % wheatTints.length]);
-      wheatInst.setColorAt(i, col);
-
-      if (i % 4 === 0 && fi < flowerCount) {
-        dummy.position.set(w.x + Math.cos(rotY) * 0.32 * s, w.y + 0.45 * s, w.z + Math.sin(rotY) * 0.32 * s);
-        dummy.rotation.set(0.15, rotY, 0.1);
-        dummy.scale.set(s, s, s);
-        dummy.updateMatrix();
-        flowerInst.setMatrixAt(fi, dummy.matrix);
-        col.setHex(flowerColors[fi % flowerColors.length]);
-        flowerInst.setColorAt(fi, col);
-        fi++;
-      }
-    }
-
-    wheatInst.instanceMatrix.needsUpdate = true;
-    flowerInst.instanceMatrix.needsUpdate = true;
-    if (wheatInst.instanceColor) wheatInst.instanceColor.needsUpdate = true;
-    if (flowerInst.instanceColor) flowerInst.instanceColor.needsUpdate = true;
-
-    root.add(wheatInst, flowerInst);
+    const p = createHeroWheatClusterUltra(THREE, { stalks: 14, scale: 1.0, seed: 606 });
+    _buildInstancedFromProto(root, p.root || p, wheatSpots, 1.05, false);
   }
 
   return root;
 }
 
-/**
- * PUBLIC #2: Arched Multi-Blade Roadside Grass Tufts with Warm Golden Tips (2 InstancedMeshes)
- */
 export function buildRoadsideGrassTuftsHero(tuftSpots = [], helpers = null) {
   const root = new THREE.Group();
   root.name = 'RoadsideGrassTuftsHero';

@@ -11,6 +11,7 @@
  */
 import * as THREE from 'three';
 import { createSoftParticleTexture } from '../assets/textures/tex_garage_and_vfx.js';
+import { createDualCoreExhaustFlame } from '../assets/models/ultra/HeroAtmosphereVFXUltra.js';
 
 const POOL_SIZE = 220;
 const ROCK_POOL = 96;
@@ -484,22 +485,19 @@ export class RallyVFX {
       depthWrite: false,
     });
 
+    // Ultra VFX 2.0 Turbulent Blue-Core Mach-Diamond Anti-Lag Exhaust Assembly (zero rigid cones!)
     this.flameGroup = new THREE.Group();
     this.flameGroup.rotation.order = 'YXZ';
-    this.flamePipes = [];
-    for (const sideX of [-0.072, 0.072]) {
-      const pipeGrp = new THREE.Group();
-      pipeGrp.position.set(sideX, 0, 0);
-      const fOuter = new THREE.Mesh(flameGeo, this.comicFlameMat);
-      const fInk = new THREE.Mesh(flameGeo, this.comicFlameInkMat);
-      const fCore = new THREE.Mesh(coreGeo, this.flameCoreMat);
-      const fFlash = new THREE.Sprite(this.muzzleMat);
-      fFlash.position.set(0, 0, 0.08);
-      fFlash.scale.set(0.56, 0.56, 1);
-      pipeGrp.add(fInk, fOuter, fCore, fFlash);
-      this.flameGroup.add(pipeGrp);
-      this.flamePipes.push(pipeGrp);
-    }
+    this.ultraFlameRoot = createDualCoreExhaustFlame(THREE);
+    // Collect shader materials for live uTime animation in update()
+    this._ultraFlameShaders = [];
+    this.ultraFlameRoot.traverse((ch) => {
+      if (ch.isMesh && ch.material && ch.material.uniforms && ch.material.uniforms.uTime) {
+        this._ultraFlameShaders.push(ch.material);
+      }
+    });
+    this.flameGroup.add(this.ultraFlameRoot);
+    this.flamePipes = [this.ultraFlameRoot];
     this.flameGroup.visible = false;
     this.group.add(this.flameGroup);
 
@@ -844,6 +842,7 @@ export class RallyVFX {
     });
     this.motePoints = new THREE.Points(this.moteGeo, this.moteMat);
     this.motePoints.frustumCulled = false;
+    this.motePoints.visible = false; // Disabled per user request (no floating dots)
     this.group.add(this.motePoints);
 
     // 72 Pooled Fluttering Rally Finish Confetti & Streamer Ribbons (InstancedMesh, 1 draw call!)
@@ -2016,20 +2015,21 @@ export class RallyVFX {
         exhaustPivot.getWorldPosition(_vPos);
         exhaustPivot.getWorldQuaternion(_quat);
         this.flameGroup.quaternion.copy(_quat);
-        this.flameGroup.rotateY(Math.PI);
         this.flameGroup.position.copy(_vPos);
-        this.flameGroup.translateZ(0.42);
       } else {
         this.flameGroup.position.set(px + sinY * 1.98, py + 0.29, pz + cosY * 1.98);
         this.flameGroup.rotation.set(physics.chassisPitch || 0, physics.yaw, physics.chassisRoll || 0);
       }
 
-      const baseLen = isNitro ? 1.32 : 0.84;
-      for (let pi = 0; pi < this.flamePipes.length; pi++) {
-        const pipe = this.flamePipes[pi];
-        const flick = 0.78 + 0.34 * Math.sin(this.moteTime * 48.0 + pi * 2.1) + Math.random() * 0.28;
-        pipe.scale.set(0.92 + Math.random() * 0.20, 0.92 + Math.random() * 0.20, baseLen * flick);
-        pipe.rotation.z = this.moteTime * (pi === 0 ? 15.0 : -15.0);
+      const baseLen = isNitro ? 1.38 : 0.92;
+      const flick = 0.84 + 0.28 * Math.sin(this.moteTime * 48.0) + Math.random() * 0.22;
+      if (this.ultraFlameRoot) {
+        this.ultraFlameRoot.scale.set(0.95 + Math.random() * 0.14, 0.95 + Math.random() * 0.14, baseLen * flick);
+      }
+      if (this._ultraFlameShaders) {
+        for (let si = 0; si < this._ultraFlameShaders.length; si++) {
+          this._ultraFlameShaders[si].uniforms.uTime.value = this.moteTime;
+        }
       }
 
       if (this._ringCooldown <= 0 && (physics.shiftEvent || (physics.alsPopPulse || 0) > 0.22 || liftOffPop || isNitro)) {

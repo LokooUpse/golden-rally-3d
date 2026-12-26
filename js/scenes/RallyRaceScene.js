@@ -959,10 +959,10 @@ export class RallyRaceScene {
     this.sunLight.shadow.mapSize.set(shRes, shRes);
     this.sunLight.shadow.camera.near = 2;
     this.sunLight.shadow.camera.far = 165;
-    this.sunLight.shadow.camera.left = -38;
-    this.sunLight.shadow.camera.right = 38;
-    this.sunLight.shadow.camera.top = 38;
-    this.sunLight.shadow.camera.bottom = -38;
+    this.sunLight.shadow.camera.left = -52;
+    this.sunLight.shadow.camera.right = 52;
+    this.sunLight.shadow.camera.top = 52;
+    this.sunLight.shadow.camera.bottom = -52;
     this.sunLight.shadow.bias = -0.0004;
     this.sunLight.shadow.normalBias = 0.028;
     this.sunLight.shadow.radius = 2.4;
@@ -1019,7 +1019,7 @@ export class RallyRaceScene {
         this.scene.fog.density = 0.00115;
       }
       this.sunLight.color.setHex(0xffab4e);
-      this.sunLight.intensity = 2.75;
+      this.sunLight.intensity = 2.35;
       this.hemiLight.color.setHex(0xffc896);
       this.hemiLight.groundColor.setHex(0x4f5c2a);
       this.hemiLight.intensity = 0.58;
@@ -1034,7 +1034,7 @@ export class RallyRaceScene {
         this.scene.fog.density = stage.fogDensity || 0.00092;
       }
       this.sunLight.color.setHex(0xfff0c4);
-      this.sunLight.intensity = 2.65;
+      this.sunLight.intensity = 2.25;
       this.hemiLight.color.setHex(0x9ad6ff);
       this.hemiLight.groundColor.setHex(0x46662c);
       this.hemiLight.intensity = 0.62;
