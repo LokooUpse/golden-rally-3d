@@ -100,8 +100,8 @@ function createCarContactShadow(width = 2.35, length = 4.65) {
     polygonOffset: true,
     polygonOffsetFactor: -1,
     uniforms: {
-      uOpacity: { value: 0.54 },
-      uColor: { value: new THREE.Color(0x28160c) },
+      uOpacity: { value: 0.74 },
+      uColor: { value: new THREE.Color(0x1a100c) },
     },
     vertexShader: `
       varying vec2 vUv;
@@ -118,7 +118,7 @@ function createCarContactShadow(width = 2.35, length = 4.65) {
       void main() {
         vec2 p = (vUv * 2.0 - 1.0) * vec2(1.06, 1.0);
         float d = length(p);
-        float a = (1.0 - smoothstep(0.32, 1.0, d)) * uOpacity;
+        float a = (1.0 - smoothstep(0.24, 0.96, d)) * uOpacity;
         if (a < 0.01) discard;
         gl_FragColor = vec4(uColor, a);
       }
@@ -150,8 +150,8 @@ function createContactShadowMesh() {
     c.width = c.height = 128;
     const g = c.getContext('2d');
     const rg = g.createRadialGradient(64, 64, 14, 64, 64, 60);
-    rg.addColorStop(0.0, 'rgba(26, 12, 6, 0.72)');
-    rg.addColorStop(0.55, 'rgba(34, 15, 8, 0.42)');
+    rg.addColorStop(0.0, 'rgba(18, 10, 6, 0.86)');
+    rg.addColorStop(0.55, 'rgba(24, 13, 8, 0.52)');
     rg.addColorStop(1.0, 'rgba(34, 15, 8, 0.0)');
     g.fillStyle = rg;
     g.fillRect(0, 0, 128, 128);
@@ -365,12 +365,12 @@ function upgradeMatToClearcoat(m, dirtUniforms) {
     polygonOffset: m.polygonOffset,
     polygonOffsetFactor: m.polygonOffsetFactor,
     polygonOffsetUnits: m.polygonOffsetUnits,
-    roughness: isGlass ? 0.05 : 0.30,
-    metalness: isGlass ? 0.12 : 0.06,
-    clearcoat: isGlass ? 1.0 : 0.55,
-    clearcoatRoughness: isGlass ? 0.04 : 0.14,
-    reflectivity: isGlass ? 0.95 : 0.65,
-    envMapIntensity: isGlass ? 1.35 : 0.42,
+    roughness: isGlass ? 0.02 : 0.18,
+    metalness: isGlass ? 0.18 : 0.14,
+    clearcoat: 1.0,
+    clearcoatRoughness: isGlass ? 0.02 : 0.05,
+    reflectivity: isGlass ? 1.0 : 0.92,
+    envMapIntensity: isGlass ? 2.20 : 1.30,
   });
   if (dirtUniforms) injectCarDirtShader(phys, dirtUniforms, isGlass);
   return phys;
@@ -958,13 +958,14 @@ export class RallyRaceScene {
     const shRes = (typeof window !== 'undefined' && 'ontouchstart' in window) ? 1536 : 2048;
     this.sunLight.shadow.mapSize.set(shRes, shRes);
     this.sunLight.shadow.camera.near = 2;
-    this.sunLight.shadow.camera.far = 185;
-    this.sunLight.shadow.camera.left = -54;
-    this.sunLight.shadow.camera.right = 54;
-    this.sunLight.shadow.camera.top = 54;
-    this.sunLight.shadow.camera.bottom = -54;
-    this.sunLight.shadow.bias = -0.0005;
-    this.sunLight.shadow.normalBias = 0.035;
+    this.sunLight.shadow.camera.far = 165;
+    this.sunLight.shadow.camera.left = -38;
+    this.sunLight.shadow.camera.right = 38;
+    this.sunLight.shadow.camera.top = 38;
+    this.sunLight.shadow.camera.bottom = -38;
+    this.sunLight.shadow.bias = -0.0004;
+    this.sunLight.shadow.normalBias = 0.028;
+    this.sunLight.shadow.radius = 2.4;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
@@ -1017,29 +1018,29 @@ export class RallyRaceScene {
         this.scene.fog.color.setHex(0xf2aa74);
         this.scene.fog.density = 0.00115;
       }
-      this.sunLight.color.setHex(0xffb866);
-      this.sunLight.intensity = 2.35;
-      this.hemiLight.color.setHex(0xffcca0);
-      this.hemiLight.groundColor.setHex(0x6b7d3c);
-      this.hemiLight.intensity = 0.82;
+      this.sunLight.color.setHex(0xffab4e);
+      this.sunLight.intensity = 2.75;
+      this.hemiLight.color.setHex(0xffc896);
+      this.hemiLight.groundColor.setHex(0x4f5c2a);
+      this.hemiLight.intensity = 0.58;
       if (this.rimLight) {
-        this.rimLight.color.setHex(0xff9a52);
-        this.rimLight.intensity = 0.36;
+        this.rimLight.color.setHex(0xffa458);
+        this.rimLight.intensity = 0.55;
       }
     } else {
-      this.scene.background = new THREE.Color(stage.skyTop || 0x1d86ec);
+      this.scene.background = new THREE.Color(stage.skyTop || 0x1a84ed);
       if (this.scene.fog) {
-        this.scene.fog.color.setHex(stage.fogColor || 0xdfefd8);
-        this.scene.fog.density = stage.fogDensity || 0.00105;
+        this.scene.fog.color.setHex(0xd4e9f7);
+        this.scene.fog.density = stage.fogDensity || 0.00092;
       }
-      this.sunLight.color.setHex(stage.sunColor || 0xfff5d6);
-      this.sunLight.intensity = 2.25;
-      this.hemiLight.color.setHex(0xbbe6ff);
-      this.hemiLight.groundColor.setHex(0x5c7a3b);
-      this.hemiLight.intensity = 0.85;
+      this.sunLight.color.setHex(0xfff0c4);
+      this.sunLight.intensity = 2.65;
+      this.hemiLight.color.setHex(0x9ad6ff);
+      this.hemiLight.groundColor.setHex(0x46662c);
+      this.hemiLight.intensity = 0.62;
       if (this.rimLight) {
-        this.rimLight.color.setHex(0xfff0c2);
-        this.rimLight.intensity = 0.28;
+        this.rimLight.color.setHex(0xffeab8);
+        this.rimLight.intensity = 0.48;
       }
     }
 
@@ -1066,7 +1067,7 @@ export class RallyRaceScene {
         this.sunFlare.material.uniforms.uSunColor.value.setHex(0xffd27a);
         this.sunFlare.material.uniforms.uHaloColor.value.setHex(0xff7733);
       } else {
-        this.sunFlare.userData.sunDir.set(0.48, 0.62, -0.52).normalize();
+        this.sunFlare.userData.sunDir.set(0.58, 0.44, -0.52).normalize();
         this.sunFlare.material.uniforms.uSunColor.value.setHex(0xfff4d0);
         this.sunFlare.material.uniforms.uHaloColor.value.setHex(0xffb85c);
       }
@@ -1621,22 +1622,23 @@ export class RallyRaceScene {
       });
     }
     if (this.carContactShadow) {
-      const airFade = this.physics.isAirborne ? 0.14 : 0.54;
+      const airFade = this.physics.isAirborne ? 0.14 : 0.74;
       this.carContactShadow.material.uniforms.uOpacity.value += (airFade - this.carContactShadow.material.uniforms.uOpacity.value) * (1 - Math.exp(-10 * clampedDt));
     }
 
-    // Move sun shadow frustum with player car
+    // Move tight forward-biased sun shadow frustum with player car (texel-snapped to prevent shadow shimmer!)
     const px = this.physics.position.x;
     const py = this.physics.position.y;
     const pz = this.physics.position.z;
-    const shFwdX = -Math.sin(this.physics.yaw) * 24;
-    const shFwdZ = -Math.cos(this.physics.yaw) * 24;
-    const tx = px + shFwdX;
-    const tz = pz + shFwdZ;
+    const shFwdX = -Math.sin(this.physics.yaw) * 22;
+    const shFwdZ = -Math.cos(this.physics.yaw) * 22;
+    const snap = 0.35;
+    const tx = Math.round((px + shFwdX) / snap) * snap;
+    const tz = Math.round((pz + shFwdZ) / snap) * snap;
     if (this.isSunset) {
-      this.sunLight.position.set(tx + 52, py + 24, tz + 34);
+      this.sunLight.position.set(tx + 52, py + 22, tz + 34);
     } else {
-      this.sunLight.position.set(tx + 46, py + 54, tz - 50);
+      this.sunLight.position.set(tx + 54, py + 40, tz - 48);
     }
     this.sunLight.target.position.set(tx, py, tz);
 

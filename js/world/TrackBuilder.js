@@ -554,17 +554,19 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
 
   const toonGrad = createToonGradientMap();
   const roadShaderUniforms = {
-    uSunDir: { value: new THREE.Vector3(0.48, 0.62, -0.52).normalize() },
-    uSkyReflect: { value: new THREE.Color(0xbce0ff) },
-    uSunSpec: { value: new THREE.Color(0xfff4d4) },
+    uSunDir: { value: new THREE.Vector3(0.58, 0.44, -0.52).normalize() },
+    uSkyReflect: { value: new THREE.Color(0x6ec6ff) },
+    uSunSpec: { value: new THREE.Color(0xfff5cc) },
     uPuddleEnable: { value: 1.0 },
     uWeatherWetness: { value: 0.0 },
     uRainIntensity: { value: 0.0 },
     uRainTime: { value: 0.0 },
   };
-  const roadMat = new THREE.MeshToonMaterial({
+  const roadMat = new THREE.MeshStandardMaterial({
     map: roadTex.map,
-    gradientMap: toonGrad,
+    roughness: 0.92,
+    metalness: 0.02,
+    envMapIntensity: 1.25,
     transparent: true,
     depthWrite: false,
     polygonOffset: true,
@@ -572,7 +574,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
     polygonOffsetUnits: -3,
   });
   roadMat.userData.roadUniforms = roadShaderUniforms;
-  roadMat.customProgramCacheKey = () => 'ghr-gravel-puddle-v6';
+  roadMat.customProgramCacheKey = () => 'ghr-pbr-road-puddle-v8';
   roadMat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, roadShaderUniforms);
     shader.vertexShader = shader.vertexShader
@@ -656,43 +658,57 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.76, 0.70, 0.63), ghrRutMask * 0.46);
         // Wide dark wet-earth mud rim + translucent shallow gravel bed deepening into cool dark slate-brown water
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.64, 0.59, 0.54), ghrDamp);
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.38, 0.31, 0.24), ghrPuddleRim * 0.88);
-        vec3 ghrBedColor = mix(diffuseColor.rgb * vec3(0.32, 0.29, 0.25), vec3(0.07, 0.11, 0.15), 0.35 + 0.55 * ghrPuddleDepth);
-        diffuseColor.rgb = mix(diffuseColor.rgb, ghrBedColor, ghrPuddle * 0.92);`)
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.52, 0.44, 0.35), ghrPuddleRim * 0.64);
+        vec3 ghrBedColor = mix(diffuseColor.rgb * vec3(0.36, 0.32, 0.27), vec3(0.06, 0.13, 0.20), 0.42 + 0.50 * ghrPuddleDepth);
+        diffuseColor.rgb = mix(diffuseColor.rgb, ghrBedColor, ghrPuddle * 0.90);`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        // True PBR roughness modulation: dry gravel (0.92) -> damp mud (0.36) -> mirror puddle water (0.03)!
+        float ghrPbrRough = mix(0.92, 0.36, max(ghrDamp, ghrPuddleRim * 0.85));
+        roughnessFactor = mix(ghrPbrRough, 0.03, ghrPuddle);`)
+      .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+        metalnessFactor = mix(0.02, 0.16, ghrPuddle);`)
       .replace('#include <tonemapping_fragment>', `
         vec3 _ghrVVec = cameraPosition - vGhrRoadWp;
         vec3 ghrV = _ghrVVec / max(length(_ghrVVec), 0.0001);
         vec3 ghrN = vGhrRoadWn / max(length(vGhrRoadWn), 0.0001);
         vec3 _ghrHVec = uSunDir + ghrV;
         vec3 ghrH = _ghrHVec / max(length(_ghrHVec), 0.0001);
-        float ghrGlint = pow(max(dot(ghrN, ghrH), 0.0001), 22.0) * (0.05 + 0.09 * ghrMicro) * (1.0 - ghrWet);
+        // Procedural gravel micro-relief directional lighting (gives real 3D tactile depth to ruts & pebbles!)
+        float ghrPebbleDx = ghrNoise(vGhrRoadUv * vec2(78.0, 11.5) + vec2(0.35, 0.0)) - ghrPebble;
+        float ghrPebbleDz = ghrNoise(vGhrRoadUv * vec2(78.0, 11.5) + vec2(0.0, 0.35)) - ghrPebble;
+        vec3 gravelN = normalize(ghrN + vec3(ghrPebbleDx * 0.42, 0.0, ghrPebbleDz * 0.42));
+        float gravelShade = clamp(dot(gravelN, uSunDir) * 0.5 + 0.5, 0.0, 1.0);
+        gl_FragColor.rgb *= mix(1.0, 0.88 + 0.24 * gravelShade, 1.0 - ghrPuddle);
+        float ghrGlint = pow(max(dot(gravelN, ghrH), 0.0001), 24.0) * (0.07 + 0.13 * ghrMicro) * (1.0 - ghrWet);
         gl_FragColor.rgb += uSunSpec * ghrGlint;
         if (ghrWet > 0.02) {
           float ghrNdotV = clamp(dot(ghrN, ghrV), 0.0, 1.0);
-          // True physically-grounded Fresnel: steep top-down sees dark translucent bed, grazing chase-cam sees crisp sky reflection!
-          float ghrFresnel = 0.05 + 0.95 * pow(max(1.0 - ghrNdotV, 0.0001), 3.4);
-          float ghrSpec = pow(max(dot(ghrN, ghrH), 0.0001), 110.0);
+          float ghrFresnel = 0.08 + 0.92 * pow(max(1.0 - ghrNdotV, 0.0001), 2.8);
+          float ghrSpec = pow(max(dot(ghrN, ghrH), 0.0001), 96.0);
           // Damp mud rim & wet gravel sheen
-          float dampSheen = max(ghrDamp, ghrPuddleRim * 0.55) * (1.0 - ghrPuddle);
-          gl_FragColor.rgb += (uSkyReflect * ghrFresnel * 0.16 + uSunSpec * ghrSpec * 0.38) * dampSheen;
-          // Clean, artifact-free standing water (ZERO polka-dot sin*cos grid!)
+          float dampSheen = max(ghrDamp, ghrPuddleRim * 0.65) * (1.0 - ghrPuddle);
+          gl_FragColor.rgb += (uSkyReflect * ghrFresnel * 0.22 + uSunSpec * ghrSpec * 0.48) * dampSheen;
+          // Vivid mirror-like standing water reflecting rich azure sky, sunlit clouds & golden sun sparkle!
           if (ghrPuddle > 0.02) {
             float rN1 = ghrNoise(vGhrRoadWp.xz * 1.15 + vec2(uRainTime * 0.28, -uRainTime * 0.19)) - 0.5;
             float rN2 = ghrNoise(vGhrRoadWp.xz * 2.35 + vec2(-uRainTime * 0.21, uRainTime * 0.31)) - 0.5;
-            vec3 waterN = normalize(ghrN + vec3(rN1 * 0.024, 0.0, rN2 * 0.024));
+            vec3 waterN = normalize(ghrN + vec3(rN1 * 0.022, 0.0, rN2 * 0.022));
             vec3 reflDir = reflect(-ghrV, waterN);
-            // Smooth horizon-to-zenith sky reflection (no noisy cloud dots when looking straight down!)
-            float skyElev = clamp(reflDir.y * 1.5, 0.0, 1.0);
-            vec3 horizonTint = mix(uSkyReflect, vec3(0.92, 0.94, 0.96), 0.32);
-            vec3 zenithTint = uSkyReflect * vec3(0.62, 0.78, 0.96);
+            float skyElev = clamp(reflDir.y * 1.35, 0.0, 1.0);
+            vec3 horizonTint = mix(uSkyReflect, vec3(1.0, 0.96, 0.86), 0.42);
+            vec3 zenithTint = uSkyReflect * vec3(0.45, 0.72, 1.05);
             vec3 reflSky = mix(horizonTint, zenithTint, skyElev);
-            // Soft grazing-angle sky reflection only (keeps top-down view rich dark wet water, not milky paint!)
-            float reflWeight = ghrPuddle * (0.10 + 0.74 * ghrFresnel) * (0.65 + 0.35 * ghrPuddleDepth);
+            // Soft drifting reflected cloud ribbons in the puddle mirror
+            float cBand = ghrNoise(reflDir.xz * 2.4 / max(0.28, reflDir.y + 0.35) + vec2(uRainTime * 0.03, 0.0));
+            float cloudRefl = smoothstep(0.54, 0.84, cBand) * (1.0 - skyElev * 0.45);
+            reflSky = mix(reflSky, vec3(1.0, 0.99, 0.96), cloudRefl * 0.42);
+            // Rich mirror blend (vivid sky reflection + translucent dark bed depth)
+            float reflWeight = ghrPuddle * (0.24 + 0.72 * ghrFresnel) * (0.72 + 0.28 * ghrPuddleDepth);
             gl_FragColor.rgb = mix(gl_FragColor.rgb, reflSky, reflWeight);
-            // Crisp sun sparkle + subtle bright waterline rim where water meets dark mud
-            float waterSpec = pow(max(dot(waterN, ghrH), 0.0001), 140.0);
-            gl_FragColor.rgb += uSunSpec * (waterSpec * 1.85 + ghrSpec * 0.40) * ghrPuddle;
-            gl_FragColor.rgb += mix(uSkyReflect, vec3(1.0), 0.35) * ghrMeniscus * (0.08 + 0.14 * ghrFresnel);
+            // Crisp golden sun sparkle + wet meniscus highlight
+            float waterSpec = pow(max(dot(waterN, ghrH), 0.0001), 120.0);
+            gl_FragColor.rgb += uSunSpec * (waterSpec * 2.40 + ghrSpec * 0.55) * ghrPuddle;
+            gl_FragColor.rgb += mix(uSkyReflect, vec3(1.0, 0.98, 0.92), 0.45) * ghrMeniscus * (0.14 + 0.22 * ghrFresnel);
             if (uRainIntensity > 0.05) {
               float rip = ghrRainRipples(vGhrRoadWp.xz, uRainTime) + 0.65 * ghrRainRipples(vGhrRoadWp.xz * 1.63 + vec2(4.2, -7.8), uRainTime * 1.18);
               gl_FragColor.rgb += vec3(0.76, 0.88, 0.98) * rip * ghrPuddle * min(1.0, uRainIntensity) * 0.45;
@@ -705,10 +721,12 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
   const shoulderGrassTex = grassTex.clone();
   shoulderGrassTex.repeat.set(1.5, 1.5);
   shoulderGrassTex.needsUpdate = true;
-  const shoulderMat = new THREE.MeshToonMaterial({
+  const shoulderMat = new THREE.MeshStandardMaterial({
     map: shoulderGrassTex,
     color: 0xffffff,
-    gradientMap: toonGrad,
+    roughness: 0.92,
+    metalness: 0.0,
+    envMapIntensity: 0.45,
   });
 
   const roadMesh = new THREE.Mesh(roadGeo, roadMat);
@@ -724,7 +742,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
   // Lush Emerald Rolling Countryside Valley Floor
   const meadowFloor = new THREE.Mesh(
     new THREE.PlaneGeometry(4600, 4600),
-    new THREE.MeshToonMaterial({ map: grassTex, gradientMap: toonGrad })
+    new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.93, metalness: 0.0, envMapIntensity: 0.40 })
   );
   meadowFloor.rotation.x = -Math.PI / 2;
   meadowFloor.position.set(0, 0.5, 0);
@@ -1125,22 +1143,22 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
 
   for (let i = 4; i < SAMPLE_COUNT; i += 2) {
     const s = samples[i];
-    // Outlined puffy cartoon trees along hill crests & roadside groves (min 7.6m trunk-to-trunk!)
-    if (i % 4 === 0) {
+    // Lush painterly tree groves framing hill crests & roadsides
+    if (i % 3 === 0) {
       for (const side of [-1, 1]) {
-        const dist = edge + 6.8 + rng() * 18.0;
+        const dist = edge + 5.8 + rng() * 19.0;
         const tx = s.point.x + s.right.x * side * dist;
         const tz = s.point.z + s.right.z * side * dist;
-        if (isClearOfRoad(tx, tz, roadHalfW + 6.2) && isClearOfZones(tx, tz, 3.8)) {
+        if (isClearOfRoad(tx, tz, roadHalfW + 5.6) && isClearOfZones(tx, tz, 3.6)) {
           const ty = s.point.y + (side < 0 ? Math.min(3.5, (dist - edge) * 0.22) : -Math.min(2.2, (dist - edge) * 0.12));
-          treeSpots.push({ x: tx, y: ty, z: tz, s: 0.95 + rng() * 0.55, rot: rng() * Math.PI * 2 });
+          treeSpots.push({ x: tx, y: ty, z: tz, s: 1.05 + rng() * 0.60, rot: rng() * Math.PI * 2 });
           registerZone(tx, tz, 3.8, 'tree');
           obstacleGrid.addCircle(tx, tz, 0.58 * (treeSpots[treeSpots.length - 1]?.s || 1.0), 'tree');
         }
       }
     }
-    // Outlined bushes hugging open shoulders (never piercing fences, signs, hay or trees!)
-    if (i % 3 === 0) {
+    // Lush sculpted bushes hugging open shoulders (never piercing fences, signs, hay or trees!)
+    if (i % 2 === 0) {
       const side = (i % 6 === 0) ? 1 : -1;
       const bDist = edge + 2.4 + rng() * 4.2;
       const bx = s.point.x + s.right.x * side * bDist;
@@ -1165,10 +1183,10 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
       }
     }
     // Lush Dense Golden Wheat Field Bays hugging BOTH sides (strictly clear of fences, barns, hay & trees!)
-    if (i % 2 === 0 && wheatSpots.length < 3200) {
-      const sides = (Math.floor(i / 18) % 3 === 0) ? [-1, 1] : [(Math.floor(i / 18) % 2 === 0) ? 1 : -1];
+    if (i % 2 === 0 && wheatSpots.length < 4400) {
+      const sides = (Math.floor(i / 14) % 2 === 0) ? [-1, 1] : [(Math.floor(i / 14) % 3 === 0) ? 1 : -1];
       for (const side of sides) {
-        const count = sides.length === 2 ? 7 : 12;
+        const count = sides.length === 2 ? 9 : 14;
         for (let w = 0; w < count; w++) {
           const wd = edge + 1.8 + rng() * 11.2;
           const wx = s.point.x + s.right.x * side * wd + (rng() - 0.5) * 4.2;

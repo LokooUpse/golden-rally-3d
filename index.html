@@ -2113,7 +2113,7 @@
     </div>
 
     <div class="gh-menu-meta">
-      <div>GOLDEN HARVEST RALLY 3D · v8.24</div>
+      <div>GOLDEN HARVEST RALLY 3D · v8.26</div>
       <div><b>WASD / СТРЕЛКИ / ТАЧ</b></div>
     </div>
   </div>
@@ -9469,6 +9469,74 @@ const __m15 = (() => {
 /* external three */
 const _fallbackMatCache = new WeakMap();
 let _fallbackGradMap = null;
+let _leafCardTex = null;
+
+function getPainterlyLeafCardTexture() {
+  if (_leafCardTex) return _leafCardTex;
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+  ctx.clearRect(0, 0, 256, 256);
+  // Hand-painted Ghibli leaf cluster silhouette (organic overlapping soft brush leaves, crisp alphaTest edges)
+  const leaves = [
+    [128, 128, 56, 48, 0.0, 0.95],
+    [82, 118, 44, 34, -0.4, 0.88],
+    [174, 116, 44, 34, 0.4, 0.92],
+    [128, 76, 46, 36, 0.1, 1.0],
+    [92, 82, 36, 28, -0.6, 0.96],
+    [164, 82, 36, 28, 0.6, 0.98],
+    [72, 152, 38, 30, -0.8, 0.80],
+    [184, 150, 38, 30, 0.75, 0.82],
+    [128, 174, 46, 34, 0.05, 0.78],
+    [102, 172, 32, 26, -0.3, 0.76],
+    [154, 170, 32, 26, 0.3, 0.78],
+    [54, 126, 28, 22, -0.9, 0.84],
+    [202, 124, 28, 22, 0.9, 0.86],
+    [128, 48, 32, 24, 0.0, 1.0],
+  ];
+  for (const [cx, cy, rx, ry, rot, bright] of leaves) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(rot);
+    const v = Math.round(215 + bright * 40);
+    const g = Math.round(220 + bright * 35);
+    const b = Math.round(205 + bright * 38);
+    ctx.fillStyle = `rgba(${v},${g},${b},1.0)`;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Subtle painted leaf vein highlight
+    ctx.fillStyle = 'rgba(255,255,240,0.22)';
+    ctx.beginPath();
+    ctx.ellipse(-rx * 0.14, -ry * 0.18, rx * 0.55, ry * 0.42, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  tex.userData.shared = true;
+  _leafCardTex = tex;
+  return tex;
+}
+
+function patchGhibliFoliageShader(mat) {
+  mat.customProgramCacheKey = () => 'ghr-ghibli-foliage-v1';
+  mat.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <tonemapping_fragment>', `
+        // Warm yellow-green Ghibli Subsurface Scattering (SSS) backlight + sunlit rim glow
+        vec3 _gN = normalize(vNormal);
+        vec3 _gV = normalize(vViewPosition);
+        float _gRim = pow(clamp(1.0 - abs(dot(_gN, _gV)), 0.0, 1.0), 2.4);
+        vec3 _gSss = vec3(0.28, 0.38, 0.08) * _gRim * 0.42;
+        gl_FragColor.rgb += _gSss;
+        #include <tonemapping_fragment>`);
+  };
+  return mat;
+}
 
 function getGradMap(helpers) {
   if (helpers && helpers.gradMap) return helpers.gradMap;
@@ -9500,24 +9568,36 @@ function getHeroMats(helpers) {
     ? helpers.patchAerialHaze
     : (m) => m;
 
+  const leafCardTex = getPainterlyLeafCardTexture();
   cached = {
     ink: new THREE.MeshBasicMaterial({ color: 0x1e140c, side: THREE.BackSide, visible: false }),
-    barkVert: new THREE.MeshToonMaterial({
+    barkVert: new THREE.MeshStandardMaterial({
       color: 0xffffff,
       vertexColors: true,
-      gradientMap: gradMap,
+      roughness: 0.92,
+      metalness: 0.0,
+      envMapIntensity: 0.35,
     }),
-    crownVert: new THREE.MeshToonMaterial({
+    crownVert: patchGhibliFoliageShader(new THREE.MeshStandardMaterial({
       color: 0xffffff,
       vertexColors: true,
-      gradientMap: gradMap,
-    }),
-    bushVert: new THREE.MeshToonMaterial({
+      map: leafCardTex,
+      alphaTest: 0.42,
+      side: THREE.DoubleSide,
+      roughness: 0.78,
+      metalness: 0.0,
+      envMapIntensity: 0.55,
+    })),
+    bushVert: patchGhibliFoliageShader(new THREE.MeshStandardMaterial({
       color: 0xffffff,
       vertexColors: true,
-      map: (ext.bushGreen && ext.bushGreen.map) ? ext.bushGreen.map : null,
-      gradientMap: gradMap,
-    }),
+      map: leafCardTex,
+      alphaTest: 0.42,
+      side: THREE.DoubleSide,
+      roughness: 0.80,
+      metalness: 0.0,
+      envMapIntensity: 0.50,
+    })),
     budVert: new THREE.MeshToonMaterial({
       color: 0xffffff,
       gradientMap: gradMap,
@@ -9548,20 +9628,26 @@ function getHeroMats(helpers) {
       color: 0xffffff,
       gradientMap: gradMap,
     }),
-    hillsMat: patchHaze(new THREE.MeshToonMaterial({
+    hillsMat: patchHaze(new THREE.MeshStandardMaterial({
       color: 0xffffff,
       vertexColors: true,
-      gradientMap: gradMap,
+      roughness: 0.94,
+      metalness: 0.0,
+      envMapIntensity: 0.35,
     })),
-    nearRidgeMat: patchHaze(new THREE.MeshToonMaterial({
+    nearRidgeMat: patchHaze(new THREE.MeshStandardMaterial({
       color: 0xffffff,
       vertexColors: true,
-      gradientMap: gradMap,
+      roughness: 0.95,
+      metalness: 0.0,
+      envMapIntensity: 0.30,
     })),
-    farRidgeMat: patchHaze(new THREE.MeshToonMaterial({
+    farRidgeMat: patchHaze(new THREE.MeshStandardMaterial({
       color: 0xffffff,
       vertexColors: true,
-      gradientMap: gradMap,
+      roughness: 0.96,
+      metalness: 0.0,
+      envMapIntensity: 0.25,
     })),
   };
 
@@ -9724,7 +9810,8 @@ function buildTreeTrunkHeroGeo() {
 
 function buildTreeCrownHeroGeo() {
   const chunks = { positions: [], normals: [], uvs: [], colors: [] };
-  const baseLobe = new THREE.DodecahedronGeometry(1.0, 0);
+  const baseLobe = new THREE.IcosahedronGeometry(1.0, 1);
+  baseLobe.computeVertexNormals();
   const mat4 = new THREE.Matrix4();
   const quat = new THREE.Quaternion();
   const pos = new THREE.Vector3();
@@ -9732,18 +9819,30 @@ function buildTreeCrownHeroGeo() {
   const euler = new THREE.Euler();
 
   const lobes = [
-    { x: -1.18, y: 3.72, z: 0.62,  sx: 1.72, sy: 1.18, sz: 1.62, ry: 0.4, cBot: 0x224f27, cTop: 0x3b7c34 },
-    { x:  1.12, y: 3.84, z: -0.58, sx: 1.78, sy: 1.22, sz: 1.68, ry: 1.9, cBot: 0x255429, cTop: 0x418636 },
-    { x: -0.55, y: 4.82, z: -0.45, sx: 1.92, sy: 1.44, sz: 1.80, ry: 1.1, cBot: 0x3e8c32, cTop: 0x7ac242 },
-    { x:  0.88, y: 4.68, z:  0.64, sx: 1.64, sy: 1.32, sz: 1.58, ry: 2.7, cBot: 0x469635, cTop: 0x98cc44 },
-    { x:  0.28, y: 5.88, z: -0.14, sx: 1.68, sy: 1.26, sz: 1.56, ry: 0.8, cBot: 0xd9a838, cTop: 0xffe478 },
+    // Deep cool-emerald lower canopy skirt
+    { x: -1.35, y: 3.65, z:  0.75, sx: 1.68, sy: 1.12, sz: 1.58, ry: 0.4, cBot: 0x1b4626, cTop: 0x367a32 },
+    { x:  1.32, y: 3.74, z: -0.68, sx: 1.72, sy: 1.16, sz: 1.62, ry: 1.9, cBot: 0x1e4c28, cTop: 0x3d8435 },
+    { x:  0.15, y: 3.68, z:  1.25, sx: 1.52, sy: 1.06, sz: 1.44, ry: 3.1, cBot: 0x1e4a27, cTop: 0x3e8234 },
+    { x: -0.22, y: 3.78, z: -1.22, sx: 1.56, sy: 1.08, sz: 1.48, ry: 4.4, cBot: 0x1c4826, cTop: 0x3a7e33 },
+    // Lush mid-crown overlapping foliage puffs
+    { x: -0.78, y: 4.78, z: -0.42, sx: 1.88, sy: 1.38, sz: 1.76, ry: 1.1, cBot: 0x327c2e, cTop: 0x76c23e },
+    { x:  0.96, y: 4.68, z:  0.66, sx: 1.70, sy: 1.28, sz: 1.60, ry: 2.7, cBot: 0x3c8a32, cTop: 0x92cc42 },
+    { x: -0.18, y: 4.92, z:  0.86, sx: 1.54, sy: 1.22, sz: 1.48, ry: 5.0, cBot: 0x3e8c32, cTop: 0x8cc840 },
+    // Warm sunlit golden-harvest crown crest
+    { x:  0.42, y: 5.76, z: -0.22, sx: 1.64, sy: 1.22, sz: 1.54, ry: 0.8, cBot: 0xc29e34, cTop: 0xffe26a },
+    { x: -0.58, y: 5.54, z:  0.24, sx: 1.34, sy: 1.04, sz: 1.28, ry: 2.2, cBot: 0x76b83c, cTop: 0xe6d454 },
   ];
 
+  // Pin core UVs to opaque center (0.5, 0.5) so alphaTest keeps core solid while outer cards show painted leaf edges!
+  const coreUv = baseLobe.attributes.uv;
+  if (coreUv) {
+    for (let u = 0; u < coreUv.count; u++) coreUv.setXY(u, 0.5, 0.5);
+  }
   for (const lb of lobes) {
     pos.set(lb.x, lb.y, lb.z);
     euler.set(0.08, lb.ry, -0.06);
     quat.setFromEuler(euler);
-    scl.set(lb.sx, lb.sy, lb.sz);
+    scl.set(lb.sx * 0.86, lb.sy * 0.86, lb.sz * 0.86);
     mat4.compose(pos, quat, scl);
     pushGeoChunks(
       chunks,
@@ -9755,13 +9854,59 @@ function buildTreeCrownHeroGeo() {
       lb.y + lb.sy
     );
   }
+  // 44 Painterly Ghibli Leaf Cards wrapped around the canopy with spherical puff normals!
+  const cardGeo = new THREE.PlaneGeometry(1.95, 1.95);
+  const cBaseCol = new THREE.Color(0x1f5228);
+  const cMidCol = new THREE.Color(0x469836);
+  const cTopCol = new THREE.Color(0xffe066);
+  const tmpC = new THREE.Color();
+  const cCenter = new THREE.Vector3(0, 4.55, 0);
+  const cardDir = new THREE.Vector3();
+  const cardUp = new THREE.Vector3(0, 1, 0);
+  const lookM = new THREE.Matrix4();
+  for (let k = 0; k < 44; k++) {
+    const lb = lobes[k % lobes.length];
+    const phi = ((k * 2.39996) % (Math.PI * 2));
+    const elev = -0.35 + ((k * 0.37) % 1.0) * 1.15;
+    const rad = 0.88 + (k % 3) * 0.14;
+    const cx = lb.x + Math.cos(phi) * Math.cos(elev) * lb.sx * rad;
+    const cy = lb.y + Math.sin(elev) * lb.sy * rad;
+    const cz = lb.z + Math.sin(phi) * Math.cos(elev) * lb.sz * rad;
+    cardDir.set(cx - cCenter.x, cy - cCenter.y, cz - cCenter.z).normalize();
+    pos.set(cx, cy, cz);
+    lookM.lookAt(pos, cCenter, cardUp);
+    quat.setFromRotationMatrix(lookM);
+    // Slight organic tilt so cards catch light naturally from all angles
+    euler.set(((k % 5) - 2) * 0.14, 0, ((k % 7) - 3) * 0.18);
+    quat.multiply(new THREE.Quaternion().setFromEuler(euler));
+    const cs = 0.82 + (k % 4) * 0.16;
+    scl.set(cs, cs, cs);
+    mat4.compose(pos, quat, scl);
+    const hT = Math.max(0, Math.min(1, (cy - 3.0) / 3.4));
+    if (hT < 0.55) tmpC.copy(cBaseCol).lerp(cMidCol, hT / 0.55);
+    else tmpC.copy(cMidCol).lerp(cTopCol, (hT - 0.55) / 0.45);
+    const startIdx = chunks.normals.length;
+    pushGeoChunks(chunks, cardGeo, mat4, tmpC);
+    // Puff normals: point card normals outward from canopy center so the whole tree shades as one cohesive painterly cloud!
+    for (let ni = startIdx; ni < chunks.normals.length; ni += 3) {
+      const nx = chunks.normals[ni] * 0.25 + cardDir.x * 0.75;
+      const ny = chunks.normals[ni + 1] * 0.25 + (cardDir.y * 0.75 + 0.18);
+      const nz = chunks.normals[ni + 2] * 0.25 + cardDir.z * 0.75;
+      const nLen = Math.hypot(nx, ny, nz) || 1;
+      chunks.normals[ni] = nx / nLen;
+      chunks.normals[ni + 1] = ny / nLen;
+      chunks.normals[ni + 2] = nz / nLen;
+    }
+  }
+  cardGeo.dispose();
   baseLobe.dispose();
   return finalizeChunks(chunks, false);
 }
 
 function buildBushClusterHeroGeo() {
   const chunks = { positions: [], normals: [], uvs: [], colors: [] };
-  const baseLobe = new THREE.DodecahedronGeometry(1.0, 0);
+  const baseLobe = new THREE.IcosahedronGeometry(1.0, 1);
+  baseLobe.computeVertexNormals();
   const mat4 = new THREE.Matrix4();
   const quat = new THREE.Quaternion();
   const pos = new THREE.Vector3();
@@ -9776,11 +9921,15 @@ function buildBushClusterHeroGeo() {
     { x:  0.14, y: 1.18, z: -0.06, sx: 0.66, sy: 0.48, sz: 0.62, ry: 0.9, cBot: 0x7ec242, cTop: 0xdce058 },
   ];
 
+  const bushUv = baseLobe.attributes.uv;
+  if (bushUv) {
+    for (let u = 0; u < bushUv.count; u++) bushUv.setXY(u, 0.5, 0.5);
+  }
   for (const lb of lobes) {
     pos.set(lb.x, lb.y, lb.z);
     euler.set(0, lb.ry, 0);
     quat.setFromEuler(euler);
-    scl.set(lb.sx, lb.sy, lb.sz);
+    scl.set(lb.sx * 0.88, lb.sy * 0.88, lb.sz * 0.88);
     mat4.compose(pos, quat, scl);
     pushGeoChunks(
       chunks,
@@ -9792,6 +9941,37 @@ function buildBushClusterHeroGeo() {
       lb.y + lb.sy
     );
   }
+  const bCard = new THREE.PlaneGeometry(1.05, 1.05);
+  const bCenter = new THREE.Vector3(0, 0.62, 0);
+  const bDir = new THREE.Vector3();
+  const bUp = new THREE.Vector3(0, 1, 0);
+  const bLook = new THREE.Matrix4();
+  const bBot = new THREE.Color(0x235a24);
+  const bTop = new THREE.Color(0x96d644);
+  const bMix = new THREE.Color();
+  for (let k = 0; k < 16; k++) {
+    const lb = lobes[k % lobes.length];
+    const phi = k * 2.39996;
+    const elev = 0.05 + (k % 4) * 0.25;
+    const cx = lb.x + Math.cos(phi) * lb.sx * 0.92;
+    const cy = Math.max(0.28, lb.y + Math.sin(elev) * lb.sy * 0.85);
+    const cz = lb.z + Math.sin(phi) * lb.sz * 0.92;
+    bDir.set(cx - bCenter.x, cy - bCenter.y, cz - bCenter.z).normalize();
+    pos.set(cx, cy, cz);
+    bLook.lookAt(pos, bCenter, bUp);
+    quat.setFromRotationMatrix(bLook);
+    scl.set(0.85 + (k % 3) * 0.14, 0.85 + (k % 3) * 0.14, 1);
+    mat4.compose(pos, quat, scl);
+    bMix.copy(bBot).lerp(bTop, Math.max(0, Math.min(1, (cy - 0.2) / 1.2)));
+    const st = chunks.normals.length;
+    pushGeoChunks(chunks, bCard, mat4, bMix);
+    for (let ni = st; ni < chunks.normals.length; ni += 3) {
+      chunks.normals[ni] = bDir.x;
+      chunks.normals[ni + 1] = Math.min(1, bDir.y + 0.25);
+      chunks.normals[ni + 2] = bDir.z;
+    }
+  }
+  bCard.dispose();
   baseLobe.dispose();
   return finalizeChunks(chunks, false);
 }
@@ -10686,14 +10866,14 @@ const WORLD_ATMO_PRESETS = {
     midSky: '#5cc4ff',
     horizon: '#fff3cc',
     sunColor: '#fff9d6',
-    sunDir: [0.48, 0.62, -0.52],
+    sunDir: [0.58, 0.44, -0.52],
     starAmount: 0.0,
-    celBandMix: 0.28,
+    celBandMix: 0.14,
     cloudTop: 0xffffff,
-    cloudBottom: 0xbfe2fa,
+    cloudBottom: 0xa6d2f5,
     cloudInk: 0x334d69,
-    roadSkyReflect: 0xbce0ff,
-    roadSunSpec: 0xfff4d4,
+    roadSkyReflect: 0x6ec6ff,
+    roadSunSpec: 0xfff5cc,
     atmoNear: 0xcce3f5,
     atmoFar: 0x9ec6e8,
     atmoSun: 0xfff0c8,
@@ -10968,12 +11148,12 @@ let _cachedToonGradientMap = null;
 function createToonGradientMap() {
   if (_cachedToonGradientMap) return _cachedToonGradientMap;
   const data = new Uint8Array([
-    114, 118, 126, 255,
-    152, 154, 158, 255,
-    188, 188, 186, 255,
-    218, 217, 212, 255,
-    240, 239, 234, 255,
-    255, 255, 252, 255,
+     74,  84, 104, 255,
+    118, 126, 140, 255,
+    168, 170, 172, 255,
+    212, 210, 202, 255,
+    240, 238, 226, 255,
+    255, 254, 246, 255,
   ]);
   const tex = new THREE.DataTexture(data, 6, 1, THREE.RGBAFormat);
   tex.minFilter = THREE.NearestFilter;
@@ -11052,8 +11232,17 @@ function createGoldenHarvestSkyDome() {
         float rayCone = smoothstep(0.68, 0.96, cosT) * (1.0 - smoothstep(0.986, 0.996, cosT));
         float beams = rayPat * rayCone * smoothstep(-0.02, 0.14, d.y) * 0.30;
 
-        float halo = smoothstep(0.88, 0.992, cosT) * 0.32 + pow(cosT, 10.0) * 0.24;
-        float disc = smoothstep(0.9945, 0.9972, cosT) * 1.48;
+        // Soft painterly high-altitude cirrus wisps painted seamlessly across the sky dome
+        if (h > 0.06) {
+          vec2 cUv = d.xz / (h + 0.28);
+          float w1 = sin(cUv.x * 1.4 + uTime * 0.015 + sin(cUv.y * 1.9) * 0.7) * 0.5 + 0.5;
+          float w2 = cos(cUv.y * 2.6 - uTime * 0.01 + cos(cUv.x * 2.2) * 0.6) * 0.5 + 0.5;
+          float cirrus = smoothstep(0.56, 0.92, w1 * 0.58 + w2 * 0.42) * smoothstep(0.06, 0.26, h) * (1.0 - smoothstep(0.55, 0.92, h));
+          vec3 cirrusCol = mix(vec3(1.0, 0.98, 0.94), uSunColor, 0.30 + 0.35 * cosT);
+          col = mix(col, cirrusCol, cirrus * 0.24);
+        }
+        float halo = smoothstep(0.86, 0.992, cosT) * 0.40 + pow(cosT, 8.0) * 0.28;
+        float disc = smoothstep(0.9935, 0.9968, cosT) * 1.65;
         col += uSunColor * (halo + disc + beams) * sunUp;
 
         // Crisp stylized twinkling twilight stars in upper sky dome
@@ -11108,19 +11297,19 @@ function createGoldenHarvestClouds() {
   const clouds = [];
   for (let i = 0; i < 18; i++) {
     const cGrp = new THREE.Group();
-    const puffs = 3 + (i % 3);
+    const puffs = 5 + (i % 3);
     for (let p = 0; p < puffs; p++) {
-      const s = 4.6 + ((i + p) % 3) * 1.9;
-      const px = (p - (puffs - 1) * 0.5) * 5.2;
-      const py = (p % 2) * 1.25;
-      const pz = (((p * 17) % 3) - 1) * 1.7;
+      const tSpan = (p / Math.max(1, puffs - 1)) * 2.0 - 1.0; // -1..+1
+      const arch = 1.0 - tSpan * tSpan * 0.65; // taller cumulus dome in center, tapered wings
+      const s = (4.2 + ((i + p * 2) % 3) * 1.6) * (0.72 + 0.42 * arch);
+      const px = tSpan * (puffs * 2.8);
+      const py = arch * 2.4 + ((p % 2) * 0.55);
+      const pz = (((p * 13 + i) % 5) - 2) * 1.4;
 
       const m = new THREE.Mesh(puffGeo, cloudMat);
-      m.scale.set(s * 1.32, s * 0.76, s);
+      m.scale.set(s * 1.55, s * (0.58 + 0.24 * arch), s * 1.15);
       m.position.set(px, py, pz);
       cGrp.add(m);
-
-      // Removed jagged 1px BackSide ink outline on distant clouds for clean sky + half the draw calls
     }
     const ang = (i / 18) * Math.PI * 2 + 0.15;
     const rad = 110 + (i % 4) * 78;
@@ -20308,17 +20497,19 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
 
   const toonGrad = createToonGradientMap();
   const roadShaderUniforms = {
-    uSunDir: { value: new THREE.Vector3(0.48, 0.62, -0.52).normalize() },
-    uSkyReflect: { value: new THREE.Color(0xbce0ff) },
-    uSunSpec: { value: new THREE.Color(0xfff4d4) },
+    uSunDir: { value: new THREE.Vector3(0.58, 0.44, -0.52).normalize() },
+    uSkyReflect: { value: new THREE.Color(0x6ec6ff) },
+    uSunSpec: { value: new THREE.Color(0xfff5cc) },
     uPuddleEnable: { value: 1.0 },
     uWeatherWetness: { value: 0.0 },
     uRainIntensity: { value: 0.0 },
     uRainTime: { value: 0.0 },
   };
-  const roadMat = new THREE.MeshToonMaterial({
+  const roadMat = new THREE.MeshStandardMaterial({
     map: roadTex.map,
-    gradientMap: toonGrad,
+    roughness: 0.92,
+    metalness: 0.02,
+    envMapIntensity: 1.25,
     transparent: true,
     depthWrite: false,
     polygonOffset: true,
@@ -20326,7 +20517,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
     polygonOffsetUnits: -3,
   });
   roadMat.userData.roadUniforms = roadShaderUniforms;
-  roadMat.customProgramCacheKey = () => 'ghr-gravel-puddle-v6';
+  roadMat.customProgramCacheKey = () => 'ghr-pbr-road-puddle-v8';
   roadMat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, roadShaderUniforms);
     shader.vertexShader = shader.vertexShader
@@ -20410,43 +20601,57 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.76, 0.70, 0.63), ghrRutMask * 0.46);
         // Wide dark wet-earth mud rim + translucent shallow gravel bed deepening into cool dark slate-brown water
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.64, 0.59, 0.54), ghrDamp);
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.38, 0.31, 0.24), ghrPuddleRim * 0.88);
-        vec3 ghrBedColor = mix(diffuseColor.rgb * vec3(0.32, 0.29, 0.25), vec3(0.07, 0.11, 0.15), 0.35 + 0.55 * ghrPuddleDepth);
-        diffuseColor.rgb = mix(diffuseColor.rgb, ghrBedColor, ghrPuddle * 0.92);`)
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.52, 0.44, 0.35), ghrPuddleRim * 0.64);
+        vec3 ghrBedColor = mix(diffuseColor.rgb * vec3(0.36, 0.32, 0.27), vec3(0.06, 0.13, 0.20), 0.42 + 0.50 * ghrPuddleDepth);
+        diffuseColor.rgb = mix(diffuseColor.rgb, ghrBedColor, ghrPuddle * 0.90);`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        // True PBR roughness modulation: dry gravel (0.92) -> damp mud (0.36) -> mirror puddle water (0.03)!
+        float ghrPbrRough = mix(0.92, 0.36, max(ghrDamp, ghrPuddleRim * 0.85));
+        roughnessFactor = mix(ghrPbrRough, 0.03, ghrPuddle);`)
+      .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+        metalnessFactor = mix(0.02, 0.16, ghrPuddle);`)
       .replace('#include <tonemapping_fragment>', `
         vec3 _ghrVVec = cameraPosition - vGhrRoadWp;
         vec3 ghrV = _ghrVVec / max(length(_ghrVVec), 0.0001);
         vec3 ghrN = vGhrRoadWn / max(length(vGhrRoadWn), 0.0001);
         vec3 _ghrHVec = uSunDir + ghrV;
         vec3 ghrH = _ghrHVec / max(length(_ghrHVec), 0.0001);
-        float ghrGlint = pow(max(dot(ghrN, ghrH), 0.0001), 22.0) * (0.05 + 0.09 * ghrMicro) * (1.0 - ghrWet);
+        // Procedural gravel micro-relief directional lighting (gives real 3D tactile depth to ruts & pebbles!)
+        float ghrPebbleDx = ghrNoise(vGhrRoadUv * vec2(78.0, 11.5) + vec2(0.35, 0.0)) - ghrPebble;
+        float ghrPebbleDz = ghrNoise(vGhrRoadUv * vec2(78.0, 11.5) + vec2(0.0, 0.35)) - ghrPebble;
+        vec3 gravelN = normalize(ghrN + vec3(ghrPebbleDx * 0.42, 0.0, ghrPebbleDz * 0.42));
+        float gravelShade = clamp(dot(gravelN, uSunDir) * 0.5 + 0.5, 0.0, 1.0);
+        gl_FragColor.rgb *= mix(1.0, 0.88 + 0.24 * gravelShade, 1.0 - ghrPuddle);
+        float ghrGlint = pow(max(dot(gravelN, ghrH), 0.0001), 24.0) * (0.07 + 0.13 * ghrMicro) * (1.0 - ghrWet);
         gl_FragColor.rgb += uSunSpec * ghrGlint;
         if (ghrWet > 0.02) {
           float ghrNdotV = clamp(dot(ghrN, ghrV), 0.0, 1.0);
-          // True physically-grounded Fresnel: steep top-down sees dark translucent bed, grazing chase-cam sees crisp sky reflection!
-          float ghrFresnel = 0.05 + 0.95 * pow(max(1.0 - ghrNdotV, 0.0001), 3.4);
-          float ghrSpec = pow(max(dot(ghrN, ghrH), 0.0001), 110.0);
+          float ghrFresnel = 0.08 + 0.92 * pow(max(1.0 - ghrNdotV, 0.0001), 2.8);
+          float ghrSpec = pow(max(dot(ghrN, ghrH), 0.0001), 96.0);
           // Damp mud rim & wet gravel sheen
-          float dampSheen = max(ghrDamp, ghrPuddleRim * 0.55) * (1.0 - ghrPuddle);
-          gl_FragColor.rgb += (uSkyReflect * ghrFresnel * 0.16 + uSunSpec * ghrSpec * 0.38) * dampSheen;
-          // Clean, artifact-free standing water (ZERO polka-dot sin*cos grid!)
+          float dampSheen = max(ghrDamp, ghrPuddleRim * 0.65) * (1.0 - ghrPuddle);
+          gl_FragColor.rgb += (uSkyReflect * ghrFresnel * 0.22 + uSunSpec * ghrSpec * 0.48) * dampSheen;
+          // Vivid mirror-like standing water reflecting rich azure sky, sunlit clouds & golden sun sparkle!
           if (ghrPuddle > 0.02) {
             float rN1 = ghrNoise(vGhrRoadWp.xz * 1.15 + vec2(uRainTime * 0.28, -uRainTime * 0.19)) - 0.5;
             float rN2 = ghrNoise(vGhrRoadWp.xz * 2.35 + vec2(-uRainTime * 0.21, uRainTime * 0.31)) - 0.5;
-            vec3 waterN = normalize(ghrN + vec3(rN1 * 0.024, 0.0, rN2 * 0.024));
+            vec3 waterN = normalize(ghrN + vec3(rN1 * 0.022, 0.0, rN2 * 0.022));
             vec3 reflDir = reflect(-ghrV, waterN);
-            // Smooth horizon-to-zenith sky reflection (no noisy cloud dots when looking straight down!)
-            float skyElev = clamp(reflDir.y * 1.5, 0.0, 1.0);
-            vec3 horizonTint = mix(uSkyReflect, vec3(0.92, 0.94, 0.96), 0.32);
-            vec3 zenithTint = uSkyReflect * vec3(0.62, 0.78, 0.96);
+            float skyElev = clamp(reflDir.y * 1.35, 0.0, 1.0);
+            vec3 horizonTint = mix(uSkyReflect, vec3(1.0, 0.96, 0.86), 0.42);
+            vec3 zenithTint = uSkyReflect * vec3(0.45, 0.72, 1.05);
             vec3 reflSky = mix(horizonTint, zenithTint, skyElev);
-            // Soft grazing-angle sky reflection only (keeps top-down view rich dark wet water, not milky paint!)
-            float reflWeight = ghrPuddle * (0.10 + 0.74 * ghrFresnel) * (0.65 + 0.35 * ghrPuddleDepth);
+            // Soft drifting reflected cloud ribbons in the puddle mirror
+            float cBand = ghrNoise(reflDir.xz * 2.4 / max(0.28, reflDir.y + 0.35) + vec2(uRainTime * 0.03, 0.0));
+            float cloudRefl = smoothstep(0.54, 0.84, cBand) * (1.0 - skyElev * 0.45);
+            reflSky = mix(reflSky, vec3(1.0, 0.99, 0.96), cloudRefl * 0.42);
+            // Rich mirror blend (vivid sky reflection + translucent dark bed depth)
+            float reflWeight = ghrPuddle * (0.24 + 0.72 * ghrFresnel) * (0.72 + 0.28 * ghrPuddleDepth);
             gl_FragColor.rgb = mix(gl_FragColor.rgb, reflSky, reflWeight);
-            // Crisp sun sparkle + subtle bright waterline rim where water meets dark mud
-            float waterSpec = pow(max(dot(waterN, ghrH), 0.0001), 140.0);
-            gl_FragColor.rgb += uSunSpec * (waterSpec * 1.85 + ghrSpec * 0.40) * ghrPuddle;
-            gl_FragColor.rgb += mix(uSkyReflect, vec3(1.0), 0.35) * ghrMeniscus * (0.08 + 0.14 * ghrFresnel);
+            // Crisp golden sun sparkle + wet meniscus highlight
+            float waterSpec = pow(max(dot(waterN, ghrH), 0.0001), 120.0);
+            gl_FragColor.rgb += uSunSpec * (waterSpec * 2.40 + ghrSpec * 0.55) * ghrPuddle;
+            gl_FragColor.rgb += mix(uSkyReflect, vec3(1.0, 0.98, 0.92), 0.45) * ghrMeniscus * (0.14 + 0.22 * ghrFresnel);
             if (uRainIntensity > 0.05) {
               float rip = ghrRainRipples(vGhrRoadWp.xz, uRainTime) + 0.65 * ghrRainRipples(vGhrRoadWp.xz * 1.63 + vec2(4.2, -7.8), uRainTime * 1.18);
               gl_FragColor.rgb += vec3(0.76, 0.88, 0.98) * rip * ghrPuddle * min(1.0, uRainIntensity) * 0.45;
@@ -20459,10 +20664,12 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
   const shoulderGrassTex = grassTex.clone();
   shoulderGrassTex.repeat.set(1.5, 1.5);
   shoulderGrassTex.needsUpdate = true;
-  const shoulderMat = new THREE.MeshToonMaterial({
+  const shoulderMat = new THREE.MeshStandardMaterial({
     map: shoulderGrassTex,
     color: 0xffffff,
-    gradientMap: toonGrad,
+    roughness: 0.92,
+    metalness: 0.0,
+    envMapIntensity: 0.45,
   });
 
   const roadMesh = new THREE.Mesh(roadGeo, roadMat);
@@ -20478,7 +20685,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
   // Lush Emerald Rolling Countryside Valley Floor
   const meadowFloor = new THREE.Mesh(
     new THREE.PlaneGeometry(4600, 4600),
-    new THREE.MeshToonMaterial({ map: grassTex, gradientMap: toonGrad })
+    new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.93, metalness: 0.0, envMapIntensity: 0.40 })
   );
   meadowFloor.rotation.x = -Math.PI / 2;
   meadowFloor.position.set(0, 0.5, 0);
@@ -20879,22 +21086,22 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
 
   for (let i = 4; i < SAMPLE_COUNT; i += 2) {
     const s = samples[i];
-    // Outlined puffy cartoon trees along hill crests & roadside groves (min 7.6m trunk-to-trunk!)
-    if (i % 4 === 0) {
+    // Lush painterly tree groves framing hill crests & roadsides
+    if (i % 3 === 0) {
       for (const side of [-1, 1]) {
-        const dist = edge + 6.8 + rng() * 18.0;
+        const dist = edge + 5.8 + rng() * 19.0;
         const tx = s.point.x + s.right.x * side * dist;
         const tz = s.point.z + s.right.z * side * dist;
-        if (isClearOfRoad(tx, tz, roadHalfW + 6.2) && isClearOfZones(tx, tz, 3.8)) {
+        if (isClearOfRoad(tx, tz, roadHalfW + 5.6) && isClearOfZones(tx, tz, 3.6)) {
           const ty = s.point.y + (side < 0 ? Math.min(3.5, (dist - edge) * 0.22) : -Math.min(2.2, (dist - edge) * 0.12));
-          treeSpots.push({ x: tx, y: ty, z: tz, s: 0.95 + rng() * 0.55, rot: rng() * Math.PI * 2 });
+          treeSpots.push({ x: tx, y: ty, z: tz, s: 1.05 + rng() * 0.60, rot: rng() * Math.PI * 2 });
           registerZone(tx, tz, 3.8, 'tree');
           obstacleGrid.addCircle(tx, tz, 0.58 * (treeSpots[treeSpots.length - 1]?.s || 1.0), 'tree');
         }
       }
     }
-    // Outlined bushes hugging open shoulders (never piercing fences, signs, hay or trees!)
-    if (i % 3 === 0) {
+    // Lush sculpted bushes hugging open shoulders (never piercing fences, signs, hay or trees!)
+    if (i % 2 === 0) {
       const side = (i % 6 === 0) ? 1 : -1;
       const bDist = edge + 2.4 + rng() * 4.2;
       const bx = s.point.x + s.right.x * side * bDist;
@@ -20919,10 +21126,10 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
       }
     }
     // Lush Dense Golden Wheat Field Bays hugging BOTH sides (strictly clear of fences, barns, hay & trees!)
-    if (i % 2 === 0 && wheatSpots.length < 3200) {
-      const sides = (Math.floor(i / 18) % 3 === 0) ? [-1, 1] : [(Math.floor(i / 18) % 2 === 0) ? 1 : -1];
+    if (i % 2 === 0 && wheatSpots.length < 4400) {
+      const sides = (Math.floor(i / 14) % 2 === 0) ? [-1, 1] : [(Math.floor(i / 14) % 3 === 0) ? 1 : -1];
       for (const side of sides) {
-        const count = sides.length === 2 ? 7 : 12;
+        const count = sides.length === 2 ? 9 : 14;
         for (let w = 0; w < count; w++) {
           const wd = edge + 1.8 + rng() * 11.2;
           const wx = s.point.x + s.right.x * side * wd + (rng() - 0.5) * 4.2;
@@ -25769,8 +25976,8 @@ function createCarContactShadow(width = 2.35, length = 4.65) {
     polygonOffset: true,
     polygonOffsetFactor: -1,
     uniforms: {
-      uOpacity: { value: 0.54 },
-      uColor: { value: new THREE.Color(0x28160c) },
+      uOpacity: { value: 0.74 },
+      uColor: { value: new THREE.Color(0x1a100c) },
     },
     vertexShader: `
       varying vec2 vUv;
@@ -25787,7 +25994,7 @@ function createCarContactShadow(width = 2.35, length = 4.65) {
       void main() {
         vec2 p = (vUv * 2.0 - 1.0) * vec2(1.06, 1.0);
         float d = length(p);
-        float a = (1.0 - smoothstep(0.32, 1.0, d)) * uOpacity;
+        float a = (1.0 - smoothstep(0.24, 0.96, d)) * uOpacity;
         if (a < 0.01) discard;
         gl_FragColor = vec4(uColor, a);
       }
@@ -25819,8 +26026,8 @@ function createContactShadowMesh() {
     c.width = c.height = 128;
     const g = c.getContext('2d');
     const rg = g.createRadialGradient(64, 64, 14, 64, 64, 60);
-    rg.addColorStop(0.0, 'rgba(26, 12, 6, 0.72)');
-    rg.addColorStop(0.55, 'rgba(34, 15, 8, 0.42)');
+    rg.addColorStop(0.0, 'rgba(18, 10, 6, 0.86)');
+    rg.addColorStop(0.55, 'rgba(24, 13, 8, 0.52)');
     rg.addColorStop(1.0, 'rgba(34, 15, 8, 0.0)');
     g.fillStyle = rg;
     g.fillRect(0, 0, 128, 128);
@@ -26034,12 +26241,12 @@ function upgradeMatToClearcoat(m, dirtUniforms) {
     polygonOffset: m.polygonOffset,
     polygonOffsetFactor: m.polygonOffsetFactor,
     polygonOffsetUnits: m.polygonOffsetUnits,
-    roughness: isGlass ? 0.05 : 0.30,
-    metalness: isGlass ? 0.12 : 0.06,
-    clearcoat: isGlass ? 1.0 : 0.55,
-    clearcoatRoughness: isGlass ? 0.04 : 0.14,
-    reflectivity: isGlass ? 0.95 : 0.65,
-    envMapIntensity: isGlass ? 1.35 : 0.42,
+    roughness: isGlass ? 0.02 : 0.18,
+    metalness: isGlass ? 0.18 : 0.14,
+    clearcoat: 1.0,
+    clearcoatRoughness: isGlass ? 0.02 : 0.05,
+    reflectivity: isGlass ? 1.0 : 0.92,
+    envMapIntensity: isGlass ? 2.20 : 1.30,
   });
   if (dirtUniforms) injectCarDirtShader(phys, dirtUniforms, isGlass);
   return phys;
@@ -26627,13 +26834,14 @@ class RallyRaceScene {
     const shRes = (typeof window !== 'undefined' && 'ontouchstart' in window) ? 1536 : 2048;
     this.sunLight.shadow.mapSize.set(shRes, shRes);
     this.sunLight.shadow.camera.near = 2;
-    this.sunLight.shadow.camera.far = 185;
-    this.sunLight.shadow.camera.left = -54;
-    this.sunLight.shadow.camera.right = 54;
-    this.sunLight.shadow.camera.top = 54;
-    this.sunLight.shadow.camera.bottom = -54;
-    this.sunLight.shadow.bias = -0.0005;
-    this.sunLight.shadow.normalBias = 0.035;
+    this.sunLight.shadow.camera.far = 165;
+    this.sunLight.shadow.camera.left = -38;
+    this.sunLight.shadow.camera.right = 38;
+    this.sunLight.shadow.camera.top = 38;
+    this.sunLight.shadow.camera.bottom = -38;
+    this.sunLight.shadow.bias = -0.0004;
+    this.sunLight.shadow.normalBias = 0.028;
+    this.sunLight.shadow.radius = 2.4;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
@@ -26686,29 +26894,29 @@ class RallyRaceScene {
         this.scene.fog.color.setHex(0xf2aa74);
         this.scene.fog.density = 0.00115;
       }
-      this.sunLight.color.setHex(0xffb866);
-      this.sunLight.intensity = 2.35;
-      this.hemiLight.color.setHex(0xffcca0);
-      this.hemiLight.groundColor.setHex(0x6b7d3c);
-      this.hemiLight.intensity = 0.82;
+      this.sunLight.color.setHex(0xffab4e);
+      this.sunLight.intensity = 2.75;
+      this.hemiLight.color.setHex(0xffc896);
+      this.hemiLight.groundColor.setHex(0x4f5c2a);
+      this.hemiLight.intensity = 0.58;
       if (this.rimLight) {
-        this.rimLight.color.setHex(0xff9a52);
-        this.rimLight.intensity = 0.36;
+        this.rimLight.color.setHex(0xffa458);
+        this.rimLight.intensity = 0.55;
       }
     } else {
-      this.scene.background = new THREE.Color(stage.skyTop || 0x1d86ec);
+      this.scene.background = new THREE.Color(stage.skyTop || 0x1a84ed);
       if (this.scene.fog) {
-        this.scene.fog.color.setHex(stage.fogColor || 0xdfefd8);
-        this.scene.fog.density = stage.fogDensity || 0.00105;
+        this.scene.fog.color.setHex(0xd4e9f7);
+        this.scene.fog.density = stage.fogDensity || 0.00092;
       }
-      this.sunLight.color.setHex(stage.sunColor || 0xfff5d6);
-      this.sunLight.intensity = 2.25;
-      this.hemiLight.color.setHex(0xbbe6ff);
-      this.hemiLight.groundColor.setHex(0x5c7a3b);
-      this.hemiLight.intensity = 0.85;
+      this.sunLight.color.setHex(0xfff0c4);
+      this.sunLight.intensity = 2.65;
+      this.hemiLight.color.setHex(0x9ad6ff);
+      this.hemiLight.groundColor.setHex(0x46662c);
+      this.hemiLight.intensity = 0.62;
       if (this.rimLight) {
-        this.rimLight.color.setHex(0xfff0c2);
-        this.rimLight.intensity = 0.28;
+        this.rimLight.color.setHex(0xffeab8);
+        this.rimLight.intensity = 0.48;
       }
     }
 
@@ -26735,7 +26943,7 @@ class RallyRaceScene {
         this.sunFlare.material.uniforms.uSunColor.value.setHex(0xffd27a);
         this.sunFlare.material.uniforms.uHaloColor.value.setHex(0xff7733);
       } else {
-        this.sunFlare.userData.sunDir.set(0.48, 0.62, -0.52).normalize();
+        this.sunFlare.userData.sunDir.set(0.58, 0.44, -0.52).normalize();
         this.sunFlare.material.uniforms.uSunColor.value.setHex(0xfff4d0);
         this.sunFlare.material.uniforms.uHaloColor.value.setHex(0xffb85c);
       }
@@ -27290,22 +27498,23 @@ class RallyRaceScene {
       });
     }
     if (this.carContactShadow) {
-      const airFade = this.physics.isAirborne ? 0.14 : 0.54;
+      const airFade = this.physics.isAirborne ? 0.14 : 0.74;
       this.carContactShadow.material.uniforms.uOpacity.value += (airFade - this.carContactShadow.material.uniforms.uOpacity.value) * (1 - Math.exp(-10 * clampedDt));
     }
 
-    // Move sun shadow frustum with player car
+    // Move tight forward-biased sun shadow frustum with player car (texel-snapped to prevent shadow shimmer!)
     const px = this.physics.position.x;
     const py = this.physics.position.y;
     const pz = this.physics.position.z;
-    const shFwdX = -Math.sin(this.physics.yaw) * 24;
-    const shFwdZ = -Math.cos(this.physics.yaw) * 24;
-    const tx = px + shFwdX;
-    const tz = pz + shFwdZ;
+    const shFwdX = -Math.sin(this.physics.yaw) * 22;
+    const shFwdZ = -Math.cos(this.physics.yaw) * 22;
+    const snap = 0.35;
+    const tx = Math.round((px + shFwdX) / snap) * snap;
+    const tz = Math.round((pz + shFwdZ) / snap) * snap;
     if (this.isSunset) {
-      this.sunLight.position.set(tx + 52, py + 24, tz + 34);
+      this.sunLight.position.set(tx + 52, py + 22, tz + 34);
     } else {
-      this.sunLight.position.set(tx + 46, py + 54, tz - 50);
+      this.sunLight.position.set(tx + 54, py + 40, tz - 48);
     }
     this.sunLight.target.position.set(tx, py, tz);
 
@@ -31650,6 +31859,8 @@ const __m0 = (() => {
 /* external addon three/addons/postprocessing/RenderPass.js */
 /* external addon three/addons/postprocessing/UnrealBloomPass.js */
 /* external addon three/addons/postprocessing/OutputPass.js */
+/* external addon three/addons/postprocessing/ShaderPass.js */
+/* external addon three/addons/postprocessing/SMAAPass.js */
 const {  RallyRaceScene  } = __m1;
 const {  RallyInputController  } = __m31;
 const {  VEHICLE_CATALOG  } = __m18;
@@ -31756,22 +31967,70 @@ function bootTestDrive() {
   const camera = new THREE.PerspectiveCamera(60, initSz.w / initSz.h, 0.2, 950);
   const raceScene = new RallyRaceScene({ stageId: 'canyon', carId: 'strada' });
 
-  // AAA Post-Processing Pipeline: Selective HDR UnrealBloomPass + Filmic OutputPass!
+  // Next-Gen Post-Processing Pipeline: Selective HDR Bloom + Filmic Color Grading & Vignette + OutputPass + SMAA!
   let composer = null;
   let bloomPass = null;
+  let smaaPass = null;
+  let gradePass = null;
   try {
+    const initDpr = Math.min(window.devicePixelRatio || 1, maxDpr);
     composer = new EffectComposer(renderer);
-    composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
+    composer.setPixelRatio(initDpr);
     composer.setSize(initSz.w, initSz.h);
     composer.addPass(new RenderPass(raceScene.scene, camera));
     bloomPass = new UnrealBloomPass(
       new THREE.Vector2(Math.max(1, Math.floor(initSz.w * 0.5)), Math.max(1, Math.floor(initSz.h * 0.5))),
-      0.28, // crisp selective glow strength for sunlit countryside
-      0.50, // soft golden halo radius
-      0.88  // high threshold so ONLY sun, taillights, flames & clearcoat specular glints bloom!
+      0.30, // warm cinematic golden sunlight & clearcoat bloom
+      0.58, // soft painterly halo radius
+      0.80  // selective threshold for sun, clearcoat glints, puddles & lamps
     );
     composer.addPass(bloomPass);
+    // Stylized Filmic Color Grading (warm sunlit highlights, cool shadows, vibrance lift & subtle vignette)
+    gradePass = new ShaderPass({
+      uniforms: {
+        tDiffuse: { value: null },
+        uContrast: { value: 1.07 },
+        uSaturation: { value: 1.13 },
+        uVignette: { value: 0.20 },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        precision mediump float;
+        uniform sampler2D tDiffuse;
+        uniform float uContrast;
+        uniform float uSaturation;
+        uniform float uVignette;
+        varying vec2 vUv;
+        void main() {
+          vec4 tex = texture2D(tDiffuse, vUv);
+          vec3 col = tex.rgb;
+          // Subtle split-tone: warm sunlit highlights + cool deep shadows
+          float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+          vec3 shadowTint = vec3(0.95, 0.98, 1.04);
+          vec3 highTint = vec3(1.03, 1.01, 0.96);
+          col *= mix(shadowTint, highTint, smoothstep(0.18, 0.82, lum));
+          // Filmic vibrance / saturation lift
+          col = mix(vec3(lum), col, uSaturation);
+          // Gentle S-curve contrast around mid-grey
+          col = max(vec3(0.0), (col - 0.5) * uContrast + 0.5);
+          // Soft cinematic edge vignette
+          vec2 p = vUv * 2.0 - 1.0;
+          float vig = 1.0 - dot(p * vec2(0.75, 0.85), p * vec2(0.75, 0.85)) * uVignette;
+          col *= clamp(vig, 0.72, 1.0);
+          gl_FragColor = vec4(col, tex.a);
+        }
+      `,
+    });
+    composer.addPass(gradePass);
     composer.addPass(new OutputPass());
+    smaaPass = new SMAAPass(Math.max(1, Math.floor(initSz.w * initDpr)), Math.max(1, Math.floor(initSz.h * initDpr)));
+    composer.addPass(smaaPass);
   } catch (e) {
     composer = null;
   }
@@ -31780,53 +32039,73 @@ function bootTestDrive() {
   try {
     const pmrem = new THREE.PMREMGenerator(renderer);
     const envScene = new THREE.Scene();
-    envScene.background = new THREE.Color(0x63c5ff);
+    envScene.background = new THREE.Color(0x2890f0);
     const envSky = new THREE.Mesh(
-      new THREE.SphereGeometry(20, 16, 12),
-      new THREE.MeshBasicMaterial({ color: 0x9cdbff, side: THREE.BackSide })
+      new THREE.SphereGeometry(22, 20, 14),
+      new THREE.MeshBasicMaterial({ color: 0x52b6ff, side: THREE.BackSide })
     );
     envScene.add(envSky);
+    // Bright sunlit horizon band for crisp horizontal reflections across car fenders & windows
+    const envHorizon = new THREE.Mesh(
+      new THREE.CylinderGeometry(19, 19, 6.5, 24, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0xfff0c8, side: THREE.BackSide })
+    );
+    envHorizon.position.y = 1.0;
+    envScene.add(envHorizon);
+    // Overhead cloud light-strips for dynamic paint clearcoat highlights
+    const envCloud1 = new THREE.Mesh(
+      new THREE.PlaneGeometry(20, 5.5),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide })
+    );
+    envCloud1.position.set(-4, 13, 2);
+    envCloud1.rotation.x = Math.PI / 2;
+    envScene.add(envCloud1);
+    const envCloud2 = new THREE.Mesh(
+      new THREE.PlaneGeometry(14, 4.0),
+      new THREE.MeshBasicMaterial({ color: 0xf4f9ff, side: THREE.DoubleSide })
+    );
+    envCloud2.position.set(7, 11, -6);
+    envCloud2.rotation.set(Math.PI / 2, 0, 0.55);
+    envScene.add(envCloud2);
     const envGround = new THREE.Mesh(
-      new THREE.PlaneGeometry(40, 40),
-      new THREE.MeshBasicMaterial({ color: 0x4ca63c })
+      new THREE.PlaneGeometry(44, 44),
+      new THREE.MeshBasicMaterial({ color: 0x6a8238 })
     );
     envGround.rotation.x = -Math.PI / 2;
     envGround.position.y = -4;
     envScene.add(envGround);
-    const envSun = new THREE.Mesh(
-      new THREE.SphereGeometry(3.2, 12, 10),
-      new THREE.MeshBasicMaterial({ color: 0xffffff })
-    );
-    envSun.position.set(11, 8, -7);
+    const envSunMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 2.8, 2.0) });
+    const envSun = new THREE.Mesh(new THREE.SphereGeometry(3.4, 14, 12), envSunMat);
+    envSun.position.set(12, 7.5, -8);
     envScene.add(envSun);
     const envSunGlow = new THREE.Mesh(
-      new THREE.SphereGeometry(5.5, 12, 10),
-      new THREE.MeshBasicMaterial({ color: 0xffd27d, transparent: true, opacity: 0.65 })
+      new THREE.SphereGeometry(6.8, 14, 12),
+      new THREE.MeshBasicMaterial({ color: 0xffe090, transparent: true, opacity: 0.72 })
     );
-    envSunGlow.position.set(11, 8, -7);
+    envSunGlow.position.set(12, 7.5, -8);
     envScene.add(envSunGlow);
-    const dayEnvRT = pmrem.fromScene(envScene, 0.04);
+    const dayEnvRT = pmrem.fromScene(envScene, 0.03);
     raceScene.dayEnvTex = dayEnvRT.texture;
-    // Build fiery violet-orange Sunset IBL environment map for real sunset reflections on car paint & glass!
-    envScene.background = new THREE.Color(0x522546);
-    envSky.material.color.setHex(0xb84a39);
-    envGround.material.color.setHex(0x7a2e1f);
-    envSun.position.set(12, 4.5, 8);
-    envSunGlow.position.set(12, 4.5, 8);
+    // Build rich Golden Hour / Sunset IBL environment map for warm amber reflections on car paint & glass
+    envScene.background = new THREE.Color(0x3a1c48);
+    envSky.material.color.setHex(0xb84a52);
+    envHorizon.material.color.setHex(0xffb45c);
+    envCloud1.material.color.setHex(0xffd9a0);
+    envCloud2.material.color.setHex(0xff9e68);
+    envGround.material.color.setHex(0x6e3a20);
+    envSunMat.color.setRGB(3.6, 2.1, 1.0);
+    envSun.position.set(12, 4.2, 8);
+    envSunGlow.position.set(12, 4.2, 8);
     envSunGlow.material.color.setHex(0xff7b2e);
-    const sunsetEnvRT = pmrem.fromScene(envScene, 0.04);
+    const sunsetEnvRT = pmrem.fromScene(envScene, 0.03);
     raceScene.sunsetEnvTex = sunsetEnvRT.texture;
 
     raceScene.scene.environment = raceScene.dayEnvTex;
-    raceScene.scene.environmentIntensity = 0.50;
-    envSky.geometry.dispose();
-    envSky.material.dispose();
-    envGround.geometry.dispose();
-    envGround.material.dispose();
-    envSun.geometry.dispose();
-    envSun.material.dispose();
-    envSunGlow.geometry.dispose();
-    envSunGlow.material.dispose();
+    raceScene.scene.environmentIntensity = 0.95;
+    [envSky, envHorizon, envCloud1, envCloud2, envGround, envSun, envSunGlow].forEach((m) => {
+      m.geometry.dispose();
+      m.material.dispose();
+    });
     pmrem.dispose();
   } catch (err) {
     // Graceful fallback if PMREM unavailable on legacy WebGL
@@ -32096,15 +32375,15 @@ function bootTestDrive() {
   const SETTINGS_KEY = 'golden_rally_settings_v60';
   const isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
   const PRESETS = {
-    low:    { renderScale: 0.75, shadows: 'off',    drawDist: 'near',   vfxDensity: 0.4,  bloom: false, carDirt: false },
-    medium: { renderScale: 0.95, shadows: 'low',    drawDist: 'medium', vfxDensity: 0.75, bloom: false, carDirt: true  },
-    high:   { renderScale: 1.0,  shadows: 'medium', drawDist: 'medium', vfxDensity: 1.0,  bloom: !('ontouchstart' in window),  carDirt: true  },
-    ultra:  { renderScale: 1.5,  shadows: 'high',   drawDist: 'far',    vfxDensity: 1.0,  bloom: true,  carDirt: true  },
+    low:    { renderScale: 0.75, shadows: 'off',    drawDist: 'near',   vfxDensity: 0.4,  bloom: false, carDirt: false, autoDpr: true  },
+    medium: { renderScale: 1.0,  shadows: 'low',    drawDist: 'medium', vfxDensity: 0.75, bloom: false, carDirt: true,  autoDpr: true  },
+    high:   { renderScale: 1.25, shadows: 'medium', drawDist: 'medium', vfxDensity: 1.0,  bloom: true,  carDirt: true,  autoDpr: false },
+    ultra:  { renderScale: 1.5,  shadows: 'high',   drawDist: 'far',    vfxDensity: 1.0,  bloom: true,  carDirt: true,  autoDpr: false },
   };
   const DEFAULT_SETTINGS = {
     preset: isTouchDevice ? 'medium' : 'high',
     ...(isTouchDevice ? PRESETS.medium : PRESETS.high),
-    exposure: 102,
+    exposure: 105,
     volume: 85,
     autoGas: false,
     showFps: false,
@@ -32158,6 +32437,7 @@ function bootTestDrive() {
       renderer.setSize(w, h, false);
       if (composer) composer.setSize(w, h);
       if (bloomPass) bloomPass.resolution.set(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
+      if (smaaPass) { const pr = renderer.getPixelRatio(); smaaPass.setSize(Math.max(1, Math.floor(w * pr)), Math.max(1, Math.floor(h * pr))); }
     }
   };
   let _orientTimer = null;
@@ -32256,20 +32536,23 @@ function bootTestDrive() {
 
   function applySettings(save = true) {
     const scale = Math.max(0.5, Math.min(2.0, Number(settings.renderScale) || 1.0));
-    // On mobile, renderScale maps directly to effective DPR (capped at 1.25x) instead of multiplying 3x devicePixelRatio -> 1.65x!
-    const dpr = isTouchDevice
-      ? Math.min(scale, Math.min(window.devicePixelRatio || 1, 1.25))
-      : Math.min((window.devicePixelRatio || 1) * scale, 2.25);
     const autoOn = !!settings.autoDpr;
+    // Manual mode honors user's exact renderScale up to 2.0x on mobile (razor-sharp Ultra, zero forced downgrade!)
+    const dpr = isTouchDevice
+      ? Math.min(scale, Math.min(window.devicePixelRatio || 1, autoOn ? 1.25 : 2.0))
+      : Math.min((window.devicePixelRatio || 1) * scale, 2.25);
     const rng = DPR_RANGES[settings.dprRange] || DPR_RANGES['0.68-1.05'];
     if (typeof adaptiveQuality !== 'undefined' && adaptiveQuality) {
       adaptiveQuality.setEnabled(autoOn);
       if (autoOn && adaptiveQuality.setDprRange) {
+        if (adaptiveQuality.setVfxTier) adaptiveQuality.setVfxTier(null);
         adaptiveQuality.setDprRange(rng.min, rng.max);
         const effDpr = adaptiveQuality.currentDpr;
         renderer.setPixelRatio(effDpr);
         if (composer) composer.setPixelRatio(effDpr);
       } else {
+        const manualTier = settings.preset === 'low' ? 'low' : (settings.preset === 'medium' ? 'medium' : 'high');
+        if (adaptiveQuality.setVfxTier) adaptiveQuality.setVfxTier(manualTier);
         if (adaptiveQuality.lockDpr) adaptiveQuality.lockDpr(dpr);
         renderer.setPixelRatio(dpr);
         if (composer) composer.setPixelRatio(dpr);
@@ -32282,7 +32565,9 @@ function bootTestDrive() {
     renderer.setSize(w, h, false);
     if (composer) composer.setSize(w, h);
     if (bloomPass) bloomPass.resolution.set(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
+    if (smaaPass) { const pr = renderer.getPixelRatio(); smaaPass.setSize(Math.max(1, Math.floor(w * pr)), Math.max(1, Math.floor(h * pr))); }
 
+    renderer.shadowMap.type = settings.shadows === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     if (raceScene.setShadowQuality) raceScene.setShadowQuality(settings.shadows, renderer);
 
     const farMap = { near: 320, medium: 580, far: 950 };

@@ -8,6 +8,8 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { RallyRaceScene } from '../scenes/RallyRaceScene.js';
 import { RallyInputController } from '../input/RallyInputController.js';
 import { VEHICLE_CATALOG } from '../game/VehicleCatalog.js';
@@ -115,22 +117,70 @@ export function bootTestDrive() {
   const camera = new THREE.PerspectiveCamera(60, initSz.w / initSz.h, 0.2, 950);
   const raceScene = new RallyRaceScene({ stageId: 'canyon', carId: 'strada' });
 
-  // AAA Post-Processing Pipeline: Selective HDR UnrealBloomPass + Filmic OutputPass!
+  // Next-Gen Post-Processing Pipeline: Selective HDR Bloom + Filmic Color Grading & Vignette + OutputPass + SMAA!
   let composer = null;
   let bloomPass = null;
+  let smaaPass = null;
+  let gradePass = null;
   try {
+    const initDpr = Math.min(window.devicePixelRatio || 1, maxDpr);
     composer = new EffectComposer(renderer);
-    composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
+    composer.setPixelRatio(initDpr);
     composer.setSize(initSz.w, initSz.h);
     composer.addPass(new RenderPass(raceScene.scene, camera));
     bloomPass = new UnrealBloomPass(
       new THREE.Vector2(Math.max(1, Math.floor(initSz.w * 0.5)), Math.max(1, Math.floor(initSz.h * 0.5))),
-      0.28, // crisp selective glow strength for sunlit countryside
-      0.50, // soft golden halo radius
-      0.88  // high threshold so ONLY sun, taillights, flames & clearcoat specular glints bloom!
+      0.30, // warm cinematic golden sunlight & clearcoat bloom
+      0.58, // soft painterly halo radius
+      0.80  // selective threshold for sun, clearcoat glints, puddles & lamps
     );
     composer.addPass(bloomPass);
+    // Stylized Filmic Color Grading (warm sunlit highlights, cool shadows, vibrance lift & subtle vignette)
+    gradePass = new ShaderPass({
+      uniforms: {
+        tDiffuse: { value: null },
+        uContrast: { value: 1.07 },
+        uSaturation: { value: 1.13 },
+        uVignette: { value: 0.20 },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        precision mediump float;
+        uniform sampler2D tDiffuse;
+        uniform float uContrast;
+        uniform float uSaturation;
+        uniform float uVignette;
+        varying vec2 vUv;
+        void main() {
+          vec4 tex = texture2D(tDiffuse, vUv);
+          vec3 col = tex.rgb;
+          // Subtle split-tone: warm sunlit highlights + cool deep shadows
+          float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+          vec3 shadowTint = vec3(0.95, 0.98, 1.04);
+          vec3 highTint = vec3(1.03, 1.01, 0.96);
+          col *= mix(shadowTint, highTint, smoothstep(0.18, 0.82, lum));
+          // Filmic vibrance / saturation lift
+          col = mix(vec3(lum), col, uSaturation);
+          // Gentle S-curve contrast around mid-grey
+          col = max(vec3(0.0), (col - 0.5) * uContrast + 0.5);
+          // Soft cinematic edge vignette
+          vec2 p = vUv * 2.0 - 1.0;
+          float vig = 1.0 - dot(p * vec2(0.75, 0.85), p * vec2(0.75, 0.85)) * uVignette;
+          col *= clamp(vig, 0.72, 1.0);
+          gl_FragColor = vec4(col, tex.a);
+        }
+      `,
+    });
+    composer.addPass(gradePass);
     composer.addPass(new OutputPass());
+    smaaPass = new SMAAPass(Math.max(1, Math.floor(initSz.w * initDpr)), Math.max(1, Math.floor(initSz.h * initDpr)));
+    composer.addPass(smaaPass);
   } catch (e) {
     composer = null;
   }
@@ -139,53 +189,73 @@ export function bootTestDrive() {
   try {
     const pmrem = new THREE.PMREMGenerator(renderer);
     const envScene = new THREE.Scene();
-    envScene.background = new THREE.Color(0x63c5ff);
+    envScene.background = new THREE.Color(0x2890f0);
     const envSky = new THREE.Mesh(
-      new THREE.SphereGeometry(20, 16, 12),
-      new THREE.MeshBasicMaterial({ color: 0x9cdbff, side: THREE.BackSide })
+      new THREE.SphereGeometry(22, 20, 14),
+      new THREE.MeshBasicMaterial({ color: 0x52b6ff, side: THREE.BackSide })
     );
     envScene.add(envSky);
+    // Bright sunlit horizon band for crisp horizontal reflections across car fenders & windows
+    const envHorizon = new THREE.Mesh(
+      new THREE.CylinderGeometry(19, 19, 6.5, 24, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0xfff0c8, side: THREE.BackSide })
+    );
+    envHorizon.position.y = 1.0;
+    envScene.add(envHorizon);
+    // Overhead cloud light-strips for dynamic paint clearcoat highlights
+    const envCloud1 = new THREE.Mesh(
+      new THREE.PlaneGeometry(20, 5.5),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide })
+    );
+    envCloud1.position.set(-4, 13, 2);
+    envCloud1.rotation.x = Math.PI / 2;
+    envScene.add(envCloud1);
+    const envCloud2 = new THREE.Mesh(
+      new THREE.PlaneGeometry(14, 4.0),
+      new THREE.MeshBasicMaterial({ color: 0xf4f9ff, side: THREE.DoubleSide })
+    );
+    envCloud2.position.set(7, 11, -6);
+    envCloud2.rotation.set(Math.PI / 2, 0, 0.55);
+    envScene.add(envCloud2);
     const envGround = new THREE.Mesh(
-      new THREE.PlaneGeometry(40, 40),
-      new THREE.MeshBasicMaterial({ color: 0x4ca63c })
+      new THREE.PlaneGeometry(44, 44),
+      new THREE.MeshBasicMaterial({ color: 0x6a8238 })
     );
     envGround.rotation.x = -Math.PI / 2;
     envGround.position.y = -4;
     envScene.add(envGround);
-    const envSun = new THREE.Mesh(
-      new THREE.SphereGeometry(3.2, 12, 10),
-      new THREE.MeshBasicMaterial({ color: 0xffffff })
-    );
-    envSun.position.set(11, 8, -7);
+    const envSunMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 2.8, 2.0) });
+    const envSun = new THREE.Mesh(new THREE.SphereGeometry(3.4, 14, 12), envSunMat);
+    envSun.position.set(12, 7.5, -8);
     envScene.add(envSun);
     const envSunGlow = new THREE.Mesh(
-      new THREE.SphereGeometry(5.5, 12, 10),
-      new THREE.MeshBasicMaterial({ color: 0xffd27d, transparent: true, opacity: 0.65 })
+      new THREE.SphereGeometry(6.8, 14, 12),
+      new THREE.MeshBasicMaterial({ color: 0xffe090, transparent: true, opacity: 0.72 })
     );
-    envSunGlow.position.set(11, 8, -7);
+    envSunGlow.position.set(12, 7.5, -8);
     envScene.add(envSunGlow);
-    const dayEnvRT = pmrem.fromScene(envScene, 0.04);
+    const dayEnvRT = pmrem.fromScene(envScene, 0.03);
     raceScene.dayEnvTex = dayEnvRT.texture;
-    // Build fiery violet-orange Sunset IBL environment map for real sunset reflections on car paint & glass!
-    envScene.background = new THREE.Color(0x522546);
-    envSky.material.color.setHex(0xb84a39);
-    envGround.material.color.setHex(0x7a2e1f);
-    envSun.position.set(12, 4.5, 8);
-    envSunGlow.position.set(12, 4.5, 8);
+    // Build rich Golden Hour / Sunset IBL environment map for warm amber reflections on car paint & glass
+    envScene.background = new THREE.Color(0x3a1c48);
+    envSky.material.color.setHex(0xb84a52);
+    envHorizon.material.color.setHex(0xffb45c);
+    envCloud1.material.color.setHex(0xffd9a0);
+    envCloud2.material.color.setHex(0xff9e68);
+    envGround.material.color.setHex(0x6e3a20);
+    envSunMat.color.setRGB(3.6, 2.1, 1.0);
+    envSun.position.set(12, 4.2, 8);
+    envSunGlow.position.set(12, 4.2, 8);
     envSunGlow.material.color.setHex(0xff7b2e);
-    const sunsetEnvRT = pmrem.fromScene(envScene, 0.04);
+    const sunsetEnvRT = pmrem.fromScene(envScene, 0.03);
     raceScene.sunsetEnvTex = sunsetEnvRT.texture;
 
     raceScene.scene.environment = raceScene.dayEnvTex;
-    raceScene.scene.environmentIntensity = 0.50;
-    envSky.geometry.dispose();
-    envSky.material.dispose();
-    envGround.geometry.dispose();
-    envGround.material.dispose();
-    envSun.geometry.dispose();
-    envSun.material.dispose();
-    envSunGlow.geometry.dispose();
-    envSunGlow.material.dispose();
+    raceScene.scene.environmentIntensity = 0.95;
+    [envSky, envHorizon, envCloud1, envCloud2, envGround, envSun, envSunGlow].forEach((m) => {
+      m.geometry.dispose();
+      m.material.dispose();
+    });
     pmrem.dispose();
   } catch (err) {
     // Graceful fallback if PMREM unavailable on legacy WebGL
@@ -455,15 +525,15 @@ export function bootTestDrive() {
   const SETTINGS_KEY = 'golden_rally_settings_v60';
   const isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
   const PRESETS = {
-    low:    { renderScale: 0.75, shadows: 'off',    drawDist: 'near',   vfxDensity: 0.4,  bloom: false, carDirt: false },
-    medium: { renderScale: 0.95, shadows: 'low',    drawDist: 'medium', vfxDensity: 0.75, bloom: false, carDirt: true  },
-    high:   { renderScale: 1.0,  shadows: 'medium', drawDist: 'medium', vfxDensity: 1.0,  bloom: !('ontouchstart' in window),  carDirt: true  },
-    ultra:  { renderScale: 1.5,  shadows: 'high',   drawDist: 'far',    vfxDensity: 1.0,  bloom: true,  carDirt: true  },
+    low:    { renderScale: 0.75, shadows: 'off',    drawDist: 'near',   vfxDensity: 0.4,  bloom: false, carDirt: false, autoDpr: true  },
+    medium: { renderScale: 1.0,  shadows: 'low',    drawDist: 'medium', vfxDensity: 0.75, bloom: false, carDirt: true,  autoDpr: true  },
+    high:   { renderScale: 1.25, shadows: 'medium', drawDist: 'medium', vfxDensity: 1.0,  bloom: true,  carDirt: true,  autoDpr: false },
+    ultra:  { renderScale: 1.5,  shadows: 'high',   drawDist: 'far',    vfxDensity: 1.0,  bloom: true,  carDirt: true,  autoDpr: false },
   };
   const DEFAULT_SETTINGS = {
     preset: isTouchDevice ? 'medium' : 'high',
     ...(isTouchDevice ? PRESETS.medium : PRESETS.high),
-    exposure: 102,
+    exposure: 105,
     volume: 85,
     autoGas: false,
     showFps: false,
@@ -517,6 +587,7 @@ export function bootTestDrive() {
       renderer.setSize(w, h, false);
       if (composer) composer.setSize(w, h);
       if (bloomPass) bloomPass.resolution.set(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
+      if (smaaPass) { const pr = renderer.getPixelRatio(); smaaPass.setSize(Math.max(1, Math.floor(w * pr)), Math.max(1, Math.floor(h * pr))); }
     }
   };
   let _orientTimer = null;
@@ -615,20 +686,23 @@ export function bootTestDrive() {
 
   function applySettings(save = true) {
     const scale = Math.max(0.5, Math.min(2.0, Number(settings.renderScale) || 1.0));
-    // On mobile, renderScale maps directly to effective DPR (capped at 1.25x) instead of multiplying 3x devicePixelRatio -> 1.65x!
-    const dpr = isTouchDevice
-      ? Math.min(scale, Math.min(window.devicePixelRatio || 1, 1.25))
-      : Math.min((window.devicePixelRatio || 1) * scale, 2.25);
     const autoOn = !!settings.autoDpr;
+    // Manual mode honors user's exact renderScale up to 2.0x on mobile (razor-sharp Ultra, zero forced downgrade!)
+    const dpr = isTouchDevice
+      ? Math.min(scale, Math.min(window.devicePixelRatio || 1, autoOn ? 1.25 : 2.0))
+      : Math.min((window.devicePixelRatio || 1) * scale, 2.25);
     const rng = DPR_RANGES[settings.dprRange] || DPR_RANGES['0.68-1.05'];
     if (typeof adaptiveQuality !== 'undefined' && adaptiveQuality) {
       adaptiveQuality.setEnabled(autoOn);
       if (autoOn && adaptiveQuality.setDprRange) {
+        if (adaptiveQuality.setVfxTier) adaptiveQuality.setVfxTier(null);
         adaptiveQuality.setDprRange(rng.min, rng.max);
         const effDpr = adaptiveQuality.currentDpr;
         renderer.setPixelRatio(effDpr);
         if (composer) composer.setPixelRatio(effDpr);
       } else {
+        const manualTier = settings.preset === 'low' ? 'low' : (settings.preset === 'medium' ? 'medium' : 'high');
+        if (adaptiveQuality.setVfxTier) adaptiveQuality.setVfxTier(manualTier);
         if (adaptiveQuality.lockDpr) adaptiveQuality.lockDpr(dpr);
         renderer.setPixelRatio(dpr);
         if (composer) composer.setPixelRatio(dpr);
@@ -641,7 +715,9 @@ export function bootTestDrive() {
     renderer.setSize(w, h, false);
     if (composer) composer.setSize(w, h);
     if (bloomPass) bloomPass.resolution.set(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
+    if (smaaPass) { const pr = renderer.getPixelRatio(); smaaPass.setSize(Math.max(1, Math.floor(w * pr)), Math.max(1, Math.floor(h * pr))); }
 
+    renderer.shadowMap.type = settings.shadows === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     if (raceScene.setShadowQuality) raceScene.setShadowQuality(settings.shadows, renderer);
 
     const farMap = { near: 320, medium: 580, far: 950 };

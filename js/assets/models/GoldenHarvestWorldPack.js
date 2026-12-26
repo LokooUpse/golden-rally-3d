@@ -74,14 +74,14 @@ export const WORLD_ATMO_PRESETS = {
     midSky: '#5cc4ff',
     horizon: '#fff3cc',
     sunColor: '#fff9d6',
-    sunDir: [0.48, 0.62, -0.52],
+    sunDir: [0.58, 0.44, -0.52],
     starAmount: 0.0,
-    celBandMix: 0.28,
+    celBandMix: 0.14,
     cloudTop: 0xffffff,
-    cloudBottom: 0xbfe2fa,
+    cloudBottom: 0xa6d2f5,
     cloudInk: 0x334d69,
-    roadSkyReflect: 0xbce0ff,
-    roadSunSpec: 0xfff4d4,
+    roadSkyReflect: 0x6ec6ff,
+    roadSunSpec: 0xfff5cc,
     atmoNear: 0xcce3f5,
     atmoFar: 0x9ec6e8,
     atmoSun: 0xfff0c8,
@@ -356,12 +356,12 @@ let _cachedToonGradientMap = null;
 export function createToonGradientMap() {
   if (_cachedToonGradientMap) return _cachedToonGradientMap;
   const data = new Uint8Array([
-    114, 118, 126, 255,
-    152, 154, 158, 255,
-    188, 188, 186, 255,
-    218, 217, 212, 255,
-    240, 239, 234, 255,
-    255, 255, 252, 255,
+     74,  84, 104, 255,
+    118, 126, 140, 255,
+    168, 170, 172, 255,
+    212, 210, 202, 255,
+    240, 238, 226, 255,
+    255, 254, 246, 255,
   ]);
   const tex = new THREE.DataTexture(data, 6, 1, THREE.RGBAFormat);
   tex.minFilter = THREE.NearestFilter;
@@ -440,8 +440,17 @@ export function createGoldenHarvestSkyDome() {
         float rayCone = smoothstep(0.68, 0.96, cosT) * (1.0 - smoothstep(0.986, 0.996, cosT));
         float beams = rayPat * rayCone * smoothstep(-0.02, 0.14, d.y) * 0.30;
 
-        float halo = smoothstep(0.88, 0.992, cosT) * 0.32 + pow(cosT, 10.0) * 0.24;
-        float disc = smoothstep(0.9945, 0.9972, cosT) * 1.48;
+        // Soft painterly high-altitude cirrus wisps painted seamlessly across the sky dome
+        if (h > 0.06) {
+          vec2 cUv = d.xz / (h + 0.28);
+          float w1 = sin(cUv.x * 1.4 + uTime * 0.015 + sin(cUv.y * 1.9) * 0.7) * 0.5 + 0.5;
+          float w2 = cos(cUv.y * 2.6 - uTime * 0.01 + cos(cUv.x * 2.2) * 0.6) * 0.5 + 0.5;
+          float cirrus = smoothstep(0.56, 0.92, w1 * 0.58 + w2 * 0.42) * smoothstep(0.06, 0.26, h) * (1.0 - smoothstep(0.55, 0.92, h));
+          vec3 cirrusCol = mix(vec3(1.0, 0.98, 0.94), uSunColor, 0.30 + 0.35 * cosT);
+          col = mix(col, cirrusCol, cirrus * 0.24);
+        }
+        float halo = smoothstep(0.86, 0.992, cosT) * 0.40 + pow(cosT, 8.0) * 0.28;
+        float disc = smoothstep(0.9935, 0.9968, cosT) * 1.65;
         col += uSunColor * (halo + disc + beams) * sunUp;
 
         // Crisp stylized twinkling twilight stars in upper sky dome
@@ -496,19 +505,19 @@ export function createGoldenHarvestClouds() {
   const clouds = [];
   for (let i = 0; i < 18; i++) {
     const cGrp = new THREE.Group();
-    const puffs = 3 + (i % 3);
+    const puffs = 5 + (i % 3);
     for (let p = 0; p < puffs; p++) {
-      const s = 4.6 + ((i + p) % 3) * 1.9;
-      const px = (p - (puffs - 1) * 0.5) * 5.2;
-      const py = (p % 2) * 1.25;
-      const pz = (((p * 17) % 3) - 1) * 1.7;
+      const tSpan = (p / Math.max(1, puffs - 1)) * 2.0 - 1.0; // -1..+1
+      const arch = 1.0 - tSpan * tSpan * 0.65; // taller cumulus dome in center, tapered wings
+      const s = (4.2 + ((i + p * 2) % 3) * 1.6) * (0.72 + 0.42 * arch);
+      const px = tSpan * (puffs * 2.8);
+      const py = arch * 2.4 + ((p % 2) * 0.55);
+      const pz = (((p * 13 + i) % 5) - 2) * 1.4;
 
       const m = new THREE.Mesh(puffGeo, cloudMat);
-      m.scale.set(s * 1.32, s * 0.76, s);
+      m.scale.set(s * 1.55, s * (0.58 + 0.24 * arch), s * 1.15);
       m.position.set(px, py, pz);
       cGrp.add(m);
-
-      // Removed jagged 1px BackSide ink outline on distant clouds for clean sky + half the draw calls
     }
     const ang = (i / 18) * Math.PI * 2 + 0.15;
     const rad = 110 + (i % 4) * 78;

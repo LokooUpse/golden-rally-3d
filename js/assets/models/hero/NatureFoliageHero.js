@@ -12,6 +12,74 @@ import * as THREE from 'three';
 
 const _fallbackMatCache = new WeakMap();
 let _fallbackGradMap = null;
+let _leafCardTex = null;
+
+function getPainterlyLeafCardTexture() {
+  if (_leafCardTex) return _leafCardTex;
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+  ctx.clearRect(0, 0, 256, 256);
+  // Hand-painted Ghibli leaf cluster silhouette (organic overlapping soft brush leaves, crisp alphaTest edges)
+  const leaves = [
+    [128, 128, 56, 48, 0.0, 0.95],
+    [82, 118, 44, 34, -0.4, 0.88],
+    [174, 116, 44, 34, 0.4, 0.92],
+    [128, 76, 46, 36, 0.1, 1.0],
+    [92, 82, 36, 28, -0.6, 0.96],
+    [164, 82, 36, 28, 0.6, 0.98],
+    [72, 152, 38, 30, -0.8, 0.80],
+    [184, 150, 38, 30, 0.75, 0.82],
+    [128, 174, 46, 34, 0.05, 0.78],
+    [102, 172, 32, 26, -0.3, 0.76],
+    [154, 170, 32, 26, 0.3, 0.78],
+    [54, 126, 28, 22, -0.9, 0.84],
+    [202, 124, 28, 22, 0.9, 0.86],
+    [128, 48, 32, 24, 0.0, 1.0],
+  ];
+  for (const [cx, cy, rx, ry, rot, bright] of leaves) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(rot);
+    const v = Math.round(215 + bright * 40);
+    const g = Math.round(220 + bright * 35);
+    const b = Math.round(205 + bright * 38);
+    ctx.fillStyle = `rgba(${v},${g},${b},1.0)`;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Subtle painted leaf vein highlight
+    ctx.fillStyle = 'rgba(255,255,240,0.22)';
+    ctx.beginPath();
+    ctx.ellipse(-rx * 0.14, -ry * 0.18, rx * 0.55, ry * 0.42, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  tex.userData.shared = true;
+  _leafCardTex = tex;
+  return tex;
+}
+
+function patchGhibliFoliageShader(mat) {
+  mat.customProgramCacheKey = () => 'ghr-ghibli-foliage-v1';
+  mat.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <tonemapping_fragment>', `
+        // Warm yellow-green Ghibli Subsurface Scattering (SSS) backlight + sunlit rim glow
+        vec3 _gN = normalize(vNormal);
+        vec3 _gV = normalize(vViewPosition);
+        float _gRim = pow(clamp(1.0 - abs(dot(_gN, _gV)), 0.0, 1.0), 2.4);
+        vec3 _gSss = vec3(0.28, 0.38, 0.08) * _gRim * 0.42;
+        gl_FragColor.rgb += _gSss;
+        #include <tonemapping_fragment>`);
+  };
+  return mat;
+}
 
 function getGradMap(helpers) {
   if (helpers && helpers.gradMap) return helpers.gradMap;
@@ -43,24 +111,36 @@ function getHeroMats(helpers) {
     ? helpers.patchAerialHaze
     : (m) => m;
 
+  const leafCardTex = getPainterlyLeafCardTexture();
   cached = {
     ink: new THREE.MeshBasicMaterial({ color: 0x1e140c, side: THREE.BackSide, visible: false }),
-    barkVert: new THREE.MeshToonMaterial({
+    barkVert: new THREE.MeshStandardMaterial({
       color: 0xffffff,
       vertexColors: true,
-      gradientMap: gradMap,
+      roughness: 0.92,
+      metalness: 0.0,
+      envMapIntensity: 0.35,
     }),
-    crownVert: new THREE.MeshToonMaterial({
+    crownVert: patchGhibliFoliageShader(new THREE.MeshStandardMaterial({
       color: 0xffffff,
       vertexColors: true,
-      gradientMap: gradMap,
-    }),
-    bushVert: new THREE.MeshToonMaterial({
+      map: leafCardTex,
+      alphaTest: 0.42,
+      side: THREE.DoubleSide,
+      roughness: 0.78,
+      metalness: 0.0,
+      envMapIntensity: 0.55,
+    })),
+    bushVert: patchGhibliFoliageShader(new THREE.MeshStandardMaterial({
       color: 0xffffff,
       vertexColors: true,
-      map: (ext.bushGreen && ext.bushGreen.map) ? ext.bushGreen.map : null,
-      gradientMap: gradMap,
-    }),
+      map: leafCardTex,
+      alphaTest: 0.42,
+      side: THREE.DoubleSide,
+      roughness: 0.80,
+      metalness: 0.0,
+      envMapIntensity: 0.50,
+    })),
     budVert: new THREE.MeshToonMaterial({
       color: 0xffffff,
       gradientMap: gradMap,
@@ -91,20 +171,26 @@ function getHeroMats(helpers) {
       color: 0xffffff,
       gradientMap: gradMap,
     }),
-    hillsMat: patchHaze(new THREE.MeshToonMaterial({
+    hillsMat: patchHaze(new THREE.MeshStandardMaterial({
       color: 0xffffff,
       vertexColors: true,
-      gradientMap: gradMap,
+      roughness: 0.94,
+      metalness: 0.0,
+      envMapIntensity: 0.35,
     })),
-    nearRidgeMat: patchHaze(new THREE.MeshToonMaterial({
+    nearRidgeMat: patchHaze(new THREE.MeshStandardMaterial({
       color: 0xffffff,
       vertexColors: true,
-      gradientMap: gradMap,
+      roughness: 0.95,
+      metalness: 0.0,
+      envMapIntensity: 0.30,
     })),
-    farRidgeMat: patchHaze(new THREE.MeshToonMaterial({
+    farRidgeMat: patchHaze(new THREE.MeshStandardMaterial({
       color: 0xffffff,
       vertexColors: true,
-      gradientMap: gradMap,
+      roughness: 0.96,
+      metalness: 0.0,
+      envMapIntensity: 0.25,
     })),
   };
 
@@ -267,7 +353,8 @@ function buildTreeTrunkHeroGeo() {
 
 function buildTreeCrownHeroGeo() {
   const chunks = { positions: [], normals: [], uvs: [], colors: [] };
-  const baseLobe = new THREE.DodecahedronGeometry(1.0, 0);
+  const baseLobe = new THREE.IcosahedronGeometry(1.0, 1);
+  baseLobe.computeVertexNormals();
   const mat4 = new THREE.Matrix4();
   const quat = new THREE.Quaternion();
   const pos = new THREE.Vector3();
@@ -275,18 +362,30 @@ function buildTreeCrownHeroGeo() {
   const euler = new THREE.Euler();
 
   const lobes = [
-    { x: -1.18, y: 3.72, z: 0.62,  sx: 1.72, sy: 1.18, sz: 1.62, ry: 0.4, cBot: 0x224f27, cTop: 0x3b7c34 },
-    { x:  1.12, y: 3.84, z: -0.58, sx: 1.78, sy: 1.22, sz: 1.68, ry: 1.9, cBot: 0x255429, cTop: 0x418636 },
-    { x: -0.55, y: 4.82, z: -0.45, sx: 1.92, sy: 1.44, sz: 1.80, ry: 1.1, cBot: 0x3e8c32, cTop: 0x7ac242 },
-    { x:  0.88, y: 4.68, z:  0.64, sx: 1.64, sy: 1.32, sz: 1.58, ry: 2.7, cBot: 0x469635, cTop: 0x98cc44 },
-    { x:  0.28, y: 5.88, z: -0.14, sx: 1.68, sy: 1.26, sz: 1.56, ry: 0.8, cBot: 0xd9a838, cTop: 0xffe478 },
+    // Deep cool-emerald lower canopy skirt
+    { x: -1.35, y: 3.65, z:  0.75, sx: 1.68, sy: 1.12, sz: 1.58, ry: 0.4, cBot: 0x1b4626, cTop: 0x367a32 },
+    { x:  1.32, y: 3.74, z: -0.68, sx: 1.72, sy: 1.16, sz: 1.62, ry: 1.9, cBot: 0x1e4c28, cTop: 0x3d8435 },
+    { x:  0.15, y: 3.68, z:  1.25, sx: 1.52, sy: 1.06, sz: 1.44, ry: 3.1, cBot: 0x1e4a27, cTop: 0x3e8234 },
+    { x: -0.22, y: 3.78, z: -1.22, sx: 1.56, sy: 1.08, sz: 1.48, ry: 4.4, cBot: 0x1c4826, cTop: 0x3a7e33 },
+    // Lush mid-crown overlapping foliage puffs
+    { x: -0.78, y: 4.78, z: -0.42, sx: 1.88, sy: 1.38, sz: 1.76, ry: 1.1, cBot: 0x327c2e, cTop: 0x76c23e },
+    { x:  0.96, y: 4.68, z:  0.66, sx: 1.70, sy: 1.28, sz: 1.60, ry: 2.7, cBot: 0x3c8a32, cTop: 0x92cc42 },
+    { x: -0.18, y: 4.92, z:  0.86, sx: 1.54, sy: 1.22, sz: 1.48, ry: 5.0, cBot: 0x3e8c32, cTop: 0x8cc840 },
+    // Warm sunlit golden-harvest crown crest
+    { x:  0.42, y: 5.76, z: -0.22, sx: 1.64, sy: 1.22, sz: 1.54, ry: 0.8, cBot: 0xc29e34, cTop: 0xffe26a },
+    { x: -0.58, y: 5.54, z:  0.24, sx: 1.34, sy: 1.04, sz: 1.28, ry: 2.2, cBot: 0x76b83c, cTop: 0xe6d454 },
   ];
 
+  // Pin core UVs to opaque center (0.5, 0.5) so alphaTest keeps core solid while outer cards show painted leaf edges!
+  const coreUv = baseLobe.attributes.uv;
+  if (coreUv) {
+    for (let u = 0; u < coreUv.count; u++) coreUv.setXY(u, 0.5, 0.5);
+  }
   for (const lb of lobes) {
     pos.set(lb.x, lb.y, lb.z);
     euler.set(0.08, lb.ry, -0.06);
     quat.setFromEuler(euler);
-    scl.set(lb.sx, lb.sy, lb.sz);
+    scl.set(lb.sx * 0.86, lb.sy * 0.86, lb.sz * 0.86);
     mat4.compose(pos, quat, scl);
     pushGeoChunks(
       chunks,
@@ -298,13 +397,59 @@ function buildTreeCrownHeroGeo() {
       lb.y + lb.sy
     );
   }
+  // 44 Painterly Ghibli Leaf Cards wrapped around the canopy with spherical puff normals!
+  const cardGeo = new THREE.PlaneGeometry(1.95, 1.95);
+  const cBaseCol = new THREE.Color(0x1f5228);
+  const cMidCol = new THREE.Color(0x469836);
+  const cTopCol = new THREE.Color(0xffe066);
+  const tmpC = new THREE.Color();
+  const cCenter = new THREE.Vector3(0, 4.55, 0);
+  const cardDir = new THREE.Vector3();
+  const cardUp = new THREE.Vector3(0, 1, 0);
+  const lookM = new THREE.Matrix4();
+  for (let k = 0; k < 44; k++) {
+    const lb = lobes[k % lobes.length];
+    const phi = ((k * 2.39996) % (Math.PI * 2));
+    const elev = -0.35 + ((k * 0.37) % 1.0) * 1.15;
+    const rad = 0.88 + (k % 3) * 0.14;
+    const cx = lb.x + Math.cos(phi) * Math.cos(elev) * lb.sx * rad;
+    const cy = lb.y + Math.sin(elev) * lb.sy * rad;
+    const cz = lb.z + Math.sin(phi) * Math.cos(elev) * lb.sz * rad;
+    cardDir.set(cx - cCenter.x, cy - cCenter.y, cz - cCenter.z).normalize();
+    pos.set(cx, cy, cz);
+    lookM.lookAt(pos, cCenter, cardUp);
+    quat.setFromRotationMatrix(lookM);
+    // Slight organic tilt so cards catch light naturally from all angles
+    euler.set(((k % 5) - 2) * 0.14, 0, ((k % 7) - 3) * 0.18);
+    quat.multiply(new THREE.Quaternion().setFromEuler(euler));
+    const cs = 0.82 + (k % 4) * 0.16;
+    scl.set(cs, cs, cs);
+    mat4.compose(pos, quat, scl);
+    const hT = Math.max(0, Math.min(1, (cy - 3.0) / 3.4));
+    if (hT < 0.55) tmpC.copy(cBaseCol).lerp(cMidCol, hT / 0.55);
+    else tmpC.copy(cMidCol).lerp(cTopCol, (hT - 0.55) / 0.45);
+    const startIdx = chunks.normals.length;
+    pushGeoChunks(chunks, cardGeo, mat4, tmpC);
+    // Puff normals: point card normals outward from canopy center so the whole tree shades as one cohesive painterly cloud!
+    for (let ni = startIdx; ni < chunks.normals.length; ni += 3) {
+      const nx = chunks.normals[ni] * 0.25 + cardDir.x * 0.75;
+      const ny = chunks.normals[ni + 1] * 0.25 + (cardDir.y * 0.75 + 0.18);
+      const nz = chunks.normals[ni + 2] * 0.25 + cardDir.z * 0.75;
+      const nLen = Math.hypot(nx, ny, nz) || 1;
+      chunks.normals[ni] = nx / nLen;
+      chunks.normals[ni + 1] = ny / nLen;
+      chunks.normals[ni + 2] = nz / nLen;
+    }
+  }
+  cardGeo.dispose();
   baseLobe.dispose();
   return finalizeChunks(chunks, false);
 }
 
 function buildBushClusterHeroGeo() {
   const chunks = { positions: [], normals: [], uvs: [], colors: [] };
-  const baseLobe = new THREE.DodecahedronGeometry(1.0, 0);
+  const baseLobe = new THREE.IcosahedronGeometry(1.0, 1);
+  baseLobe.computeVertexNormals();
   const mat4 = new THREE.Matrix4();
   const quat = new THREE.Quaternion();
   const pos = new THREE.Vector3();
@@ -319,11 +464,15 @@ function buildBushClusterHeroGeo() {
     { x:  0.14, y: 1.18, z: -0.06, sx: 0.66, sy: 0.48, sz: 0.62, ry: 0.9, cBot: 0x7ec242, cTop: 0xdce058 },
   ];
 
+  const bushUv = baseLobe.attributes.uv;
+  if (bushUv) {
+    for (let u = 0; u < bushUv.count; u++) bushUv.setXY(u, 0.5, 0.5);
+  }
   for (const lb of lobes) {
     pos.set(lb.x, lb.y, lb.z);
     euler.set(0, lb.ry, 0);
     quat.setFromEuler(euler);
-    scl.set(lb.sx, lb.sy, lb.sz);
+    scl.set(lb.sx * 0.88, lb.sy * 0.88, lb.sz * 0.88);
     mat4.compose(pos, quat, scl);
     pushGeoChunks(
       chunks,
@@ -335,6 +484,37 @@ function buildBushClusterHeroGeo() {
       lb.y + lb.sy
     );
   }
+  const bCard = new THREE.PlaneGeometry(1.05, 1.05);
+  const bCenter = new THREE.Vector3(0, 0.62, 0);
+  const bDir = new THREE.Vector3();
+  const bUp = new THREE.Vector3(0, 1, 0);
+  const bLook = new THREE.Matrix4();
+  const bBot = new THREE.Color(0x235a24);
+  const bTop = new THREE.Color(0x96d644);
+  const bMix = new THREE.Color();
+  for (let k = 0; k < 16; k++) {
+    const lb = lobes[k % lobes.length];
+    const phi = k * 2.39996;
+    const elev = 0.05 + (k % 4) * 0.25;
+    const cx = lb.x + Math.cos(phi) * lb.sx * 0.92;
+    const cy = Math.max(0.28, lb.y + Math.sin(elev) * lb.sy * 0.85);
+    const cz = lb.z + Math.sin(phi) * lb.sz * 0.92;
+    bDir.set(cx - bCenter.x, cy - bCenter.y, cz - bCenter.z).normalize();
+    pos.set(cx, cy, cz);
+    bLook.lookAt(pos, bCenter, bUp);
+    quat.setFromRotationMatrix(bLook);
+    scl.set(0.85 + (k % 3) * 0.14, 0.85 + (k % 3) * 0.14, 1);
+    mat4.compose(pos, quat, scl);
+    bMix.copy(bBot).lerp(bTop, Math.max(0, Math.min(1, (cy - 0.2) / 1.2)));
+    const st = chunks.normals.length;
+    pushGeoChunks(chunks, bCard, mat4, bMix);
+    for (let ni = st; ni < chunks.normals.length; ni += 3) {
+      chunks.normals[ni] = bDir.x;
+      chunks.normals[ni + 1] = Math.min(1, bDir.y + 0.25);
+      chunks.normals[ni + 2] = bDir.z;
+    }
+  }
+  bCard.dispose();
   baseLobe.dispose();
   return finalizeChunks(chunks, false);
 }
