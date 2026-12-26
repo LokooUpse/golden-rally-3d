@@ -405,21 +405,43 @@ function getDangerBoardTexture(THREE) {
   return tex;
 }
 
+
+let _sharedStageMats = null;
+function getSharedStageMats(THREE) {
+  if (_sharedStageMats) return _sharedStageMats;
+  _sharedStageMats = {
+    fiaTimber: new THREE.MeshStandardMaterial({ color: 0x7a5c3e, roughness: 0.88 }),
+    fiaStakeTop: new THREE.MeshStandardMaterial({ color: 0xd9221a, roughness: 0.58 }),
+    fiaIron: new THREE.MeshStandardMaterial({ color: 0x2c3038, metalness: 0.75, roughness: 0.42 }),
+    fiaBoard: new THREE.MeshStandardMaterial({ map: getDangerBoardTexture(THREE), roughness: 0.42 }),
+    tireBlack: new THREE.MeshStandardMaterial({ color: 0x222428, roughness: 0.90 }),
+    tireRed: new THREE.MeshStandardMaterial({ color: 0xcc241d, roughness: 0.74 }),
+    tireWhite: new THREE.MeshStandardMaterial({ color: 0xeae6dc, roughness: 0.78 }),
+    tireStrap: new THREE.MeshStandardMaterial({ color: 0x16181c, roughness: 0.84 }),
+    tireSteel: new THREE.MeshStandardMaterial({ color: 0x8e96a0, metalness: 0.78, roughness: 0.38 }),
+    tireTimber: new THREE.MeshStandardMaterial({ color: 0x6b5036, roughness: 0.90 }),
+    reflWhite: new THREE.MeshStandardMaterial({ color: 0xf2f0ea, roughness: 0.55 }),
+    reflBlack: new THREE.MeshStandardMaterial({ color: 0x1c1e22, roughness: 0.75 }),
+    reflRed: new THREE.MeshStandardMaterial({ color: 0xee241c, emissive: 0x99120c, emissiveIntensity: 0.45, roughness: 0.22 }),
+  };
+  return _sharedStageMats;
+}
+
 export function createFIASpectatorTape(THREE, points) {
   const g = new THREE.Group();
   g.name = 'FIAStageFenceUltra';
   if (!points || points.length < 2) return g;
 
-  const timberMat = new THREE.MeshStandardMaterial({ color: 0x7a5c3e, roughness: 0.88 });
-  const stakeTopMat = new THREE.MeshStandardMaterial({ color: 0xd9221a, roughness: 0.58 });
-  const ironMat = new THREE.MeshStandardMaterial({ color: 0x2c3038, metalness: 0.75, roughness: 0.42 });
+  const _SM = getSharedStageMats(THREE); const timberMat = _SM.fiaTimber;
+  const stakeTopMat = _SM.fiaStakeTop;
+  const ironMat = _SM.fiaIron;
   const tapeTex = getFIATapeTexture(THREE);
   const tapeMat = new THREE.MeshStandardMaterial({
     map: tapeTex,
     roughness: 0.42,
     side: THREE.DoubleSide
   });
-  const boardMat = new THREE.MeshStandardMaterial({ map: getDangerBoardTexture(THREE), roughness: 0.42 });
+  const boardMat = _SM.fiaBoard;
 
   const stakeGeo = new THREE.CylinderGeometry(0.036, 0.044, 1.22, 8);
   const capGeo = new THREE.CylinderGeometry(0.039, 0.039, 0.14, 8);
@@ -505,7 +527,7 @@ function buildTreadedTireGeo(THREE) {
     new THREE.Vector2(0.175,  0.0),
     new THREE.Vector2(0.18,  -0.115)
   ];
-  const geo = new THREE.LatheGeometry(pts, 22);
+  const geo = new THREE.LatheGeometry(pts, 10);
   // Add subtle 3D tread block ribs around outer perimeter
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
@@ -527,12 +549,12 @@ export function createRallyTireBarrier(THREE, count = 5) {
   const g = new THREE.Group();
   g.name = 'RallyTireBarrierUltra';
 
-  const dirtyBlackMat = new THREE.MeshStandardMaterial({ color: 0x222428, roughness: 0.90 });
-  const redPaintMat = new THREE.MeshStandardMaterial({ color: 0xcc241d, roughness: 0.74 });
-  const whitePaintMat = new THREE.MeshStandardMaterial({ color: 0xeae6dc, roughness: 0.78 });
-  const strapMat = new THREE.MeshStandardMaterial({ color: 0x16181c, roughness: 0.84 });
-  const steelMat = new THREE.MeshStandardMaterial({ color: 0x8e96a0, metalness: 0.78, roughness: 0.38 });
-  const timberMat = new THREE.MeshStandardMaterial({ color: 0x6b5036, roughness: 0.90 });
+  const _SM = getSharedStageMats(THREE); const dirtyBlackMat = _SM.tireBlack;
+  const redPaintMat = _SM.tireRed;
+  const whitePaintMat = _SM.tireWhite;
+  const strapMat = _SM.tireStrap;
+  const steelMat = _SM.tireSteel;
+  const timberMat = _SM.tireTimber;
 
   const tireGeo = buildTreadedTireGeo(THREE);
   const spacing = 0.70;
@@ -593,9 +615,9 @@ export function createRallyTireBarrier(THREE, count = 5) {
 export function createRoadsideReflectorPost(THREE) {
   const g = new THREE.Group();
   g.name = 'RoadsideReflectorPost';
-  const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf2f0ea, roughness: 0.55 });
-  const blackMat = new THREE.MeshStandardMaterial({ color: 0x1c1e22, roughness: 0.75 });
-  const redRefMat = new THREE.MeshStandardMaterial({ color: 0xee241c, emissive: 0x99120c, emissiveIntensity: 0.45, roughness: 0.22 });
+  const _SM = getSharedStageMats(THREE); const whiteMat = _SM.reflWhite;
+  const blackMat = _SM.reflBlack;
+  const redRefMat = _SM.reflRed;
 
   const post = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.88, 0.055), whiteMat);
   post.position.y = 0.44;

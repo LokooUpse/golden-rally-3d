@@ -114,15 +114,15 @@ function getMaterialMergeKey(mat) {
     THREE.Material && THREE.Material.prototype &&
     mat.customProgramCacheKey !== THREE.Material.prototype.customProgramCacheKey;
   const isCustomShader = !!(mat.isShaderMaterial || mat.isRawShaderMaterial || mat.uniforms);
-  const isEmissive = typeof mat.emissiveIntensity === 'number' && mat.emissiveIntensity > 0;
-
-  if (hasCustomCompile || hasCustomCacheKey || isCustomShader || isEmissive) {
+  // Fix: MeshStandardMaterial defaults to emissiveIntensity=1 even when emissive=0x000000!
+  // Only bypass batching for custom shaders/onBeforeCompile; include emissiveIntensity in the merge key instead.
+  if (hasCustomCompile || hasCustomCacheKey || isCustomShader) {
     return `unique:${mat.uuid}`;
   }
 
   const type = mat.type || (mat.constructor && mat.constructor.name) || 'Material';
   const colorHex = mat.color && typeof mat.color.getHexString === 'function' ? mat.color.getHexString() : 'none';
-  const emissiveHex = mat.emissive && typeof mat.emissive.getHexString === 'function' ? mat.emissive.getHexString() : 'none';
+  const emissiveHex = mat.emissive && typeof mat.emissive.getHexString === 'function' ? mat.emissive.getHexString() + ':' + (mat.emissiveIntensity ?? 1).toFixed(2) : 'none';
   const roughness = typeof mat.roughness === 'number' ? mat.roughness.toFixed(4) : '';
   const metalness = typeof mat.metalness === 'number' ? mat.metalness.toFixed(4) : '';
   const opacity = typeof mat.opacity === 'number' ? mat.opacity.toFixed(4) : '1';

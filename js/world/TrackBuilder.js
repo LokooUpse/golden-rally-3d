@@ -563,8 +563,8 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
   shoulderGeo.setAttribute('uv', new THREE.Float32BufferAttribute(shoulderUvs, 2));
   shoulderGeo.setIndex(shoulderIndices);
 
-  const roadTex = createUltraRallyRoadTextures(THREE, 1024);
-  const meadowUltraTex = createUltraMeadowTextures(THREE, 1024);
+  const roadTex = createUltraRallyRoadTextures(THREE, 512);
+  const meadowUltraTex = createUltraMeadowTextures(THREE, 512);
   const grassTex = meadowUltraTex.map;
   grassTex.repeat.set(64, 64);
   const grassNorm = meadowUltraTex.normalMap;
@@ -1060,7 +1060,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
         const dist = edge + 5.2 + rng() * 21.0;
         const tx = s.point.x + s.right.x * side * dist;
         const tz = s.point.z + s.right.z * side * dist;
-        if (isClearOfRoad(tx, tz, roadHalfW + 5.2) && isClearOfZones(tx, tz, 3.4)) {
+        if (treeSpots.length < 320 && isClearOfRoad(tx, tz, roadHalfW + 5.2) && isClearOfZones(tx, tz, 3.4)) {
           const ty = s.point.y + (side < 0 ? Math.min(3.5, (dist - edge) * 0.22) : -Math.min(2.2, (dist - edge) * 0.12));
           const sc = 1.02 + rng() * 0.58;
           treeSpots.push({ x: tx, y: ty, z: tz, s: sc, rot: rng() * Math.PI * 2 });
@@ -1070,7 +1070,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
           const bAng = rng() * Math.PI * 2;
           const btx = tx + Math.cos(bAng) * 2.15;
           const btz = tz + Math.sin(bAng) * 2.15;
-          if (isClearOfRoad(btx, btz, roadHalfW + 2.6) && isClearOfZones(btx, btz, 1.35, 'tree')) {
+          if (bushSpots.length < 260 && isClearOfRoad(btx, btz, roadHalfW + 2.6) && isClearOfZones(btx, btz, 1.35, 'tree')) {
             bushSpots.push({ x: btx, y: ty, z: btz, s: 0.78 + rng() * 0.45 });
             registerZone(btx, btz, 1.35, 'bush');
           }
@@ -1083,7 +1083,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
       const bDist = edge + 2.4 + rng() * 4.2;
       const bx = s.point.x + s.right.x * side * bDist;
       const bz = s.point.z + s.right.z * side * bDist;
-      if (isClearOfRoad(bx, bz, roadHalfW + 2.6) && isClearOfZones(bx, bz, 1.65)) {
+      if (bushSpots.length < 260 && isClearOfRoad(bx, bz, roadHalfW + 2.6) && isClearOfZones(bx, bz, 1.65)) {
         bushSpots.push({ x: bx, y: s.point.y + (side < 0 ? 0.25 : 0.0), z: bz, s: 0.8 + rng() * 0.45 });
         registerZone(bx, bz, 1.65, 'bush');
       }
@@ -1103,7 +1103,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
       }
     }
     // Lush Dense Golden Wheat Field Bays hugging BOTH sides (strictly clear of fences, barns, hay & trees!)
-    if (i % 2 === 0 && wheatSpots.length < 4400) {
+    if (i % 2 === 0 && wheatSpots.length < 550) {
       const sides = (Math.floor(i / 14) % 2 === 0) ? [-1, 1] : [(Math.floor(i / 14) % 3 === 0) ? 1 : -1];
       for (const side of sides) {
         const count = sides.length === 2 ? 9 : 14;
@@ -1186,7 +1186,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
     flushFiaTape();
 
     // Roadside Reflector Posts every ~6 samples along both shoulders
-    for (let i = 6; i < SAMPLE_COUNT - 6; i += 6) {
+    for (let i = 8; i < SAMPLE_COUNT - 8; i += 10) {
       const s = samples[i];
       for (const side of [-1, 1]) {
         const rx = s.point.x + s.right.x * side * (roadHalfW + 0.92);

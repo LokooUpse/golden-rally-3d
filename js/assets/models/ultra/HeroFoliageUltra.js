@@ -243,7 +243,7 @@ function createSmoothFoliageCluster(THREE, opts) {
   const group = new THREE.Group();
 
   // 1. Indexed SphereGeometry (guaranteed smooth welded normals — ZERO faceted triangles!)
-  const geo = new THREE.SphereGeometry(radius, 22, 16);
+  const geo = new THREE.SphereGeometry(radius, 7, 5);
   const pos = geo.attributes.position;
   const norm = geo.attributes.normal;
   const colors = new Float32Array(pos.count * 3);
@@ -731,8 +731,8 @@ export function createHeroBushUltra(THREE, options = {}) {
 
   // Sunlit countryside wildflower rosettes (5-petal daisy/buttercup clusters)
   if (withFlowers) {
-    const petalGeo = new THREE.SphereGeometry(0.022, 6, 5);
-    const centerGeo = new THREE.SphereGeometry(0.015, 6, 5);
+    const petalGeo = new THREE.OctahedronGeometry(0.042, 0);
+    const centerGeo = new THREE.OctahedronGeometry(0.022, 0);
     const yellowMat = new THREE.MeshStandardMaterial({ color: 0xfad83c, roughness: 0.52, emissive: 0x3a2800, emissiveIntensity: 0.14 });
     const creamMat = new THREE.MeshStandardMaterial({ color: 0xfff8e8, roughness: 0.52 });
     const orangeMat = new THREE.MeshStandardMaterial({ color: 0xd97414, roughness: 0.65 });
@@ -749,7 +749,7 @@ export function createHeroBushUltra(THREE, options = {}) {
       );
       fg.rotation.set((rnd() - 0.5) * 0.5, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.5);
       const pMat = i % 3 === 0 ? creamMat : yellowMat;
-      for (let p = 0; p < 5; p++) {
+      for (let p = 0; p < 1; p++) {
         const pa = (p / 5) * Math.PI * 2;
         const pet = new THREE.Mesh(petalGeo, pMat);
         pet.position.set(Math.cos(pa) * 0.024, 0, Math.sin(pa) * 0.024);

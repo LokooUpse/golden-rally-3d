@@ -273,7 +273,7 @@ function createBeveledBeamGeo(THREE, width, height, depth, radius = 0.022) {
 
   const geo = new THREE.ExtrudeGeometry(s, {
     depth,
-    bevelEnabled: true,
+    bevelEnabled: false,
     bevelThickness: r * 0.6,
     bevelSize: r * 0.5,
     bevelSegments: 2,
@@ -352,7 +352,7 @@ export function createHeroFenceSegmentUltra(THREE, options = {}) {
     // 2-3 small natural fieldstones nestled at base of post
     for (let k = 0; k < 3; k++) {
       const a = k * 2.1 + rnd() * 0.8;
-      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.065 + rnd() * 0.035, 1), mossStoneMat);
+      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.065 + rnd() * 0.035, 0), mossStoneMat);
       rock.position.set(Math.cos(a) * 0.18, 0.035, Math.sin(a) * 0.18);
       rock.scale.set(1.2, 0.65, 1.0);
       rock.rotation.y = rnd() * Math.PI;
@@ -382,7 +382,7 @@ export function createHeroFenceSegmentUltra(THREE, options = {}) {
     capPyr.castShadow = true;
     pg.add(capPyr);
 
-    const finialBall = new THREE.Mesh(new THREE.SphereGeometry(0.032, 10, 8), capMat);
+    const finialBall = new THREE.Mesh(new THREE.OctahedronGeometry(0.034, 0), capMat);
     finialBall.position.y = 1.43;
     pg.add(finialBall);
 
@@ -589,7 +589,7 @@ export function createHeroSunflowerUltra(THREE, options = {}) {
 // ===========================================================================
 export function createHeroWheatClusterUltra(THREE, options = {}) {
   const seed = options.seed ?? 33;
-  const count = options.stalks ?? 20;
+  const count = options.stalks ?? 6;
   const scale = options.scale ?? 1.0;
   const rnd = mulberry32(seed);
 
@@ -614,7 +614,7 @@ export function createHeroWheatClusterUltra(THREE, options = {}) {
     new THREE.Vector2(0.015,  0.10),
     new THREE.Vector2(0.003,  0.135)
   ];
-  const earGeo = new THREE.LatheGeometry(earProfile, 10);
+  const earGeo = new THREE.LatheGeometry(earProfile, 4);
 
   for (let i = 0; i < count; i++) {
     const a = rnd() * Math.PI * 2;
@@ -631,7 +631,7 @@ export function createHeroWheatClusterUltra(THREE, options = {}) {
       new THREE.Vector3(bx + dirX * lean * 0.3, h * 0.5, bz + dirZ * lean * 0.3),
       new THREE.Vector3(bx + dirX * lean, h, bz + dirZ * lean)
     ]);
-    const st = new THREE.Mesh(new THREE.TubeGeometry(curve, 6, 0.011, 5, false), stalkMat);
+    const st = new THREE.Mesh(new THREE.TubeGeometry(curve, 3, 0.015, 3, false), stalkMat);
     st.castShadow = true;
     root.add(st);
 

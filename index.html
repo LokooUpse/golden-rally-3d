@@ -9212,7 +9212,7 @@ function createBeveledBeamGeo(THREE, width, height, depth, radius = 0.022) {
 
   const geo = new THREE.ExtrudeGeometry(s, {
     depth,
-    bevelEnabled: true,
+    bevelEnabled: false,
     bevelThickness: r * 0.6,
     bevelSize: r * 0.5,
     bevelSegments: 2,
@@ -9291,7 +9291,7 @@ function createHeroFenceSegmentUltra(THREE, options = {}) {
     // 2-3 small natural fieldstones nestled at base of post
     for (let k = 0; k < 3; k++) {
       const a = k * 2.1 + rnd() * 0.8;
-      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.065 + rnd() * 0.035, 1), mossStoneMat);
+      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.065 + rnd() * 0.035, 0), mossStoneMat);
       rock.position.set(Math.cos(a) * 0.18, 0.035, Math.sin(a) * 0.18);
       rock.scale.set(1.2, 0.65, 1.0);
       rock.rotation.y = rnd() * Math.PI;
@@ -9321,7 +9321,7 @@ function createHeroFenceSegmentUltra(THREE, options = {}) {
     capPyr.castShadow = true;
     pg.add(capPyr);
 
-    const finialBall = new THREE.Mesh(new THREE.SphereGeometry(0.032, 10, 8), capMat);
+    const finialBall = new THREE.Mesh(new THREE.OctahedronGeometry(0.034, 0), capMat);
     finialBall.position.y = 1.43;
     pg.add(finialBall);
 
@@ -9528,7 +9528,7 @@ function createHeroSunflowerUltra(THREE, options = {}) {
 // ===========================================================================
 function createHeroWheatClusterUltra(THREE, options = {}) {
   const seed = options.seed ?? 33;
-  const count = options.stalks ?? 20;
+  const count = options.stalks ?? 6;
   const scale = options.scale ?? 1.0;
   const rnd = mulberry32(seed);
 
@@ -9553,7 +9553,7 @@ function createHeroWheatClusterUltra(THREE, options = {}) {
     new THREE.Vector2(0.015,  0.10),
     new THREE.Vector2(0.003,  0.135)
   ];
-  const earGeo = new THREE.LatheGeometry(earProfile, 10);
+  const earGeo = new THREE.LatheGeometry(earProfile, 4);
 
   for (let i = 0; i < count; i++) {
     const a = rnd() * Math.PI * 2;
@@ -9570,7 +9570,7 @@ function createHeroWheatClusterUltra(THREE, options = {}) {
       new THREE.Vector3(bx + dirX * lean * 0.3, h * 0.5, bz + dirZ * lean * 0.3),
       new THREE.Vector3(bx + dirX * lean, h, bz + dirZ * lean)
     ]);
-    const st = new THREE.Mesh(new THREE.TubeGeometry(curve, 6, 0.011, 5, false), stalkMat);
+    const st = new THREE.Mesh(new THREE.TubeGeometry(curve, 3, 0.015, 3, false), stalkMat);
     st.castShadow = true;
     root.add(st);
 
@@ -10070,21 +10070,43 @@ function getDangerBoardTexture(THREE) {
   return tex;
 }
 
+
+let _sharedStageMats = null;
+function getSharedStageMats(THREE) {
+  if (_sharedStageMats) return _sharedStageMats;
+  _sharedStageMats = {
+    fiaTimber: new THREE.MeshStandardMaterial({ color: 0x7a5c3e, roughness: 0.88 }),
+    fiaStakeTop: new THREE.MeshStandardMaterial({ color: 0xd9221a, roughness: 0.58 }),
+    fiaIron: new THREE.MeshStandardMaterial({ color: 0x2c3038, metalness: 0.75, roughness: 0.42 }),
+    fiaBoard: new THREE.MeshStandardMaterial({ map: getDangerBoardTexture(THREE), roughness: 0.42 }),
+    tireBlack: new THREE.MeshStandardMaterial({ color: 0x222428, roughness: 0.90 }),
+    tireRed: new THREE.MeshStandardMaterial({ color: 0xcc241d, roughness: 0.74 }),
+    tireWhite: new THREE.MeshStandardMaterial({ color: 0xeae6dc, roughness: 0.78 }),
+    tireStrap: new THREE.MeshStandardMaterial({ color: 0x16181c, roughness: 0.84 }),
+    tireSteel: new THREE.MeshStandardMaterial({ color: 0x8e96a0, metalness: 0.78, roughness: 0.38 }),
+    tireTimber: new THREE.MeshStandardMaterial({ color: 0x6b5036, roughness: 0.90 }),
+    reflWhite: new THREE.MeshStandardMaterial({ color: 0xf2f0ea, roughness: 0.55 }),
+    reflBlack: new THREE.MeshStandardMaterial({ color: 0x1c1e22, roughness: 0.75 }),
+    reflRed: new THREE.MeshStandardMaterial({ color: 0xee241c, emissive: 0x99120c, emissiveIntensity: 0.45, roughness: 0.22 }),
+  };
+  return _sharedStageMats;
+}
+
 function createFIASpectatorTape(THREE, points) {
   const g = new THREE.Group();
   g.name = 'FIAStageFenceUltra';
   if (!points || points.length < 2) return g;
 
-  const timberMat = new THREE.MeshStandardMaterial({ color: 0x7a5c3e, roughness: 0.88 });
-  const stakeTopMat = new THREE.MeshStandardMaterial({ color: 0xd9221a, roughness: 0.58 });
-  const ironMat = new THREE.MeshStandardMaterial({ color: 0x2c3038, metalness: 0.75, roughness: 0.42 });
+  const _SM = getSharedStageMats(THREE); const timberMat = _SM.fiaTimber;
+  const stakeTopMat = _SM.fiaStakeTop;
+  const ironMat = _SM.fiaIron;
   const tapeTex = getFIATapeTexture(THREE);
   const tapeMat = new THREE.MeshStandardMaterial({
     map: tapeTex,
     roughness: 0.42,
     side: THREE.DoubleSide
   });
-  const boardMat = new THREE.MeshStandardMaterial({ map: getDangerBoardTexture(THREE), roughness: 0.42 });
+  const boardMat = _SM.fiaBoard;
 
   const stakeGeo = new THREE.CylinderGeometry(0.036, 0.044, 1.22, 8);
   const capGeo = new THREE.CylinderGeometry(0.039, 0.039, 0.14, 8);
@@ -10170,7 +10192,7 @@ function buildTreadedTireGeo(THREE) {
     new THREE.Vector2(0.175,  0.0),
     new THREE.Vector2(0.18,  -0.115)
   ];
-  const geo = new THREE.LatheGeometry(pts, 22);
+  const geo = new THREE.LatheGeometry(pts, 10);
   // Add subtle 3D tread block ribs around outer perimeter
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
@@ -10192,12 +10214,12 @@ function createRallyTireBarrier(THREE, count = 5) {
   const g = new THREE.Group();
   g.name = 'RallyTireBarrierUltra';
 
-  const dirtyBlackMat = new THREE.MeshStandardMaterial({ color: 0x222428, roughness: 0.90 });
-  const redPaintMat = new THREE.MeshStandardMaterial({ color: 0xcc241d, roughness: 0.74 });
-  const whitePaintMat = new THREE.MeshStandardMaterial({ color: 0xeae6dc, roughness: 0.78 });
-  const strapMat = new THREE.MeshStandardMaterial({ color: 0x16181c, roughness: 0.84 });
-  const steelMat = new THREE.MeshStandardMaterial({ color: 0x8e96a0, metalness: 0.78, roughness: 0.38 });
-  const timberMat = new THREE.MeshStandardMaterial({ color: 0x6b5036, roughness: 0.90 });
+  const _SM = getSharedStageMats(THREE); const dirtyBlackMat = _SM.tireBlack;
+  const redPaintMat = _SM.tireRed;
+  const whitePaintMat = _SM.tireWhite;
+  const strapMat = _SM.tireStrap;
+  const steelMat = _SM.tireSteel;
+  const timberMat = _SM.tireTimber;
 
   const tireGeo = buildTreadedTireGeo(THREE);
   const spacing = 0.70;
@@ -10258,9 +10280,9 @@ function createRallyTireBarrier(THREE, count = 5) {
 function createRoadsideReflectorPost(THREE) {
   const g = new THREE.Group();
   g.name = 'RoadsideReflectorPost';
-  const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf2f0ea, roughness: 0.55 });
-  const blackMat = new THREE.MeshStandardMaterial({ color: 0x1c1e22, roughness: 0.75 });
-  const redRefMat = new THREE.MeshStandardMaterial({ color: 0xee241c, emissive: 0x99120c, emissiveIntensity: 0.45, roughness: 0.22 });
+  const _SM = getSharedStageMats(THREE); const whiteMat = _SM.reflWhite;
+  const blackMat = _SM.reflBlack;
+  const redRefMat = _SM.reflRed;
 
   const post = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.88, 0.055), whiteMat);
   post.position.y = 0.44;
@@ -10898,7 +10920,7 @@ function createSmoothFoliageCluster(THREE, opts) {
   const group = new THREE.Group();
 
   // 1. Indexed SphereGeometry (guaranteed smooth welded normals — ZERO faceted triangles!)
-  const geo = new THREE.SphereGeometry(radius, 22, 16);
+  const geo = new THREE.SphereGeometry(radius, 7, 5);
   const pos = geo.attributes.position;
   const norm = geo.attributes.normal;
   const colors = new Float32Array(pos.count * 3);
@@ -11386,8 +11408,8 @@ function createHeroBushUltra(THREE, options = {}) {
 
   // Sunlit countryside wildflower rosettes (5-petal daisy/buttercup clusters)
   if (withFlowers) {
-    const petalGeo = new THREE.SphereGeometry(0.022, 6, 5);
-    const centerGeo = new THREE.SphereGeometry(0.015, 6, 5);
+    const petalGeo = new THREE.OctahedronGeometry(0.042, 0);
+    const centerGeo = new THREE.OctahedronGeometry(0.022, 0);
     const yellowMat = new THREE.MeshStandardMaterial({ color: 0xfad83c, roughness: 0.52, emissive: 0x3a2800, emissiveIntensity: 0.14 });
     const creamMat = new THREE.MeshStandardMaterial({ color: 0xfff8e8, roughness: 0.52 });
     const orangeMat = new THREE.MeshStandardMaterial({ color: 0xd97414, roughness: 0.65 });
@@ -11404,7 +11426,7 @@ function createHeroBushUltra(THREE, options = {}) {
       );
       fg.rotation.set((rnd() - 0.5) * 0.5, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.5);
       const pMat = i % 3 === 0 ? creamMat : yellowMat;
-      for (let p = 0; p < 5; p++) {
+      for (let p = 0; p < 1; p++) {
         const pa = (p / 5) * Math.PI * 2;
         const pet = new THREE.Mesh(petalGeo, pMat);
         pet.position.set(Math.cos(pa) * 0.024, 0, Math.sin(pa) * 0.024);
@@ -14448,15 +14470,15 @@ function getMaterialMergeKey(mat) {
     THREE.Material && THREE.Material.prototype &&
     mat.customProgramCacheKey !== THREE.Material.prototype.customProgramCacheKey;
   const isCustomShader = !!(mat.isShaderMaterial || mat.isRawShaderMaterial || mat.uniforms);
-  const isEmissive = typeof mat.emissiveIntensity === 'number' && mat.emissiveIntensity > 0;
-
-  if (hasCustomCompile || hasCustomCacheKey || isCustomShader || isEmissive) {
+  // Fix: MeshStandardMaterial defaults to emissiveIntensity=1 even when emissive=0x000000!
+  // Only bypass batching for custom shaders/onBeforeCompile; include emissiveIntensity in the merge key instead.
+  if (hasCustomCompile || hasCustomCacheKey || isCustomShader) {
     return `unique:${mat.uuid}`;
   }
 
   const type = mat.type || (mat.constructor && mat.constructor.name) || 'Material';
   const colorHex = mat.color && typeof mat.color.getHexString === 'function' ? mat.color.getHexString() : 'none';
-  const emissiveHex = mat.emissive && typeof mat.emissive.getHexString === 'function' ? mat.emissive.getHexString() : 'none';
+  const emissiveHex = mat.emissive && typeof mat.emissive.getHexString === 'function' ? mat.emissive.getHexString() + ':' + (mat.emissiveIntensity ?? 1).toFixed(2) : 'none';
   const roughness = typeof mat.roughness === 'number' ? mat.roughness.toFixed(4) : '';
   const metalness = typeof mat.metalness === 'number' ? mat.metalness.toFixed(4) : '';
   const opacity = typeof mat.opacity === 'number' ? mat.opacity.toFixed(4) : '1';
@@ -21461,8 +21483,8 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
   shoulderGeo.setAttribute('uv', new THREE.Float32BufferAttribute(shoulderUvs, 2));
   shoulderGeo.setIndex(shoulderIndices);
 
-  const roadTex = createUltraRallyRoadTextures(THREE, 1024);
-  const meadowUltraTex = createUltraMeadowTextures(THREE, 1024);
+  const roadTex = createUltraRallyRoadTextures(THREE, 512);
+  const meadowUltraTex = createUltraMeadowTextures(THREE, 512);
   const grassTex = meadowUltraTex.map;
   grassTex.repeat.set(64, 64);
   const grassNorm = meadowUltraTex.normalMap;
@@ -21958,7 +21980,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
         const dist = edge + 5.2 + rng() * 21.0;
         const tx = s.point.x + s.right.x * side * dist;
         const tz = s.point.z + s.right.z * side * dist;
-        if (isClearOfRoad(tx, tz, roadHalfW + 5.2) && isClearOfZones(tx, tz, 3.4)) {
+        if (treeSpots.length < 320 && isClearOfRoad(tx, tz, roadHalfW + 5.2) && isClearOfZones(tx, tz, 3.4)) {
           const ty = s.point.y + (side < 0 ? Math.min(3.5, (dist - edge) * 0.22) : -Math.min(2.2, (dist - edge) * 0.12));
           const sc = 1.02 + rng() * 0.58;
           treeSpots.push({ x: tx, y: ty, z: tz, s: sc, rot: rng() * Math.PI * 2 });
@@ -21968,7 +21990,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
           const bAng = rng() * Math.PI * 2;
           const btx = tx + Math.cos(bAng) * 2.15;
           const btz = tz + Math.sin(bAng) * 2.15;
-          if (isClearOfRoad(btx, btz, roadHalfW + 2.6) && isClearOfZones(btx, btz, 1.35, 'tree')) {
+          if (bushSpots.length < 260 && isClearOfRoad(btx, btz, roadHalfW + 2.6) && isClearOfZones(btx, btz, 1.35, 'tree')) {
             bushSpots.push({ x: btx, y: ty, z: btz, s: 0.78 + rng() * 0.45 });
             registerZone(btx, btz, 1.35, 'bush');
           }
@@ -21981,7 +22003,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
       const bDist = edge + 2.4 + rng() * 4.2;
       const bx = s.point.x + s.right.x * side * bDist;
       const bz = s.point.z + s.right.z * side * bDist;
-      if (isClearOfRoad(bx, bz, roadHalfW + 2.6) && isClearOfZones(bx, bz, 1.65)) {
+      if (bushSpots.length < 260 && isClearOfRoad(bx, bz, roadHalfW + 2.6) && isClearOfZones(bx, bz, 1.65)) {
         bushSpots.push({ x: bx, y: s.point.y + (side < 0 ? 0.25 : 0.0), z: bz, s: 0.8 + rng() * 0.45 });
         registerZone(bx, bz, 1.65, 'bush');
       }
@@ -22001,7 +22023,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
       }
     }
     // Lush Dense Golden Wheat Field Bays hugging BOTH sides (strictly clear of fences, barns, hay & trees!)
-    if (i % 2 === 0 && wheatSpots.length < 4400) {
+    if (i % 2 === 0 && wheatSpots.length < 550) {
       const sides = (Math.floor(i / 14) % 2 === 0) ? [-1, 1] : [(Math.floor(i / 14) % 3 === 0) ? 1 : -1];
       for (const side of sides) {
         const count = sides.length === 2 ? 9 : 14;
@@ -22084,7 +22106,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
     flushFiaTape();
 
     // Roadside Reflector Posts every ~6 samples along both shoulders
-    for (let i = 6; i < SAMPLE_COUNT - 6; i += 6) {
+    for (let i = 8; i < SAMPLE_COUNT - 8; i += 10) {
       const s = samples[i];
       for (const side of [-1, 1]) {
         const rx = s.point.x + s.right.x * side * (roadHalfW + 0.92);
