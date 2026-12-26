@@ -522,13 +522,13 @@ export function bootTestDrive() {
   // =========================================================================
   // START MENU, GRAPHICS/AUDIO SETTINGS (localStorage) & WARM BOOT FADE-IN
   // =========================================================================
-  const SETTINGS_KEY = 'golden_rally_settings_v60';
+  const SETTINGS_KEY = 'golden_rally_settings_v914';
   const isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
   const PRESETS = {
-    low:    { renderScale: 0.75, shadows: 'off',    drawDist: 'near',   vfxDensity: 0.4,  bloom: false, carDirt: false, autoDpr: true  },
-    medium: { renderScale: 1.0,  shadows: 'low',    drawDist: 'medium', vfxDensity: 0.75, bloom: false, carDirt: true,  autoDpr: true  },
-    high:   { renderScale: 1.25, shadows: 'medium', drawDist: 'medium', vfxDensity: 1.0,  bloom: true,  carDirt: true,  autoDpr: false },
-    ultra:  { renderScale: 1.5,  shadows: 'high',   drawDist: 'far',    vfxDensity: 1.0,  bloom: true,  carDirt: true,  autoDpr: false },
+    low:    { renderScale: 0.75, shadows: 'off',    drawDist: 'near',   vfxDensity: 0.4,  bloom: false,          carDirt: false, autoDpr: true  },
+    medium: { renderScale: isTouchDevice ? 0.9 : 1.0, shadows: 'low', drawDist: 'medium', vfxDensity: 0.75, bloom: false, carDirt: true, autoDpr: true },
+    high:   { renderScale: isTouchDevice ? 1.05 : 1.25, shadows: 'medium', drawDist: 'medium', vfxDensity: 1.0, bloom: !isTouchDevice, carDirt: true, autoDpr: false },
+    ultra:  { renderScale: 1.5,  shadows: 'high',   drawDist: 'far',    vfxDensity: 1.0,  bloom: true,           carDirt: true,  autoDpr: false },
   };
   const DEFAULT_SETTINGS = {
     preset: isTouchDevice ? 'medium' : 'high',
@@ -720,7 +720,7 @@ export function bootTestDrive() {
     renderer.shadowMap.type = settings.shadows === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     if (raceScene.setShadowQuality) raceScene.setShadowQuality(settings.shadows, renderer);
 
-    const farMap = { near: 320, medium: 580, far: 950 };
+    const farMap = { near: 260, medium: 420, far: 780 };
     const fogMult = { near: 1.55, medium: 1.0, far: 0.72 };
     camera.far = farMap[settings.drawDist] || 580;
     camera.updateProjectionMatrix();

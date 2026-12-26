@@ -168,7 +168,7 @@ function getMaterialMergeKey(mat) {
  * @param {(node: THREE.Object3D) => boolean} [isProtected]
  * @returns {{ before: number, after: number, mergedGroups: number, dedupedMaterials: number }}
  */
-export function mergeStaticMeshesByMaterial(rootGroup, isProtected = null) {
+export function mergeStaticMeshesByMaterial(rootGroup, isProtected = null, options = null) {
   if (!rootGroup) return { before: 0, after: 0, mergedGroups: 0, dedupedMaterials: 0 };
   if (
     !rootGroup.visible ||
@@ -181,6 +181,8 @@ export function mergeStaticMeshesByMaterial(rootGroup, isProtected = null) {
   rootGroup.updateMatrixWorld(true);
   const invRoot = new THREE.Matrix4().copy(rootGroup.matrixWorld).invert();
   const localMat = new THREE.Matrix4();
+  const chunkSize = (options && options.chunkSize > 0) ? Number(options.chunkSize) : 0;
+  const _tmpCenter = new THREE.Vector3();
 
   const buckets = new Map();
   const matKeyCache = new Map();
@@ -248,7 +250,19 @@ export function mergeStaticMeshesByMaterial(rootGroup, isProtected = null) {
       }
       const hasUv = !!node.geometry.attributes.uv;
       const hasCol = !!node.geometry.attributes.color;
-      const key = `${matKey}|${node.castShadow ? 1 : 0}|${node.receiveShadow ? 1 : 0}|${node.renderOrder || 0}|${hasUv ? 1 : 0}|${hasCol ? 1 : 0}`;
+      let chunkSuffix = '';
+      if (chunkSize > 0) {
+        if (!node.geometry.boundingSphere) node.geometry.computeBoundingSphere();
+        if (node.geometry.boundingSphere) {
+          _tmpCenter.copy(node.geometry.boundingSphere.center).applyMatrix4(node.matrixWorld);
+        } else {
+          _tmpCenter.setFromMatrixPosition(node.matrixWorld);
+        }
+        const cx = Math.floor(_tmpCenter.x / chunkSize);
+        const cz = Math.floor(_tmpCenter.z / chunkSize);
+        chunkSuffix = `|c${cx},${cz}`;
+      }
+      const key = `${matKey}|${node.castShadow ? 1 : 0}|${node.receiveShadow ? 1 : 0}|${node.renderOrder || 0}|${hasUv ? 1 : 0}|${hasCol ? 1 : 0}${chunkSuffix}`;
       let b = buckets.get(key);
       if (!b) {
         b = {

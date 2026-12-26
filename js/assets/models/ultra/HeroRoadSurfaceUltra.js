@@ -637,28 +637,44 @@ export function buildUltraRoadsideVergeProps(THREE, samples, roadHalfW, options 
       roughness: 0.90,
       metalness: 0.03
     });
-    const rockInst = new THREE.InstancedMesh(rockGeo, rockMat, rockTransforms.length);
-    rockInst.castShadow = false;
-    rockInst.receiveShadow = true;
-    rockInst.frustumCulled = false;
-
     const stonePalette = [0xc2b69e, 0xa89b84, 0x8f887d, 0xb8aa90, 0x7c7468];
+    const rockCells = new Map();
     for (let i = 0; i < rockTransforms.length; i++) {
       const t = rockTransforms[i];
-      dummy.position.set(t.x, t.y, t.z);
-      dummy.rotation.set(0, t.rotY, 0);
-      dummy.scale.set(t.sx, t.sy, t.sz);
-      dummy.updateMatrix();
-      rockInst.setMatrixAt(i, dummy.matrix);
-      col.setHex(stonePalette[i % stonePalette.length]);
-      rockInst.setColorAt(i, col);
+      const key = `${Math.floor(t.x / 110)},${Math.floor(t.z / 110)}`;
+      let arr = rockCells.get(key);
+      if (!arr) { arr = []; rockCells.set(key, arr); }
+      arr.push({ t, idx: i });
     }
-    rockInst.instanceMatrix.needsUpdate = true;
-    if (rockInst.instanceColor) rockInst.instanceColor.needsUpdate = true;
-    group.add(rockInst);
+    for (const items of rockCells.values()) {
+      let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+      const rockInst = new THREE.InstancedMesh(rockGeo, rockMat, items.length);
+      rockInst.castShadow = false;
+      rockInst.receiveShadow = true;
+      rockInst.frustumCulled = true;
+      for (let i = 0; i < items.length; i++) {
+        const { t, idx } = items[i];
+        if (t.x < minX) minX = t.x; if (t.y < minY) minY = t.y; if (t.z < minZ) minZ = t.z;
+        if (t.x > maxX) maxX = t.x; if (t.y > maxY) maxY = t.y; if (t.z > maxZ) maxZ = t.z;
+        dummy.position.set(t.x, t.y, t.z);
+        dummy.rotation.set(0, t.rotY, 0);
+        dummy.scale.set(t.sx, t.sy, t.sz);
+        dummy.updateMatrix();
+        rockInst.setMatrixAt(i, dummy.matrix);
+        col.setHex(stonePalette[idx % stonePalette.length]);
+        rockInst.setColorAt(i, col);
+      }
+      rockInst.boundingSphere = new THREE.Sphere(
+        new THREE.Vector3((minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5),
+        Math.hypot((maxX - minX) * 0.5, (maxY - minY) * 0.5 + 1, (maxZ - minZ) * 0.5) + 3.0
+      );
+      rockInst.instanceMatrix.needsUpdate = true;
+      if (rockInst.instanceColor) rockInst.instanceColor.needsUpdate = true;
+      group.add(rockInst);
+    }
   }
 
-  // InstancedMesh #2: 3D Arched Verge Grass Clumps
+  // InstancedMesh #2: 3D Arched Verge Grass Clumps (spatially chunked for frustum culling)
   if (clumpTransforms.length > 0) {
     const grassGeo = buildVergeGrassClumpGeo(THREE);
     const grassMat = new THREE.MeshStandardMaterial({
@@ -669,21 +685,37 @@ export function buildUltraRoadsideVergeProps(THREE, samples, roadHalfW, options 
       emissiveIntensity: 0.45,
       side: THREE.DoubleSide
     });
-    const grassInst = new THREE.InstancedMesh(grassGeo, grassMat, clumpTransforms.length);
-    grassInst.castShadow = false;
-    grassInst.receiveShadow = true;
-    grassInst.frustumCulled = false;
-
+    const grassCells = new Map();
     for (let i = 0; i < clumpTransforms.length; i++) {
       const t = clumpTransforms[i];
-      dummy.position.set(t.x, t.y, t.z);
-      dummy.rotation.set(0, t.rotY, 0);
-      dummy.scale.set(t.s, t.s * (0.85 + (i % 4) * 0.1), t.s);
-      dummy.updateMatrix();
-      grassInst.setMatrixAt(i, dummy.matrix);
+      const key = `${Math.floor(t.x / 110)},${Math.floor(t.z / 110)}`;
+      let arr = grassCells.get(key);
+      if (!arr) { arr = []; grassCells.set(key, arr); }
+      arr.push({ t, idx: i });
     }
-    grassInst.instanceMatrix.needsUpdate = true;
-    group.add(grassInst);
+    for (const items of grassCells.values()) {
+      let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+      const grassInst = new THREE.InstancedMesh(grassGeo, grassMat, items.length);
+      grassInst.castShadow = false;
+      grassInst.receiveShadow = true;
+      grassInst.frustumCulled = true;
+      for (let i = 0; i < items.length; i++) {
+        const { t, idx } = items[i];
+        if (t.x < minX) minX = t.x; if (t.y < minY) minY = t.y; if (t.z < minZ) minZ = t.z;
+        if (t.x > maxX) maxX = t.x; if (t.y > maxY) maxY = t.y; if (t.z > maxZ) maxZ = t.z;
+        dummy.position.set(t.x, t.y, t.z);
+        dummy.rotation.set(0, t.rotY, 0);
+        dummy.scale.set(t.s, t.s * (0.85 + (idx % 4) * 0.1), t.s);
+        dummy.updateMatrix();
+        grassInst.setMatrixAt(i, dummy.matrix);
+      }
+      grassInst.boundingSphere = new THREE.Sphere(
+        new THREE.Vector3((minX + maxX) * 0.5, (minY + maxY) * 0.5 + 0.5, (minZ + maxZ) * 0.5),
+        Math.hypot((maxX - minX) * 0.5, (maxY - minY) * 0.5 + 1.5, (maxZ - minZ) * 0.5) + 3.5
+      );
+      grassInst.instanceMatrix.needsUpdate = true;
+      group.add(grassInst);
+    }
   }
 
   return group;

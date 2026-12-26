@@ -1083,6 +1083,7 @@
       position: fixed;
       top: calc(env(safe-area-inset-top, 0px) + 6px);
       left: 50%; transform: translateX(-50%);
+      width: max-content; white-space: nowrap;
       z-index: 45;
       padding: 2px 9px; border-radius: 999px;
       background: rgba(16, 20, 24, 0.78);
@@ -1090,6 +1091,15 @@
       color: #86efac; font-size: 11px; font-weight: 900;
       font-variant-numeric: tabular-nums;
       pointer-events: none; display: none;
+    }
+    @media (orientation: landscape) and (max-height: 540px) {
+      #fps-badge {
+        right: calc(env(safe-area-inset-right, 0px) + 10px) !important;
+        left: auto !important;
+        transform: none !important;
+        width: max-content !important;
+        top: calc(env(safe-area-inset-top, 0px) + 52px) !important;
+      }
     }
     #fps-badge.show { display: block; }
 
@@ -12299,28 +12309,64 @@ function _buildInstancedFromProto(root, protoGroup, spots, scaleMul = 1.0, castS
   if (!spots || spots.length === 0) return;
   const batches = _extractMaterialBatches(protoGroup);
   const dummy = new THREE.Object3D();
+  const _isMobile = typeof window !== "undefined" && (("ontouchstart" in window) || (navigator.maxTouchPoints > 0));
 
-  for (const b of batches) {
-    const inst = new THREE.InstancedMesh(b.geo, b.mat, spots.length);
-    const _isMobile = typeof window !== "undefined" && (("ontouchstart" in window) || (navigator.maxTouchPoints > 0));
-    inst.castShadow = _isMobile ? false : (castShadowOverride !== null ? castShadowOverride : b.castShadow);
-    inst.receiveShadow = b.receiveShadow;
-    inst.frustumCulled = false;
-
-    for (let i = 0; i < spots.length; i++) {
-      const sp = spots[i];
-      const s = (sp.s || 1.0) * scaleMul;
-      const rotY = (sp.rot !== undefined ? sp.rot : (i * 2.39996)) % (Math.PI * 2);
-      const leanX = Math.sin(i * 1.73) * 0.025;
-      const leanZ = Math.cos(i * 2.11) * 0.025;
-      dummy.position.set(sp.x, sp.y, sp.z);
-      dummy.rotation.set(leanX, rotY, leanZ);
-      dummy.scale.set(s, s * (0.94 + (i % 4) * 0.045), s);
-      dummy.updateMatrix();
-      inst.setMatrixAt(i, dummy.matrix);
+  // Partition spots into 110m x 110m spatial cells so Three.js frustum-culls ~80% of track foliage per frame
+  const CELL = 110;
+  const cells = new Map();
+  for (let i = 0; i < spots.length; i++) {
+    const sp = spots[i];
+    const key = `${Math.floor(sp.x / CELL)},${Math.floor(sp.z / CELL)}`;
+    let arr = cells.get(key);
+    if (!arr) {
+      arr = [];
+      cells.set(key, arr);
     }
-    inst.instanceMatrix.needsUpdate = true;
-    root.add(inst);
+    arr.push({ sp, idx: i });
+  }
+
+  for (const cellItems of cells.values()) {
+    let minX = Infinity, minY = Infinity, minZ = Infinity;
+    let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+    for (let i = 0; i < cellItems.length; i++) {
+      const sp = cellItems[i].sp;
+      if (sp.x < minX) minX = sp.x;
+      if (sp.y < minY) minY = sp.y;
+      if (sp.z < minZ) minZ = sp.z;
+      if (sp.x > maxX) maxX = sp.x;
+      if (sp.y > maxY) maxY = sp.y;
+      if (sp.z > maxZ) maxZ = sp.z;
+    }
+    const cx = (minX + maxX) * 0.5;
+    const cy = (minY + maxY) * 0.5 + 4.0;
+    const cz = (minZ + maxZ) * 0.5;
+    const dx = (maxX - minX) * 0.5;
+    const dy = (maxY - minY) * 0.5 + 8.0;
+    const dz = (maxZ - minZ) * 0.5;
+    const sphereRadius = Math.hypot(dx, dy, dz) + 14.0;
+
+    for (const b of batches) {
+      const inst = new THREE.InstancedMesh(b.geo, b.mat, cellItems.length);
+      inst.castShadow = _isMobile ? false : (castShadowOverride !== null ? castShadowOverride : b.castShadow);
+      inst.receiveShadow = b.receiveShadow;
+      inst.frustumCulled = true;
+      inst.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, cy, cz), sphereRadius);
+
+      for (let i = 0; i < cellItems.length; i++) {
+        const { sp, idx } = cellItems[i];
+        const s = (sp.s || 1.0) * scaleMul;
+        const rotY = (sp.rot !== undefined ? sp.rot : (idx * 2.39996)) % (Math.PI * 2);
+        const leanX = Math.sin(idx * 1.73) * 0.025;
+        const leanZ = Math.cos(idx * 2.11) * 0.025;
+        dummy.position.set(sp.x, sp.y, sp.z);
+        dummy.rotation.set(leanX, rotY, leanZ);
+        dummy.scale.set(s, s * (0.94 + (idx % 4) * 0.045), s);
+        dummy.updateMatrix();
+        inst.setMatrixAt(i, dummy.matrix);
+      }
+      inst.instanceMatrix.needsUpdate = true;
+      root.add(inst);
+    }
   }
 }
 
@@ -14536,7 +14582,7 @@ function getMaterialMergeKey(mat) {
  * @param {(node: THREE.Object3D) => boolean} [isProtected]
  * @returns {{ before: number, after: number, mergedGroups: number, dedupedMaterials: number }}
  */
-function mergeStaticMeshesByMaterial(rootGroup, isProtected = null) {
+function mergeStaticMeshesByMaterial(rootGroup, isProtected = null, options = null) {
   if (!rootGroup) return { before: 0, after: 0, mergedGroups: 0, dedupedMaterials: 0 };
   if (
     !rootGroup.visible ||
@@ -14549,6 +14595,8 @@ function mergeStaticMeshesByMaterial(rootGroup, isProtected = null) {
   rootGroup.updateMatrixWorld(true);
   const invRoot = new THREE.Matrix4().copy(rootGroup.matrixWorld).invert();
   const localMat = new THREE.Matrix4();
+  const chunkSize = (options && options.chunkSize > 0) ? Number(options.chunkSize) : 0;
+  const _tmpCenter = new THREE.Vector3();
 
   const buckets = new Map();
   const matKeyCache = new Map();
@@ -14616,7 +14664,19 @@ function mergeStaticMeshesByMaterial(rootGroup, isProtected = null) {
       }
       const hasUv = !!node.geometry.attributes.uv;
       const hasCol = !!node.geometry.attributes.color;
-      const key = `${matKey}|${node.castShadow ? 1 : 0}|${node.receiveShadow ? 1 : 0}|${node.renderOrder || 0}|${hasUv ? 1 : 0}|${hasCol ? 1 : 0}`;
+      let chunkSuffix = '';
+      if (chunkSize > 0) {
+        if (!node.geometry.boundingSphere) node.geometry.computeBoundingSphere();
+        if (node.geometry.boundingSphere) {
+          _tmpCenter.copy(node.geometry.boundingSphere.center).applyMatrix4(node.matrixWorld);
+        } else {
+          _tmpCenter.setFromMatrixPosition(node.matrixWorld);
+        }
+        const cx = Math.floor(_tmpCenter.x / chunkSize);
+        const cz = Math.floor(_tmpCenter.z / chunkSize);
+        chunkSuffix = `|c${cx},${cz}`;
+      }
+      const key = `${matKey}|${node.castShadow ? 1 : 0}|${node.receiveShadow ? 1 : 0}|${node.renderOrder || 0}|${hasUv ? 1 : 0}|${hasCol ? 1 : 0}${chunkSuffix}`;
       let b = buckets.get(key);
       if (!b) {
         b = {
@@ -18694,28 +18754,44 @@ function buildUltraRoadsideVergeProps(THREE, samples, roadHalfW, options = {}) {
       roughness: 0.90,
       metalness: 0.03
     });
-    const rockInst = new THREE.InstancedMesh(rockGeo, rockMat, rockTransforms.length);
-    rockInst.castShadow = false;
-    rockInst.receiveShadow = true;
-    rockInst.frustumCulled = false;
-
     const stonePalette = [0xc2b69e, 0xa89b84, 0x8f887d, 0xb8aa90, 0x7c7468];
+    const rockCells = new Map();
     for (let i = 0; i < rockTransforms.length; i++) {
       const t = rockTransforms[i];
-      dummy.position.set(t.x, t.y, t.z);
-      dummy.rotation.set(0, t.rotY, 0);
-      dummy.scale.set(t.sx, t.sy, t.sz);
-      dummy.updateMatrix();
-      rockInst.setMatrixAt(i, dummy.matrix);
-      col.setHex(stonePalette[i % stonePalette.length]);
-      rockInst.setColorAt(i, col);
+      const key = `${Math.floor(t.x / 110)},${Math.floor(t.z / 110)}`;
+      let arr = rockCells.get(key);
+      if (!arr) { arr = []; rockCells.set(key, arr); }
+      arr.push({ t, idx: i });
     }
-    rockInst.instanceMatrix.needsUpdate = true;
-    if (rockInst.instanceColor) rockInst.instanceColor.needsUpdate = true;
-    group.add(rockInst);
+    for (const items of rockCells.values()) {
+      let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+      const rockInst = new THREE.InstancedMesh(rockGeo, rockMat, items.length);
+      rockInst.castShadow = false;
+      rockInst.receiveShadow = true;
+      rockInst.frustumCulled = true;
+      for (let i = 0; i < items.length; i++) {
+        const { t, idx } = items[i];
+        if (t.x < minX) minX = t.x; if (t.y < minY) minY = t.y; if (t.z < minZ) minZ = t.z;
+        if (t.x > maxX) maxX = t.x; if (t.y > maxY) maxY = t.y; if (t.z > maxZ) maxZ = t.z;
+        dummy.position.set(t.x, t.y, t.z);
+        dummy.rotation.set(0, t.rotY, 0);
+        dummy.scale.set(t.sx, t.sy, t.sz);
+        dummy.updateMatrix();
+        rockInst.setMatrixAt(i, dummy.matrix);
+        col.setHex(stonePalette[idx % stonePalette.length]);
+        rockInst.setColorAt(i, col);
+      }
+      rockInst.boundingSphere = new THREE.Sphere(
+        new THREE.Vector3((minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5),
+        Math.hypot((maxX - minX) * 0.5, (maxY - minY) * 0.5 + 1, (maxZ - minZ) * 0.5) + 3.0
+      );
+      rockInst.instanceMatrix.needsUpdate = true;
+      if (rockInst.instanceColor) rockInst.instanceColor.needsUpdate = true;
+      group.add(rockInst);
+    }
   }
 
-  // InstancedMesh #2: 3D Arched Verge Grass Clumps
+  // InstancedMesh #2: 3D Arched Verge Grass Clumps (spatially chunked for frustum culling)
   if (clumpTransforms.length > 0) {
     const grassGeo = buildVergeGrassClumpGeo(THREE);
     const grassMat = new THREE.MeshStandardMaterial({
@@ -18726,21 +18802,37 @@ function buildUltraRoadsideVergeProps(THREE, samples, roadHalfW, options = {}) {
       emissiveIntensity: 0.45,
       side: THREE.DoubleSide
     });
-    const grassInst = new THREE.InstancedMesh(grassGeo, grassMat, clumpTransforms.length);
-    grassInst.castShadow = false;
-    grassInst.receiveShadow = true;
-    grassInst.frustumCulled = false;
-
+    const grassCells = new Map();
     for (let i = 0; i < clumpTransforms.length; i++) {
       const t = clumpTransforms[i];
-      dummy.position.set(t.x, t.y, t.z);
-      dummy.rotation.set(0, t.rotY, 0);
-      dummy.scale.set(t.s, t.s * (0.85 + (i % 4) * 0.1), t.s);
-      dummy.updateMatrix();
-      grassInst.setMatrixAt(i, dummy.matrix);
+      const key = `${Math.floor(t.x / 110)},${Math.floor(t.z / 110)}`;
+      let arr = grassCells.get(key);
+      if (!arr) { arr = []; grassCells.set(key, arr); }
+      arr.push({ t, idx: i });
     }
-    grassInst.instanceMatrix.needsUpdate = true;
-    group.add(grassInst);
+    for (const items of grassCells.values()) {
+      let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+      const grassInst = new THREE.InstancedMesh(grassGeo, grassMat, items.length);
+      grassInst.castShadow = false;
+      grassInst.receiveShadow = true;
+      grassInst.frustumCulled = true;
+      for (let i = 0; i < items.length; i++) {
+        const { t, idx } = items[i];
+        if (t.x < minX) minX = t.x; if (t.y < minY) minY = t.y; if (t.z < minZ) minZ = t.z;
+        if (t.x > maxX) maxX = t.x; if (t.y > maxY) maxY = t.y; if (t.z > maxZ) maxZ = t.z;
+        dummy.position.set(t.x, t.y, t.z);
+        dummy.rotation.set(0, t.rotY, 0);
+        dummy.scale.set(t.s, t.s * (0.85 + (idx % 4) * 0.1), t.s);
+        dummy.updateMatrix();
+        grassInst.setMatrixAt(i, dummy.matrix);
+      }
+      grassInst.boundingSphere = new THREE.Sphere(
+        new THREE.Vector3((minX + maxX) * 0.5, (minY + maxY) * 0.5 + 0.5, (minZ + maxZ) * 0.5),
+        Math.hypot((maxX - minX) * 0.5, (maxY - minY) * 0.5 + 1.5, (maxZ - minZ) * 0.5) + 3.5
+      );
+      grassInst.instanceMatrix.needsUpdate = true;
+      group.add(grassInst);
+    }
   }
 
   return group;
@@ -22509,7 +22601,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
         return true;
       }
       return false;
-    });
+    }, { chunkSize: 120 });
   } catch (_) {}
 
   return {
@@ -33360,13 +33452,13 @@ function bootTestDrive() {
   // =========================================================================
   // START MENU, GRAPHICS/AUDIO SETTINGS (localStorage) & WARM BOOT FADE-IN
   // =========================================================================
-  const SETTINGS_KEY = 'golden_rally_settings_v60';
+  const SETTINGS_KEY = 'golden_rally_settings_v914';
   const isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
   const PRESETS = {
-    low:    { renderScale: 0.75, shadows: 'off',    drawDist: 'near',   vfxDensity: 0.4,  bloom: false, carDirt: false, autoDpr: true  },
-    medium: { renderScale: 1.0,  shadows: 'low',    drawDist: 'medium', vfxDensity: 0.75, bloom: false, carDirt: true,  autoDpr: true  },
-    high:   { renderScale: 1.25, shadows: 'medium', drawDist: 'medium', vfxDensity: 1.0,  bloom: true,  carDirt: true,  autoDpr: false },
-    ultra:  { renderScale: 1.5,  shadows: 'high',   drawDist: 'far',    vfxDensity: 1.0,  bloom: true,  carDirt: true,  autoDpr: false },
+    low:    { renderScale: 0.75, shadows: 'off',    drawDist: 'near',   vfxDensity: 0.4,  bloom: false,          carDirt: false, autoDpr: true  },
+    medium: { renderScale: isTouchDevice ? 0.9 : 1.0, shadows: 'low', drawDist: 'medium', vfxDensity: 0.75, bloom: false, carDirt: true, autoDpr: true },
+    high:   { renderScale: isTouchDevice ? 1.05 : 1.25, shadows: 'medium', drawDist: 'medium', vfxDensity: 1.0, bloom: !isTouchDevice, carDirt: true, autoDpr: false },
+    ultra:  { renderScale: 1.5,  shadows: 'high',   drawDist: 'far',    vfxDensity: 1.0,  bloom: true,           carDirt: true,  autoDpr: false },
   };
   const DEFAULT_SETTINGS = {
     preset: isTouchDevice ? 'medium' : 'high',
@@ -33558,7 +33650,7 @@ function bootTestDrive() {
     renderer.shadowMap.type = settings.shadows === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     if (raceScene.setShadowQuality) raceScene.setShadowQuality(settings.shadows, renderer);
 
-    const farMap = { near: 320, medium: 580, far: 950 };
+    const farMap = { near: 260, medium: 420, far: 780 };
     const fogMult = { near: 1.55, medium: 1.0, far: 0.72 };
     camera.far = farMap[settings.drawDist] || 580;
     camera.updateProjectionMatrix();

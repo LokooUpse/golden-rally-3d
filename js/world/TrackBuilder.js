@@ -1558,7 +1558,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
         return true;
       }
       return false;
-    });
+    }, { chunkSize: 120 });
   } catch (_) {}
 
   return {

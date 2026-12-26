@@ -845,28 +845,64 @@ function _buildInstancedFromProto(root, protoGroup, spots, scaleMul = 1.0, castS
   if (!spots || spots.length === 0) return;
   const batches = _extractMaterialBatches(protoGroup);
   const dummy = new THREE.Object3D();
+  const _isMobile = typeof window !== "undefined" && (("ontouchstart" in window) || (navigator.maxTouchPoints > 0));
 
-  for (const b of batches) {
-    const inst = new THREE.InstancedMesh(b.geo, b.mat, spots.length);
-    const _isMobile = typeof window !== "undefined" && (("ontouchstart" in window) || (navigator.maxTouchPoints > 0));
-    inst.castShadow = _isMobile ? false : (castShadowOverride !== null ? castShadowOverride : b.castShadow);
-    inst.receiveShadow = b.receiveShadow;
-    inst.frustumCulled = false;
-
-    for (let i = 0; i < spots.length; i++) {
-      const sp = spots[i];
-      const s = (sp.s || 1.0) * scaleMul;
-      const rotY = (sp.rot !== undefined ? sp.rot : (i * 2.39996)) % (Math.PI * 2);
-      const leanX = Math.sin(i * 1.73) * 0.025;
-      const leanZ = Math.cos(i * 2.11) * 0.025;
-      dummy.position.set(sp.x, sp.y, sp.z);
-      dummy.rotation.set(leanX, rotY, leanZ);
-      dummy.scale.set(s, s * (0.94 + (i % 4) * 0.045), s);
-      dummy.updateMatrix();
-      inst.setMatrixAt(i, dummy.matrix);
+  // Partition spots into 110m x 110m spatial cells so Three.js frustum-culls ~80% of track foliage per frame
+  const CELL = 110;
+  const cells = new Map();
+  for (let i = 0; i < spots.length; i++) {
+    const sp = spots[i];
+    const key = `${Math.floor(sp.x / CELL)},${Math.floor(sp.z / CELL)}`;
+    let arr = cells.get(key);
+    if (!arr) {
+      arr = [];
+      cells.set(key, arr);
     }
-    inst.instanceMatrix.needsUpdate = true;
-    root.add(inst);
+    arr.push({ sp, idx: i });
+  }
+
+  for (const cellItems of cells.values()) {
+    let minX = Infinity, minY = Infinity, minZ = Infinity;
+    let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+    for (let i = 0; i < cellItems.length; i++) {
+      const sp = cellItems[i].sp;
+      if (sp.x < minX) minX = sp.x;
+      if (sp.y < minY) minY = sp.y;
+      if (sp.z < minZ) minZ = sp.z;
+      if (sp.x > maxX) maxX = sp.x;
+      if (sp.y > maxY) maxY = sp.y;
+      if (sp.z > maxZ) maxZ = sp.z;
+    }
+    const cx = (minX + maxX) * 0.5;
+    const cy = (minY + maxY) * 0.5 + 4.0;
+    const cz = (minZ + maxZ) * 0.5;
+    const dx = (maxX - minX) * 0.5;
+    const dy = (maxY - minY) * 0.5 + 8.0;
+    const dz = (maxZ - minZ) * 0.5;
+    const sphereRadius = Math.hypot(dx, dy, dz) + 14.0;
+
+    for (const b of batches) {
+      const inst = new THREE.InstancedMesh(b.geo, b.mat, cellItems.length);
+      inst.castShadow = _isMobile ? false : (castShadowOverride !== null ? castShadowOverride : b.castShadow);
+      inst.receiveShadow = b.receiveShadow;
+      inst.frustumCulled = true;
+      inst.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, cy, cz), sphereRadius);
+
+      for (let i = 0; i < cellItems.length; i++) {
+        const { sp, idx } = cellItems[i];
+        const s = (sp.s || 1.0) * scaleMul;
+        const rotY = (sp.rot !== undefined ? sp.rot : (idx * 2.39996)) % (Math.PI * 2);
+        const leanX = Math.sin(idx * 1.73) * 0.025;
+        const leanZ = Math.cos(idx * 2.11) * 0.025;
+        dummy.position.set(sp.x, sp.y, sp.z);
+        dummy.rotation.set(leanX, rotY, leanZ);
+        dummy.scale.set(s, s * (0.94 + (idx % 4) * 0.045), s);
+        dummy.updateMatrix();
+        inst.setMatrixAt(i, dummy.matrix);
+      }
+      inst.instanceMatrix.needsUpdate = true;
+      root.add(inst);
+    }
   }
 }
 
