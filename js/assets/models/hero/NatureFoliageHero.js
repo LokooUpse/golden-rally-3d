@@ -787,7 +787,7 @@ function _extractMaterialBatches(protoGroup) {
     if (!mat) return;
     let bucket = byMat.get(mat);
     if (!bucket) {
-      bucket = { mat, pos: [], norm: [], uv: [], hasUv: true, castShadow: !!obj.castShadow, receiveShadow: !!obj.receiveShadow };
+      bucket = { mat, pos: [], norm: [], uv: [], col: [], hasUv: true, hasCol: false, castShadow: !!obj.castShadow, receiveShadow: !!obj.receiveShadow };
       byMat.set(mat, bucket);
     }
     const srcGeo = obj.geometry.index ? obj.geometry.toNonIndexed() : obj.geometry;
@@ -800,6 +800,8 @@ function _extractMaterialBatches(protoGroup) {
     }
     const uvAttr = srcGeo.attributes.uv;
     if (!uvAttr) bucket.hasUv = false;
+    const colAttr = srcGeo.attributes.color;
+    if (colAttr) bucket.hasCol = true;
 
     const m = obj.matrixWorld;
     normMat.getNormalMatrix(m);
@@ -816,6 +818,11 @@ function _extractMaterialBatches(protoGroup) {
       } else {
         bucket.uv.push(0, 0);
       }
+      if (colAttr) {
+        bucket.col.push(colAttr.getX(i), colAttr.getY(i), colAttr.getZ(i));
+      } else {
+        bucket.col.push(1, 1, 1);
+      }
     }
     if (obj.geometry.index) srcGeo.dispose();
   });
@@ -827,6 +834,7 @@ function _extractMaterialBatches(protoGroup) {
     geo.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3));
     geo.setAttribute('normal', new THREE.Float32BufferAttribute(b.norm, 3));
     if (b.hasUv) geo.setAttribute('uv', new THREE.Float32BufferAttribute(b.uv, 2));
+    if (b.hasCol || b.mat.vertexColors) geo.setAttribute('color', new THREE.Float32BufferAttribute(b.col, 3));
     geo.computeBoundingSphere();
     batches.push({ geo, mat: b.mat, castShadow: b.castShadow, receiveShadow: b.receiveShadow });
   }
@@ -840,7 +848,8 @@ function _buildInstancedFromProto(root, protoGroup, spots, scaleMul = 1.0, castS
 
   for (const b of batches) {
     const inst = new THREE.InstancedMesh(b.geo, b.mat, spots.length);
-    inst.castShadow = castShadowOverride !== null ? castShadowOverride : b.castShadow;
+    const _isMobile = typeof window !== "undefined" && (("ontouchstart" in window) || (navigator.maxTouchPoints > 0));
+    inst.castShadow = _isMobile ? false : (castShadowOverride !== null ? castShadowOverride : b.castShadow);
     inst.receiveShadow = b.receiveShadow;
     inst.frustumCulled = false;
 

@@ -201,10 +201,11 @@ export function createDualCoreExhaustFlame(THREE) {
       uniform float uIntensity;
       varying vec2 vUv;
 
+      // 100% mobile mediump (fp16) safe hash — never overflows to NaN on Android GPUs!
       float hash21(vec2 p) {
-        p = fract(p * vec2(127.1, 311.7));
-        p += dot(p, p + 34.5);
-        return fract(p.x * p.y);
+        p = fract(mod(p, 289.0) * vec2(0.1031, 0.1030));
+        p += dot(p, p.yx + 1.97);
+        return fract((p.x + p.y) * p.x);
       }
       float noise(vec2 p) {
         vec2 i = floor(p), f = fract(p);
@@ -222,8 +223,9 @@ export function createDualCoreExhaustFlame(THREE) {
         float across = abs(vUv.y - 0.5) * 2.0;
 
         // Turbulent licking plasma distortion growing toward the tail
-        float n1 = noise(vec2(along * 7.5 - uTime * 24.0, vUv.y * 5.0 + 1.3));
-        float n2 = noise(vec2(along * 16.0 - uTime * 42.0, vUv.y * 11.0 + 4.7));
+        float tWrap = mod(uTime, 12.0);
+        float n1 = noise(vec2(along * 7.5 - tWrap * 16.0, vUv.y * 5.0 + 1.3));
+        float n2 = noise(vec2(along * 14.0 - tWrap * 26.0, vUv.y * 10.0 + 4.7));
         float turb = (n1 * 0.65 + n2 * 0.35 - 0.5) * (0.28 + along * 0.72);
 
         // Teardrop jet envelope: tight at pipe mouth, swells slightly, then tapers into wispy flames
@@ -262,9 +264,9 @@ export function createDualCoreExhaustFlame(THREE) {
 
   // Twin pipes (matching HeroRallyCarUltra exhaust spacing ±0.062)
   // 3 crossed radial shader planes per pipe (0°, 60°, 120°) -> looks 100% volumetric from ANY camera angle!
-  const planeGeo = new THREE.PlaneGeometry(0.76, 0.28);
+  const planeGeo = new THREE.PlaneGeometry(0.95, 0.34);
   // Orient so local +X (along = 0..1) maps to +Z (shooting straight out the rear exhaust!)
-  planeGeo.translate(0.38, 0, 0);
+  planeGeo.translate(0.475, 0, 0);
   planeGeo.rotateY(-Math.PI / 2);
 
   for (const ox of [-0.062, 0.062]) {
@@ -452,7 +454,7 @@ export function createFIASpectatorTape(THREE, points) {
     const stake = new THREE.Mesh(stakeGeo, timberMat);
     stake.position.set(p.x, p.y + 0.60, p.z);
     stake.rotation.set(Math.sin(i * 2.1) * 0.03, i * 0.7, Math.cos(i * 1.7) * 0.03);
-    stake.castShadow = true;
+    stake.castShadow = false;
     stake.receiveShadow = true;
     g.add(stake);
 
@@ -500,7 +502,7 @@ export function createFIASpectatorTape(THREE, points) {
         const board = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.38, 0.03), boardMat);
         board.position.set((p.x + p2.x) * 0.5, (p.y + p2.y) * 0.5 + 0.78, (p.z + p2.z) * 0.5);
         board.rotation.y = yaw;
-        board.castShadow = true;
+        board.castShadow = false;
         g.add(board);
       }
     }
@@ -569,7 +571,7 @@ export function createRallyTireBarrier(THREE, count = 5) {
       const tire = new THREE.Mesh(tireGeo, mat);
       tire.position.set(x + Math.sin(i * 3.1 + h) * 0.015, 0.125 + h * 0.245, Math.cos(i * 2.3 + h) * 0.015);
       tire.rotation.y = (i * 0.8 + h * 1.1);
-      tire.castShadow = true;
+      tire.castShadow = false;
       tire.receiveShadow = true;
       g.add(tire);
     }
@@ -583,7 +585,7 @@ export function createRallyTireBarrier(THREE, count = 5) {
   // Heavy rubber FIA conveyor-belt impact apron strapped across the front face!
   const apron = new THREE.Mesh(new THREE.BoxGeometry(totalW + 0.52, 0.44, 0.04), strapMat);
   apron.position.set(0, 0.44, 0.36);
-  apron.castShadow = true;
+  apron.castShadow = false;
   g.add(apron);
 
   // Horizontal red/white reflective hazard stripe along apron center + steel carriage bolts
@@ -606,7 +608,7 @@ export function createRallyTireBarrier(THREE, count = 5) {
   // Weathered timber backing sleeper beam behind the tire barrier
   const beam = new THREE.Mesh(new THREE.BoxGeometry(totalW + 0.64, 0.16, 0.14), timberMat);
   beam.position.set(0, 0.42, -0.36);
-  beam.castShadow = true;
+  beam.castShadow = false;
   g.add(beam);
 
   return g;
@@ -621,7 +623,7 @@ export function createRoadsideReflectorPost(THREE) {
 
   const post = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.88, 0.055), whiteMat);
   post.position.y = 0.44;
-  post.castShadow = true;
+  post.castShadow = false;
   g.add(post);
 
   const band = new THREE.Mesh(new THREE.BoxGeometry(0.116, 0.22, 0.06), blackMat);

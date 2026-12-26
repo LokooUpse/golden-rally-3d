@@ -4,6 +4,7 @@
  * Powered by Model #1: HeroRallyCarUltra.
  */
 import * as THREE from 'three';
+import { mergeStaticMeshesByMaterial } from '../render/StaticBatcher.js';
 import { createHeroRallyCarUltra } from '../assets/models/ultra/HeroRallyCarUltra.js';
 
 export const LIVERY_OPTIONS = [
@@ -40,6 +41,24 @@ function createWrappedRallyCarUltra(opts = {}) {
   });
 
   // Cache wheel pivots in physics order: [0=FL, 1=FR, 2=RL, 3=RR]
+  // Massive mobile FPS boost: merge static sub-meshes inside each spinning wheel (118 -> ~4 draw calls/wheel!)
+  // and inside BodyGroup (172 -> ~12 draw calls!) while keeping animated wheels, steering, brakes & exhaust untouched!
+  try {
+    if (car.bodyGroup) {
+      mergeStaticMeshesByMaterial(car.bodyGroup, (n) => {
+        const nm = (n.name || '');
+        return nm.includes('BrakeTailLight') || nm.includes('ExhaustPivot') || nm.includes('Wheel');
+      });
+    }
+    for (let wi = 0; wi < car.wheels.length; wi++) {
+      if (car.wheels[wi]) {
+        mergeStaticMeshesByMaterial(car.wheels[wi]);
+      }
+    }
+  } catch (e) {
+    console.warn('[VehicleCatalog] Car static batch skipped:', e);
+  }
+
   const wheelPivots = car.wheels.map((w) => (w ? w.parent : null));
   const wheelBaseY = wheelPivots.map((p) => (p ? p.position.y : 0.35));
 

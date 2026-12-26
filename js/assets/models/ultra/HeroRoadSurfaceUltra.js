@@ -638,7 +638,7 @@ export function buildUltraRoadsideVergeProps(THREE, samples, roadHalfW, options 
       metalness: 0.03
     });
     const rockInst = new THREE.InstancedMesh(rockGeo, rockMat, rockTransforms.length);
-    rockInst.castShadow = true;
+    rockInst.castShadow = false;
     rockInst.receiveShadow = true;
     rockInst.frustumCulled = false;
 

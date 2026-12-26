@@ -243,7 +243,7 @@ function createSmoothFoliageCluster(THREE, opts) {
   const group = new THREE.Group();
 
   // 1. Indexed SphereGeometry (guaranteed smooth welded normals — ZERO faceted triangles!)
-  const geo = new THREE.SphereGeometry(radius, 7, 5);
+  const geo = new THREE.SphereGeometry(radius, 6, 4);
   const pos = geo.attributes.position;
   const norm = geo.attributes.normal;
   const colors = new Float32Array(pos.count * 3);

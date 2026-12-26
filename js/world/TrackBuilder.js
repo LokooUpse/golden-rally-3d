@@ -636,18 +636,18 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
   // Soft Rolling Emerald-Green Countryside Hills — flush shoulder so car NEVER clips under green terrain!
   const edge = roadHalfW + shoulderW;
   root.add(buildGreenHillRibbon(samples, -1, [
-    { dist: edge - 0.15, y: -0.10, colorHex: 0x5bb342, jitterD: 0.10, jitterY: 0.02 },
-    { dist: edge + 3.2,  y: -0.04, colorHex: 0x5ab340, jitterD: 0.35, jitterY: 0.06 },
-    { dist: edge + 10.5, y: 1.85,  colorHex: 0x6ac44a, jitterD: 0.85, jitterY: 0.55 },
-    { dist: edge + 20.0, y: 4.40,  colorHex: 0x4fa339, jitterD: 1.40, jitterY: 1.05 },
-    { dist: edge + 34.0, y: -12.0, colorHex: 0x459132, jitterD: 1.80, jitterY: 0.90 },
+    { dist: edge - 0.15, y: -0.10, colorHex: 0x5c6e38, jitterD: 0.10, jitterY: 0.02 },
+    { dist: edge + 3.2,  y: -0.04, colorHex: 0x596b36, jitterD: 0.35, jitterY: 0.06 },
+    { dist: edge + 10.5, y: 1.85,  colorHex: 0x667940, jitterD: 0.85, jitterY: 0.55 },
+    { dist: edge + 20.0, y: 4.40,  colorHex: 0x4d5e30, jitterD: 1.40, jitterY: 1.05 },
+    { dist: edge + 34.0, y: -12.0, colorHex: 0x3f4e27, jitterD: 1.80, jitterY: 0.90 },
   ], 17, 8.2, closed));
 
   root.add(buildGreenHillRibbon(samples, 1, [
-    { dist: edge - 0.15, y: -0.10, colorHex: 0x5bb342, jitterD: 0.10, jitterY: 0.02 },
-    { dist: edge + 3.6,  y: -0.05, colorHex: 0x62ba44, jitterD: 0.35, jitterY: 0.06 },
-    { dist: edge + 11.5, y: -1.65, colorHex: 0x56ad3c, jitterD: 0.95, jitterY: 0.55 },
-    { dist: edge + 25.0, y: -13.5, colorHex: 0x489634, jitterD: 1.50, jitterY: 0.95 },
+    { dist: edge - 0.15, y: -0.10, colorHex: 0x5c6e38, jitterD: 0.10, jitterY: 0.02 },
+    { dist: edge + 3.6,  y: -0.05, colorHex: 0x60733c, jitterD: 0.35, jitterY: 0.06 },
+    { dist: edge + 11.5, y: -1.65, colorHex: 0x536534, jitterD: 0.95, jitterY: 0.55 },
+    { dist: edge + 25.0, y: -13.5, colorHex: 0x425229, jitterD: 1.50, jitterY: 0.95 },
   ], 31, 8.2, closed));
 
   function isClearOfRoad(x, z, minClearance) {
@@ -792,8 +792,8 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
   }
 
   // Reactive Rally Flags along key corners & crests + 14 Fence-Perched Bird Flocks!
-  for (let k = 0; k < 14; k++) {
-    const idx = Math.floor(((k + 0.5) / 14) * SAMPLE_COUNT) % SAMPLE_COUNT;
+  for (let k = 0; k < 6; k++) {
+    const idx = Math.floor(((k + 0.5) / 6) * SAMPLE_COUNT) % SAMPLE_COUNT;
     const s = samples[idx];
     const side = (k % 2 === 0) ? 1 : -1;
     // Perched countryside bird flock on honey-oak fence rail
@@ -1060,7 +1060,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
         const dist = edge + 5.2 + rng() * 21.0;
         const tx = s.point.x + s.right.x * side * dist;
         const tz = s.point.z + s.right.z * side * dist;
-        if (treeSpots.length < 320 && isClearOfRoad(tx, tz, roadHalfW + 5.2) && isClearOfZones(tx, tz, 3.4)) {
+        if (treeSpots.length < 220 && isClearOfRoad(tx, tz, roadHalfW + 5.2) && isClearOfZones(tx, tz, 3.4)) {
           const ty = s.point.y + (side < 0 ? Math.min(3.5, (dist - edge) * 0.22) : -Math.min(2.2, (dist - edge) * 0.12));
           const sc = 1.02 + rng() * 0.58;
           treeSpots.push({ x: tx, y: ty, z: tz, s: sc, rot: rng() * Math.PI * 2 });
@@ -1070,7 +1070,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
           const bAng = rng() * Math.PI * 2;
           const btx = tx + Math.cos(bAng) * 2.15;
           const btz = tz + Math.sin(bAng) * 2.15;
-          if (bushSpots.length < 260 && isClearOfRoad(btx, btz, roadHalfW + 2.6) && isClearOfZones(btx, btz, 1.35, 'tree')) {
+          if (bushSpots.length < 180 && isClearOfRoad(btx, btz, roadHalfW + 2.6) && isClearOfZones(btx, btz, 1.35, 'tree')) {
             bushSpots.push({ x: btx, y: ty, z: btz, s: 0.78 + rng() * 0.45 });
             registerZone(btx, btz, 1.35, 'bush');
           }
@@ -1083,7 +1083,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
       const bDist = edge + 2.4 + rng() * 4.2;
       const bx = s.point.x + s.right.x * side * bDist;
       const bz = s.point.z + s.right.z * side * bDist;
-      if (bushSpots.length < 260 && isClearOfRoad(bx, bz, roadHalfW + 2.6) && isClearOfZones(bx, bz, 1.65)) {
+      if (bushSpots.length < 180 && isClearOfRoad(bx, bz, roadHalfW + 2.6) && isClearOfZones(bx, bz, 1.65)) {
         bushSpots.push({ x: bx, y: s.point.y + (side < 0 ? 0.25 : 0.0), z: bz, s: 0.8 + rng() * 0.45 });
         registerZone(bx, bz, 1.65, 'bush');
       }
@@ -1103,7 +1103,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
       }
     }
     // Lush Dense Golden Wheat Field Bays hugging BOTH sides (strictly clear of fences, barns, hay & trees!)
-    if (i % 2 === 0 && wheatSpots.length < 550) {
+    if (i % 2 === 0 && wheatSpots.length < 400) {
       const sides = (Math.floor(i / 14) % 2 === 0) ? [-1, 1] : [(Math.floor(i / 14) % 3 === 0) ? 1 : -1];
       for (const side of sides) {
         const count = sides.length === 2 ? 9 : 14;
@@ -1138,7 +1138,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
     if (r > maxTrackR) maxTrackR = r;
   }
 
-  root.add(buildScenicMountainBackdrop(trackCx, trackCz, maxTrackR + 65));
+  // Removed old cartoon mountain wall; using realistic layered countryside horizon below!
   // Layered Countryside Horizon Hills + Subtle Sun Shafts (zero spectators, zero floating dots!)
   const ultraHorizon = createLayeredCountrysideHorizon(THREE, { radius: Math.max(260, maxTrackR + 120) });
   ultraHorizon.position.set(trackCx, -2.0, trackCz);
@@ -1150,8 +1150,8 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
   // Ultra 3D Instanced Roadside Verge Cobbles & Arched Grass Clumps!
   root.add(buildUltraRoadsideVergeProps(THREE, samples, roadHalfW, {
     sampleStep: 2,
-    maxRocks: 480,
-    maxClumps: 640
+    maxRocks: 280,
+    maxClumps: 360
   }));
 
   // Double-Tier FIA Tape Fences on sharp outer corners + Roadside Reflector Posts!

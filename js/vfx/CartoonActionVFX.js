@@ -186,6 +186,7 @@ export class CartoonActionVFX {
     this._waterMesh.frustumCulled = false;
     this._waterMesh.castShadow = false;
     this._waterMesh.receiveShadow = false;
+    this._waterMesh.visible = false; // Disabled cartoon teardrops (replaced by realistic puddle mist)
 
     this._waterParticles = new Array(WATER_COUNT);
     this._tmpMat.compose(this._tmpPos.set(0, -50, 0), this._tmpQuat.identity(), this._zeroScale);
