@@ -2113,7 +2113,7 @@
     </div>
 
     <div class="gh-menu-meta">
-      <div>GOLDEN HARVEST RALLY 3D · v8.20</div>
+      <div>GOLDEN HARVEST RALLY 3D · v8.23</div>
       <div><b>WASD / СТРЕЛКИ / ТАЧ</b></div>
     </div>
   </div>
@@ -4167,9 +4167,9 @@ const MOTES_VERTEX_SHADER = [
   '  vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);',
   '  float dist = max(-mvPosition.z, 1.0);',
   '  float pulse = 0.55 + 0.45 * sin(uTime * uPulseSpeed + aPhase);',
-  '  gl_PointSize = clamp((aSize * uPixelRatio * 48.0) / dist, 2.0, 22.0);',
-  '  float distFade = smoothstep(28.0, 6.5, dist) * smoothstep(0.6, 2.5, dist);',
-  '  vAlpha = pulse * distFade * (uBaseAlpha + 0.48 * uBacklight);',
+  '  gl_PointSize = clamp((aSize * uPixelRatio * 22.0) / dist, 1.5, 8.5);',
+  '  float distFade = smoothstep(24.0, 6.5, dist) * smoothstep(2.2, 5.2, dist);',
+  '  vAlpha = pulse * distFade * (uBaseAlpha + 0.24 * uBacklight);',
   '  vKind = aKind;',
   '  vPhase = aPhase + uTime * 1.4;',
   '  gl_Position = projectionMatrix * mvPosition;',
@@ -4196,10 +4196,8 @@ const MOTES_FRAGMENT_SHADER = [
   '    float mote = exp(-r * r * 5.0) * max(0.0, 1.0 - r);',
   '    shape = mix(mote, leaf, step(0.5, vKind));',
   '  } else if (uShapeMode < 1.5) {',
-  '    // Noon sunlit dandelion petals & floating fluff',
-  '    float puff = exp(-r * r * 4.4) * max(0.0, 1.0 - r);',
-  '    float ring = smoothstep(0.55, 0.35, r) * 0.85;',
-  '    shape = mix(puff, ring, step(0.55, vKind));',
+  '    // Noon subtle sunlit air motes (soft Gaussian dot only, zero hard rings/disks)',
+  '    shape = exp(-r * r * 7.5) * max(0.0, 1.0 - r);',
   '  } else {',
   '    // Twilight glowing fireflies (bright core + soft magical halo)',
   '    float core = exp(-r * r * 14.0);',
@@ -4274,7 +4272,7 @@ const ATMO_MOOD_CONFIG = {
     moteAltColor: '#ff8a3d',
     shapeMode: 0.0,
     pulseSpeed: 2.1,
-    baseAlpha: 0.42,
+    baseAlpha: 0.20,
     driftY: -0.22,
     swayAmp: 0.42,
   },
@@ -4293,7 +4291,7 @@ const ATMO_MOOD_CONFIG = {
     moteAltColor: '#ffe98a',
     shapeMode: 1.0,
     pulseSpeed: 1.5,
-    baseAlpha: 0.36,
+    baseAlpha: 0.11,
     driftY: 0.24,
     swayAmp: 0.28,
   },
@@ -4472,13 +4470,38 @@ class SunsetAtmosphere {
     baseRayGeo.dispose();
     scene.add(this._godRayGroup);
 
-    // Floating cartoon leaves / pollen / twilight fireflies (InstancedMesh)
-    const leafGeo = new THREE.PlaneGeometry(0.32, 0.18);
+    // Floating organic leaves / twilight fireflies (tapered alpha silhouette — zero solid rectangles!)
+    let leafTex = null;
+    if (typeof document !== 'undefined') {
+      const lc = document.createElement('canvas');
+      lc.width = lc.height = 64;
+      const lg = lc.getContext('2d');
+      lg.clearRect(0, 0, 64, 64);
+      lg.save();
+      lg.translate(32, 32);
+      lg.beginPath();
+      lg.moveTo(0, -26);
+      lg.bezierCurveTo(17, -12, 16, 12, 0, 26);
+      lg.bezierCurveTo(-16, 12, -17, -12, 0, -26);
+      lg.closePath();
+      const lgr = lg.createLinearGradient(0, -26, 0, 26);
+      lgr.addColorStop(0.0, 'rgba(255,255,255,1.0)');
+      lgr.addColorStop(0.6, 'rgba(240,240,240,0.95)');
+      lgr.addColorStop(1.0, 'rgba(195,195,195,0.88)');
+      lg.fillStyle = lgr;
+      lg.fill();
+      lg.restore();
+      leafTex = new THREE.CanvasTexture(lc);
+      leafTex.colorSpace = THREE.SRGBColorSpace;
+    }
+    const leafGeo = new THREE.PlaneGeometry(0.16, 0.10);
     this._leafMat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
+      map: leafTex,
+      alphaTest: 0.35,
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.90,
+      opacity: 0.78,
       depthWrite: false,
     });
     this._leafMesh = new THREE.InstancedMesh(leafGeo, this._leafMat, WORLD_LEAF_COUNT);
@@ -4693,10 +4716,11 @@ class SunsetAtmosphere {
       }
     }
 
-    // Update tumbling autumn leaves / twilight fireflies
+    // Update tumbling autumn leaves (golden) / fireflies (twilight) — disabled in noon so sky stays spotless
     if (this._leafMesh) {
+      const isNoon = this._mood === 'noon';
       const rainMask = Math.max(0, 1.0 - rainInt * 1.6);
-      const activeLeaves = rainMask > 0.12 ? Math.floor(WORLD_LEAF_COUNT * vfxScale * rainMask) : 0;
+      const activeLeaves = (!isNoon && rainMask > 0.12) ? Math.floor(WORLD_LEAF_COUNT * 0.65 * vfxScale * rainMask) : 0;
       this._leafMesh.visible = this._enabled && activeLeaves > 0;
       if (this._leafMesh.visible) {
         const isTwi = this._mood === 'twilight';
@@ -4734,10 +4758,10 @@ class SunsetAtmosphere {
       }
     }
 
-    // Update wind-blown road-skimming dry grass tufts ahead of camera
+    // Disabled untextured road-skimming rectangles (eliminates flat flying squares & saves 1 draw call)
     if (this._skimMesh) {
-      const activeSkims = Math.floor(SKIM_COUNT * vfxScale * Math.max(0.2, 1.0 - rainInt * 0.8));
-      this._skimMesh.visible = this._enabled && activeSkims > 0 && carSpeedMs > 3.5;
+      this._skimMesh.visible = false;
+      if (false) {
       if (this._skimMesh.visible) {
         const sd = this._skimData;
         const hLenS = Math.hypot(this._camForward.x, this._camForward.z);
@@ -4777,6 +4801,7 @@ class SunsetAtmosphere {
           this._skimMesh.setMatrixAt(i, this._tmpMat);
         }
         this._skimMesh.instanceMatrix.needsUpdate = true;
+      }
       }
     }
   }
@@ -4921,10 +4946,18 @@ class CartoonActionVFX {
   _createToonRamp() {
     const THREE = this.THREE;
     if (this._toonRamp) return this._toonRamp;
-    const data = new Uint8Array([92, 92, 92, 255, 188, 188, 188, 255, 255, 255, 255, 255]);
-    const tex = new THREE.DataTexture(data, 3, 1, THREE.RGBAFormat);
-    tex.minFilter = THREE.NearestFilter;
-    tex.magFilter = THREE.NearestFilter;
+    // Smooth 6-band painterly gradient (eliminates harsh faceted plastic balls)
+    const data = new Uint8Array([
+      132, 132, 132, 255,
+      162, 162, 162, 255,
+      192, 192, 192, 255,
+      218, 218, 218, 255,
+      240, 240, 240, 255,
+      255, 255, 255, 255,
+    ]);
+    const tex = new THREE.DataTexture(data, 6, 1, THREE.RGBAFormat);
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
     tex.generateMipmaps = false;
     tex.needsUpdate = true;
     this._toonRamp = tex;
@@ -4949,7 +4982,8 @@ class CartoonActionVFX {
       color: 0xffffff,
       gradientMap: this._createToonRamp(),
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.56,
+      depthWrite: false,
     });
     this._dustMesh = new THREE.InstancedMesh(geo, mat, DUST_COUNT);
     this._dustMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -5318,7 +5352,7 @@ class CartoonActionVFX {
     if (rearWheels && rearWheels.length >= 2 && !isAirborne && speedMs > 4.5) {
       const driftFactor = Math.max(0, Math.min(1, (driftDeg - 6) / 28));
       const accelFactor = state.input && state.input.throttle > 0.6 && speedMs < 24 ? 0.35 : 0;
-      const emitRate = (driftFactor * 34 + accelFactor * 10) * (puddleIntensity > 0.2 ? 0.25 : 1.0) * tierScale;
+      const emitRate = (driftFactor * 28 + accelFactor * 8) * (puddleIntensity > 0.14 ? 0.0 : 1.0) * tierScale;
       if (emitRate > 1) {
         this._dustEmitAccum += clampedDt * emitRate;
         while (this._dustEmitAccum >= 1) {
@@ -5332,17 +5366,17 @@ class CartoonActionVFX {
       }
     }
 
-    // 2) Emit chunky cartoon puddle water droplets
-    if (rearWheels && rearWheels.length >= 2 && !isAirborne && puddleIntensity > 0.12 && speedMs > 3.5) {
-      const dropRate = (18 + puddleIntensity * 42) * tierScale;
-      const speedFactor = Math.max(0.55, Math.min(1.5, speedMs / 24));
+    // 2) Emit lively 3D puddle water droplets
+    if (rearWheels && rearWheels.length >= 2 && !isAirborne && puddleIntensity > 0.08 && speedMs > 3.0) {
+      const dropRate = (26 + puddleIntensity * 54) * tierScale;
+      const speedFactor = Math.max(0.65, Math.min(1.65, speedMs / 22));
       this._waterEmitAccum += clampedDt * dropRate;
       while (this._waterEmitAccum >= 1) {
         this._waterEmitAccum -= 1;
         const side = (this._waterCursor & 1) === 0 ? -1 : 1;
         const wPos = rearWheels[this._waterCursor & 1];
         if (wPos && Number.isFinite(wPos.x)) {
-          this._spawnWaterDrop(wPos.x, wPos.y, wPos.z, side * (2.2 + puddleIntensity * 2.5), 0, speedFactor);
+          this._spawnWaterDrop(wPos.x, wPos.y, wPos.z, side * (2.8 + puddleIntensity * 3.2), 0, speedFactor);
         }
       }
     }
@@ -10263,9 +10297,9 @@ function buildRoadsideGrassTuftsHero(tuftSpots = [], helpers = null) {
   const indices = [];
   let vOff = 0;
 
-  const cRoot = new THREE.Color(0x2e6f24);
-  const cMid = new THREE.Color(0x63b838);
-  const cTip = new THREE.Color(0xf2d95c);
+  const cRoot = new THREE.Color(0x6b8f42);
+  const cMid = new THREE.Color(0x98bc56);
+  const cTip = new THREE.Color(0xebd878);
 
   // 14 arched blades in 3 fan tiers (84 tris/tuft)
   const blades = [
@@ -10438,20 +10472,29 @@ function buildStylizedRidgeRingGeo({
   const sunZ = -0.75;
 
   const ringInner = [];
+  const ringMid = [];
   const ringCrest = [];
   const ringOuter = [];
+  const midR = innerR + (crestR - innerR) * 0.54;
 
   for (let i = 0; i < segs; i++) {
     const a = (i / segs) * Math.PI * 2;
     const ca = Math.cos(a);
     const sa = Math.sin(a);
     const h = heightFn(a, i);
-    const rJitter = Math.sin(a * 5.0 + 0.7) * 14.0;
+    const rJitter = Math.sin(a * 5.0 + 0.7) * 16.0 + Math.cos(a * 11.0 - 0.4) * 8.0;
+    // Sculpted mid-slope rock spurs & gullies so mountains have real 3D facets, not flat triangles!
+    const spurR = Math.sin(a * 17.0 + i * 0.65) * 18.0;
+    const midH = h * (0.44 + 0.14 * Math.sin(a * 13.0 + 1.2) + ((i % 2) ? 0.05 : -0.04));
     ringInner.push([ca * (innerR + rJitter * 0.5), baseY, sa * (innerR + rJitter * 0.5)]);
+    ringMid.push([ca * (midR + rJitter * 0.75 + spurR), baseY + midH, sa * (midR + rJitter * 0.75 + spurR)]);
     ringCrest.push([ca * (crestR + rJitter), baseY + h, sa * (crestR + rJitter)]);
     ringOuter.push([ca * (outerR + rJitter * 0.7), baseY - 12, sa * (outerR + rJitter * 0.7)]);
   }
 
+  const cSnowLit = new THREE.Color(0xf8fbff);
+  const cSnowShd = new THREE.Color(0xc5d8ee);
+  const cTmpShd = new THREE.Color();
   const pushTri = (A, B, C, hA, hB, hC, maxH) => {
     const abx = B[0] - A[0], aby = B[1] - A[1], abz = B[2] - A[2];
     const acx = C[0] - A[0], acy = C[1] - A[1], acz = C[2] - A[2];
@@ -10459,20 +10502,22 @@ function buildStylizedRidgeRingGeo({
     const nz = abx * acy - aby * acx;
     const nLen = Math.hypot(nx, nz) || 1;
     const sunDot = (nx / nLen) * sunX + (nz / nLen) * sunZ;
-    const sunMix = THREE.MathUtils.clamp(sunDot * 0.5 + 0.5, 0, 1);
+    // Stronger sunlit vs cool-shadow facet separation
+    const sunMix = THREE.MathUtils.smoothstep(sunDot, -0.45, 0.55);
 
     const pts = [[A, hA], [B, hB], [C, hC]];
     for (const [P, hP] of pts) {
       positions.push(P[0], P[1], P[2]);
       const ht = THREE.MathUtils.clamp(hP / Math.max(1, maxH), 0, 1);
-      const colSun = cTmp.copy(cBotSun).lerp(cTopSun, ht).clone();
-      const colShd = new THREE.Color().copy(cBotShd).lerp(cTopShd, ht);
-      colShd.lerp(colSun, sunMix);
+      cTmp.copy(cBotSun).lerp(cTopSun, ht);
+      cTmpShd.copy(cBotShd).lerp(cTopShd, ht);
+      cTmpShd.lerp(cTmp, sunMix);
       if (hP > snowThreshold) {
-        const sMix = THREE.MathUtils.clamp((hP - snowThreshold) / 28, 0, 0.85);
-        colShd.lerp(cSnow, sMix);
+        const sMix = THREE.MathUtils.clamp((hP - snowThreshold) / 24, 0, 0.92);
+        cTmp.copy(cSnowShd).lerp(cSnowLit, sunMix);
+        cTmpShd.lerp(cTmp, sMix);
       }
-      colors.push(colShd.r, colShd.g, colShd.b);
+      colors.push(cTmpShd.r, cTmpShd.g, cTmpShd.b);
     }
   };
 
@@ -10481,11 +10526,16 @@ function buildStylizedRidgeRingGeo({
 
   for (let i = 0; i < segs; i++) {
     const j = (i + 1) % segs;
+    const mi = ringMid[i][1] - baseY;
+    const mj = ringMid[j][1] - baseY;
     const hi = ringCrest[i][1] - baseY;
     const hj = ringCrest[j][1] - baseY;
-    // Inner sunlit/shadow slope facing the track
-    pushTri(ringInner[i], ringInner[j], ringCrest[i], 0, 0, hi, maxH);
-    pushTri(ringInner[j], ringCrest[j], ringCrest[i], 0, hj, hi, maxH);
+    // Lower forested / foothill apron
+    pushTri(ringInner[i], ringInner[j], ringMid[i], 0, 0, mi, maxH);
+    pushTri(ringInner[j], ringMid[j], ringMid[i], 0, mj, mi, maxH);
+    // Upper sculpted rocky & snow-capped ridge
+    pushTri(ringMid[i], ringMid[j], ringCrest[i], mi, mj, hi, maxH);
+    pushTri(ringMid[j], ringCrest[j], ringCrest[i], mj, hj, hi, maxH);
     // Outer backing slope for clean 360 silhouette
     pushTri(ringCrest[i], ringCrest[j], ringOuter[i], hi, hj, 0, maxH);
     pushTri(ringCrest[j], ringOuter[j], ringOuter[i], hj, 0, 0, maxH);
@@ -10507,54 +10557,54 @@ function buildScenicMountainBackdropHero(centerX = 160, centerZ = 40, minSafeRad
   grp.name = 'ScenicMountainBackdrop';
   const M = getHeroMats(helpers);
 
-  // Layer 1: Warm Olive-Sage Harvest Foothills (blends smoothly into meadow & haze)
+  // Layer 1: Warm Olive-Sage Harvest Foothills (blends smoothly from meadow into mountains)
   const hillsGeo = buildStylizedRidgeRingGeo({
-    segs: 80,
+    segs: 84,
     innerR: minSafeRadius + 55,
     crestR: minSafeRadius + 135,
     outerR: minSafeRadius + 220,
     baseY: -12,
-    heightFn: (a) => 28 + Math.sin(a * 5 + 0.4) * 12 + Math.cos(a * 9 - 0.8) * 7 + Math.sin(a * 13) * 4,
-    sunlitBot: 0x6c9452,
-    sunlitTop: 0xc2b86d,
-    shadowBot: 0x4b6e49,
-    shadowTop: 0x7e9664,
+    heightFn: (a) => 32 + Math.sin(a * 5 + 0.4) * 14 + Math.cos(a * 9 - 0.8) * 8 + Math.sin(a * 13) * 5,
+    sunlitBot: 0x678f48,
+    sunlitTop: 0xb2b666,
+    shadowBot: 0x426444,
+    shadowTop: 0x6c885c,
   });
   const hillsMesh = new THREE.Mesh(hillsGeo, M.hillsMat);
   hillsMesh.position.set(centerX, 0, centerZ);
   grp.add(hillsMesh);
 
-  // Layer 2: Richer Multi-Crest Forested & Rocky Mountain Ridge
+  // Layer 2: Sculpted Forested & Granite Mid-Range Alpine Ridge
   const nearGeo = buildStylizedRidgeRingGeo({
-    segs: 96,
+    segs: 104,
     innerR: minSafeRadius + 145,
     crestR: minSafeRadius + 245,
     outerR: minSafeRadius + 370,
     baseY: -18,
-    heightFn: (a, i) => 72 + Math.abs(Math.sin(a * 7 + 0.3)) * 56 + Math.cos(a * 13 + 1.1) * 22 + Math.sin(a * 23) * 8 + ((i % 2) * 6),
-    sunlitBot: 0x4f7842,
-    sunlitTop: 0xc9965c,
-    shadowBot: 0x344658,
-    shadowTop: 0x5c6887,
-    snowThreshold: 108,
+    heightFn: (a, i) => 78 + Math.abs(Math.sin(a * 7 + 0.3)) * 62 + Math.cos(a * 13 + 1.1) * 24 + Math.sin(a * 23) * 9 + ((i % 2) * 7),
+    sunlitBot: 0x446c46,
+    sunlitTop: 0x9b8e78,
+    shadowBot: 0x314a63,
+    shadowTop: 0x567190,
+    snowThreshold: 102,
   });
   const nearMesh = new THREE.Mesh(nearGeo, M.nearRidgeMat);
   nearMesh.position.set(centerX, 0, centerZ);
   grp.add(nearMesh);
 
-  // Layer 3: Soft Atmospheric Blue-Sage Distant Alpine Range
+  // Layer 3: Majestic Distant Snow-Capped Alpine Peaks (cool atmospheric blue-slate)
   const farGeo = buildStylizedRidgeRingGeo({
-    segs: 96,
+    segs: 104,
     innerR: minSafeRadius + 280,
     crestR: minSafeRadius + 420,
     outerR: minSafeRadius + 560,
     baseY: -24,
-    heightFn: (a, i) => 118 + Math.abs(Math.cos(a * 6 - 0.5)) * 78 + Math.sin(a * 11 + 0.8) * 28 + ((i % 3 === 0) ? 14 : 0),
-    sunlitBot: 0x8da4a6,
-    sunlitTop: 0xcdd6c8,
-    shadowBot: 0x6f8799,
-    shadowTop: 0x9eb2bd,
-    snowThreshold: 162,
+    heightFn: (a, i) => 132 + Math.abs(Math.cos(a * 6 - 0.5)) * 88 + Math.sin(a * 11 + 0.8) * 32 + ((i % 3 === 0) ? 18 : 0),
+    sunlitBot: 0x5c7c9e,
+    sunlitTop: 0x90a9c4,
+    shadowBot: 0x3f5b7c,
+    shadowTop: 0x627e9e,
+    snowThreshold: 138,
   });
   const farMesh = new THREE.Mesh(farGeo, M.farRidgeMat);
   farMesh.position.set(centerX, 0, centerZ);
@@ -10651,11 +10701,11 @@ const WORLD_ATMO_PRESETS = {
     cloudInk: 0x334d69,
     roadSkyReflect: 0xbce0ff,
     roadSunSpec: 0xfff4d4,
-    atmoNear: 0xf3dfba,
-    atmoFar: 0xbcdbf2,
-    atmoSun: 0xffe4a8,
-    atmoDensity: 0.00145,
-    atmoHeightFalloff: 0.022,
+    atmoNear: 0xcce3f5,
+    atmoFar: 0x9ec6e8,
+    atmoSun: 0xfff0c8,
+    atmoDensity: 0.00072,
+    atmoHeightFalloff: 0.028,
   },
   twilight: {
     zenith: '#0f1035',
@@ -10720,11 +10770,11 @@ function _patchAerialHaze(mat) {
         float atmoDist = length(atmoToFrag);
         vec3 atmoDir = atmoToFrag / max(atmoDist, 0.0001);
         float heightFactor = exp(-max(0.0, vAtmoWorldPos.y - uAtmoBaseHeight) * uAtmoHeightFalloff);
-        float distFog = 1.0 - exp(-atmoDist * uAtmoDensity * mix(0.38, 1.18, heightFactor));
-        float atmoFactor = clamp(distFog, 0.0, 0.92);
+        float distFog = 1.0 - exp(-atmoDist * uAtmoDensity * mix(0.24, 1.15, heightFactor));
+        float atmoFactor = clamp(distFog, 0.0, 0.62);
         vec3 atmoCol = mix(uAtmoNearColor, uAtmoFarColor, smoothstep(0.0, 1.0, atmoFactor));
-        float sunScatter = pow(max(dot(atmoDir, uAtmoSunDir), 0.0001), 5.0);
-        atmoCol = mix(atmoCol, uAtmoSunColor, sunScatter * 0.55);
+        float sunScatter = pow(max(dot(atmoDir, uAtmoSunDir), 0.0001), 6.0);
+        atmoCol = mix(atmoCol, uAtmoSunColor, sunScatter * 0.35);
         gl_FragColor.rgb = mix(gl_FragColor.rgb, atmoCol, atmoFactor);
       #endif`);
   };
@@ -11136,47 +11186,66 @@ function createMeadowGrassTexture(size = 1024) {
     return fb;
   }
 
-  // Warm olive-meadow base (matches stylized reference, zero acid-green glare!)
-  ctx.fillStyle = '#6f9c46';
+  // Warm sunlit olive-sage meadow base (rich painterly tone, zero flat neon green)
+  ctx.fillStyle = '#759f48';
   ctx.fillRect(0, 0, size, size);
 
-  // Organic painterly sunlit meadow & warm golden-hay patches
-  for (let i = 0; i < 95; i++) {
+  // Soft wind-swept sunlit meadow, clover-sage & warm golden-hay mottling (periodic wrap)
+  for (let i = 0; i < 130; i++) {
     const x = (i * 271 + 47) % size;
     const y = (i * 389 + 91) % size;
-    const rad = 58 + (i % 5) * 28;
-    const g = ctx.createRadialGradient(x, y, 6, x, y, rad);
-    if (i % 3 === 0) {
-      g.addColorStop(0, 'rgba(156, 184, 86, 0.28)');
-      g.addColorStop(1, 'rgba(156, 184, 86, 0)');
-    } else if (i % 3 === 1) {
-      g.addColorStop(0, 'rgba(72, 114, 48, 0.24)');
-      g.addColorStop(1, 'rgba(72, 114, 48, 0)');
-    } else {
-      g.addColorStop(0, 'rgba(198, 186, 98, 0.22)');
-      g.addColorStop(1, 'rgba(198, 186, 98, 0)');
-    }
-    ctx.fillStyle = g;
+    const rad = 52 + (i % 6) * 26;
+    const drawPatch = (px, py) => {
+      const g = ctx.createRadialGradient(px, py, 6, px, py, rad);
+      if (i % 4 === 0) {
+        g.addColorStop(0, 'rgba(174, 194, 92, 0.30)');
+        g.addColorStop(1, 'rgba(174, 194, 92, 0)');
+      } else if (i % 4 === 1) {
+        g.addColorStop(0, 'rgba(84, 122, 54, 0.26)');
+        g.addColorStop(1, 'rgba(84, 122, 54, 0)');
+      } else if (i % 4 === 2) {
+        g.addColorStop(0, 'rgba(208, 194, 108, 0.24)');
+        g.addColorStop(1, 'rgba(208, 194, 108, 0)');
+      } else {
+        g.addColorStop(0, 'rgba(108, 148, 66, 0.25)');
+        g.addColorStop(1, 'rgba(108, 148, 66, 0)');
+      }
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(px, py, rad, 0, Math.PI * 2);
+      ctx.fill();
+    };
+    drawPatch(x, y);
+    if (x < rad) drawPatch(x + size, y);
+    if (x > size - rad) drawPatch(x - size, y);
+    if (y < rad) drawPatch(x, y + size);
+    if (y > size - rad) drawPatch(x, y - size);
+  }
+
+  // Painterly curved grass blade strokes (organic tilted wisps instead of blocky rectangles)
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 3200; i++) {
+    const x = (i * 197 + (i % 11) * 29) % size;
+    const y = (i * 331 + (i % 7) * 43) % size;
+    const len = 8 + (i % 10);
+    const tilt = ((i % 9) - 4) * 1.4;
+    ctx.strokeStyle = i % 4 === 0
+      ? 'rgba(164, 192, 92, 0.58)'
+      : (i % 4 === 1 ? 'rgba(88, 126, 54, 0.52)' : (i % 4 === 2 ? 'rgba(198, 188, 102, 0.48)' : 'rgba(128, 166, 74, 0.50)'));
+    ctx.lineWidth = 1.6 + (i % 3) * 0.6;
     ctx.beginPath();
-    ctx.arc(x, y, rad, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.moveTo(x, y);
+    ctx.quadraticCurveTo(x + tilt * 0.5, y - len * 0.55, x + tilt, y - len);
+    ctx.stroke();
   }
 
-  // Hand-painted organic warm olive & dry-gold grass blades
-  for (let i = 0; i < 2400; i++) {
-    const x = (i * 197 + (i % 7) * 23) % size;
-    const y = (i * 331 + (i % 5) * 41) % size;
-    ctx.fillStyle = i % 3 === 0 ? '#89b358' : (i % 3 === 1 ? '#557d38' : '#b8b864');
-    ctx.fillRect(x, y, 3 + (i % 2), 9 + (i % 9));
-  }
-
-  // Cheerful tiny white & yellow meadow wildflowers
-  for (let i = 0; i < 120; i++) {
+  // Subtle sunlit meadow wildflower clusters (chamomile white & warm buttercup gold)
+  for (let i = 0; i < 150; i++) {
     const x = (i * 421 + 37) % size;
     const y = (i * 257 + 83) % size;
-    ctx.fillStyle = i % 2 === 0 ? '#fff7d1' : '#ffe14d';
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(255, 249, 224, 0.82)' : (i % 3 === 1 ? 'rgba(252, 222, 96, 0.78)' : 'rgba(235, 212, 134, 0.65)');
     ctx.beginPath();
-    ctx.arc(x, y, 3.2 + (i % 3), 0, Math.PI * 2);
+    ctx.arc(x, y, 2.2 + (i % 3) * 0.9, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -11241,30 +11310,61 @@ function createCountryRallyRoadTextures(size = 1024) {
     ctx.closePath();
   };
 
-  // Layer 1: Soft alpha-feathered dusty earth halo blending smoothly over the emerald meadow grass!
-  traceWavyRoad(22);
-  ctx.fillStyle = 'rgba(156, 106, 52, 0.24)';
+  // Layer 1: Wide multi-pass feathered dusty earth & olive-soil verge (zero hard cutout border!)
+  traceWavyRoad(34);
+  ctx.fillStyle = 'rgba(148, 118, 66, 0.14)';
   ctx.fill();
 
-  traceWavyRoad(12);
-  ctx.fillStyle = 'rgba(154, 102, 48, 0.48)';
+  traceWavyRoad(24);
+  ctx.fillStyle = 'rgba(154, 112, 58, 0.28)';
   ctx.fill();
 
-  traceWavyRoad(5);
-  ctx.fillStyle = 'rgba(148, 96, 44, 0.78)';
+  traceWavyRoad(14);
+  ctx.fillStyle = 'rgba(158, 108, 54, 0.52)';
   ctx.fill();
 
-  // Layer 2: Crisp hand-painted warm-umber cartoon dirt border
+  traceWavyRoad(6);
+  ctx.fillStyle = 'rgba(166, 114, 58, 0.78)';
+  ctx.fill();
+
+  // Layer 2: Natural compacted earthy shoulder
   traceWavyRoad(0);
-  ctx.fillStyle = '#a86e37';
+  ctx.fillStyle = '#ba8347';
   ctx.fill();
 
-  // Clip interior to clean sunlit golden-ochre dirt road
+  // Clip interior to rich tactile sunlit gravel & compacted harvest clay
   ctx.save();
-  traceWavyRoad(-12);
-  ctx.fillStyle = '#e2ae62';
+  traceWavyRoad(-6);
+  ctx.fillStyle = '#dca964';
   ctx.fill();
   ctx.clip();
+
+  // Organic mottled earth & dry gravel patches (breaks up flat stripe look!)
+  for (let i = 0; i < 85; i++) {
+    const px = size * 0.10 + ((i * 211 + (i % 7) * 37) % Math.round(size * 0.80));
+    const py = (i * 317 + 29) % size;
+    const pr = 34 + (i % 5) * 18;
+    const drawSoil = (sx, sy) => {
+      const sg = ctx.createRadialGradient(sx, sy, 4, sx, sy, pr);
+      if (i % 3 === 0) {
+        sg.addColorStop(0, 'rgba(244, 214, 158, 0.28)');
+        sg.addColorStop(1, 'rgba(244, 214, 158, 0)');
+      } else if (i % 3 === 1) {
+        sg.addColorStop(0, 'rgba(164, 108, 52, 0.24)');
+        sg.addColorStop(1, 'rgba(164, 108, 52, 0)');
+      } else {
+        sg.addColorStop(0, 'rgba(196, 146, 84, 0.22)');
+        sg.addColorStop(1, 'rgba(196, 146, 84, 0)');
+      }
+      ctx.fillStyle = sg;
+      ctx.beginPath();
+      ctx.arc(sx, sy, pr, 0, Math.PI * 2);
+      ctx.fill();
+    };
+    drawSoil(px, py);
+    if (py < pr) drawSoil(px, py + size);
+    if (py > size - pr) drawSoil(px, py - size);
+  }
 
   // Subtle sunlit sandy shoulder warmth inside the border
   const shoulderGradL = ctx.createLinearGradient(size * 0.08, 0, size * 0.24, 0);
@@ -11325,21 +11425,31 @@ function createCountryRallyRoadTextures(size = 1024) {
     }
   }
 
-  // Natural small cartoon dirt pebbles & sunlit sand flecks
-  for (let i = 0; i < 180; i++) {
-    const x = size * 0.13 + ((i * 193 + (i % 7) * 29) % Math.round(size * 0.74));
-    const y = (i * 269 + 41) % size;
-    const rx = 2.0 + (i % 4) * 0.9;
-    const ry = 1.5 + (i % 3) * 0.7;
-    ctx.fillStyle = i % 3 === 0 ? '#f7e1b5' : (i % 3 === 1 ? '#b6783d' : '#965d2a');
+  // Fine tactile gravel grain, sunlit quartz flecks & compacted dirt pebbles (1600 micro-stones!)
+  for (let i = 0; i < 1600; i++) {
+    const x = size * 0.10 + ((i * 193 + (i % 13) * 29) % Math.round(size * 0.80));
+    const y = (i * 269 + (i % 17) * 19) % size;
+    const isBig = (i % 9) === 0;
+    const rx = isBig ? (2.4 + (i % 4) * 0.85) : (1.0 + (i % 3) * 0.55);
+    const ry = isBig ? (1.7 + (i % 3) * 0.65) : (0.85 + (i % 2) * 0.5);
+    ctx.fillStyle = i % 4 === 0
+      ? 'rgba(248, 230, 192, 0.72)'
+      : (i % 4 === 1 ? 'rgba(166, 112, 58, 0.62)' : (i % 4 === 2 ? 'rgba(128, 82, 42, 0.55)' : 'rgba(218, 178, 120, 0.58)'));
     ctx.beginPath();
-    ctx.ellipse(x, y, rx, ry, (i % 5) * 0.45, 0, Math.PI * 2);
+    ctx.ellipse(x, y, rx, ry, (i % 7) * 0.45, 0, Math.PI * 2);
     ctx.fill();
-    if (i % 5 === 0) {
-      ctx.strokeStyle = 'rgba(78, 48, 22, 0.36)';
-      ctx.lineWidth = 1.1;
-      ctx.stroke();
-    }
+  }
+
+  // Subtle diagonal gravel-tire scrub ripples inside the ruts
+  for (let i = 0; i < 90; i++) {
+    const sideRut = (i % 2 === 0 ? 0.30 : 0.70) * size + ((i % 7) - 3) * 9;
+    const y = (i * 137 + 11) % size;
+    ctx.strokeStyle = i % 2 === 0 ? 'rgba(138, 86, 38, 0.16)' : 'rgba(246, 222, 176, 0.14)';
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.moveTo(sideRut - 14, y);
+    ctx.lineTo(sideRut + 14, y + 6);
+    ctx.stroke();
   }
 
   ctx.restore();
@@ -11702,19 +11812,18 @@ function createGrassBladeTexture(size = 128) {
   c.width = 64;
   c.height = size;
   const ctx = c.getContext('2d');
+  // Bright luminance-neutral warm gradient (prevents double-darkening when multiplied with vertex colors!)
   const g = ctx.createLinearGradient(0, size, 0, 0);
-  g.addColorStop(0.00, '#2a7024');
-  g.addColorStop(0.35, '#47a334');
-  g.addColorStop(0.75, '#72ce46');
-  g.addColorStop(1.00, '#b5ee62');
+  g.addColorStop(0.00, '#9cb076');
+  g.addColorStop(0.38, '#cddc98');
+  g.addColorStop(0.76, '#ebf2b8');
+  g.addColorStop(1.00, '#fff9d6');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 64, size);
 
-  ctx.fillStyle = 'rgba(218, 255, 138, 0.38)';
-  ctx.fillRect(29, 0, 6, size);
-  ctx.fillStyle = 'rgba(26, 66, 20, 0.42)';
-  ctx.fillRect(0, 0, 4, size);
-  ctx.fillRect(60, 0, 4, size);
+  // Soft sunlit center vein (removed dark edge borders)
+  ctx.fillStyle = 'rgba(255, 255, 224, 0.34)';
+  ctx.fillRect(28, 0, 8, size);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -17072,6 +17181,28 @@ function samplePuddleWetness(u, v) {
 }
 
 /**
+ * Exact 1-to-1 mathematical parity with TrackBuilder.js GLSL ghrPuddleField(uv, wp).
+ * Ensures visual puddles and physics/splash triggers align to the millimeter!
+ */
+function samplePuddleWetnessWorld(u, wx, wz, weatherWetness = 0) {
+  if (!Number.isFinite(u) || !Number.isFinite(wx) || !Number.isFinite(wz)) return 0;
+  const edgeMask = smoothstep(0.08, 0.18, u) * (1.0 - smoothstep(0.82, 0.92, u));
+  if (edgeMask <= 0.001) return 0;
+  const warpX = valueNoise(wx * 0.17 + 3.1, wz * 0.17 + 7.4) * 1.65;
+  const warpZ = valueNoise(wx * 0.17 + 14.2, wz * 0.17 + 2.8) * 1.65;
+  const n =
+    valueNoise((wx + warpX) * 0.155, (wz + warpZ) * 0.155) * 0.64 +
+    valueNoise((wx - warpX * 0.55) * 0.34 + 9.3, (wz - warpZ * 0.55) * 0.34 + 4.7) * 0.36;
+  const r1 = 1.0 - smoothstep(0.0, 0.15, Math.abs(u - 0.31));
+  const r2 = 1.0 - smoothstep(0.0, 0.15, Math.abs(u - 0.69));
+  const rutBias = Math.max(r1, r2) * 0.14;
+  const field = (n + rutBias) * edgeMask;
+  const w = Math.max(0, Math.min(1, weatherWetness || 0));
+  const thresh = 0.755 + (0.50 - 0.755) * w;
+  return smoothstep(thresh, thresh + 0.095, field);
+}
+
+/**
  * Sample deterministic puddle wetness at world (x, z) using track.sampleNearest.
  */
 function sampleTrackPuddleWetness(track, worldX, worldZ, hintIdx = -1) {
@@ -17329,7 +17460,7 @@ function createPuddleRippleVFX(THREE, scene, options = {}) {
   };
 }
 
-return { samplePuddleWetness, sampleTrackPuddleWetness, createPuddleRippleVFX, PUDDLE_CONFIG };
+return { samplePuddleWetness, samplePuddleWetnessWorld, sampleTrackPuddleWetness, createPuddleRippleVFX, PUDDLE_CONFIG };
 })();
 
 // === js/assets/models/hero/StartFinishArchHero.js ===
@@ -19638,7 +19769,7 @@ const {  mergeStaticMeshesByMaterial  } = __m16;
 const {  ObstacleSpatialGrid  } = __m2;
 const {  getStageById  } = __m20;
 const {  generateTrackLayout, createSeededRng, normalizeSeed  } = __m22;
-const {  samplePuddleWetness  } = __m23;
+const {  samplePuddleWetness, samplePuddleWetnessWorld  } = __m23;
 function yieldToMain() {
   if (typeof globalThis !== 'undefined' && globalThis.scheduler && typeof globalThis.scheduler.yield === 'function') {
     return globalThis.scheduler.yield();
@@ -20240,14 +20371,14 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
           return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
         }
         float ghrPuddleField(vec2 uv, vec2 wp) {
-          float edgeMask = smoothstep(0.06, 0.16, uv.x) * (1.0 - smoothstep(0.84, 0.94, uv.x));
+          float edgeMask = smoothstep(0.08, 0.18, uv.x) * (1.0 - smoothstep(0.82, 0.92, uv.x));
           if (edgeMask <= 0.001) return 0.0;
-          vec2 warp = vec2(ghrNoise(wp * 0.19 + vec2(3.1, 7.4)), ghrNoise(wp * 0.19 + vec2(14.2, 2.8))) * 1.45;
-          float n = ghrNoise((wp + warp) * 0.145) * 0.66
-                  + ghrNoise((wp - warp * 0.6) * 0.31 + vec2(9.3, 4.7)) * 0.34;
-          float r1 = 1.0 - smoothstep(0.0, 0.17, abs(uv.x - 0.32));
-          float r2 = 1.0 - smoothstep(0.0, 0.17, abs(uv.x - 0.68));
-          float rutBias = max(r1, r2) * 0.18;
+          vec2 warp = vec2(ghrNoise(wp * 0.17 + vec2(3.1, 7.4)), ghrNoise(wp * 0.17 + vec2(14.2, 2.8))) * 1.65;
+          float n = ghrNoise((wp + warp) * 0.155) * 0.64
+                  + ghrNoise((wp - warp * 0.55) * 0.34 + vec2(9.3, 4.7)) * 0.36;
+          float r1 = 1.0 - smoothstep(0.0, 0.15, abs(uv.x - 0.31));
+          float r2 = 1.0 - smoothstep(0.0, 0.15, abs(uv.x - 0.69));
+          float rutBias = max(r1, r2) * 0.14;
           return (n + rutBias) * edgeMask;
         }
         float ghrRainRipples(vec2 wp, float t) {
@@ -20267,51 +20398,60 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
         float ghrRut1 = 1.0 - smoothstep(0.04, 0.13, abs(vGhrRoadUv.x - 0.32));
         float ghrRut2 = 1.0 - smoothstep(0.04, 0.13, abs(vGhrRoadUv.x - 0.68));
         float ghrRutMask = max(ghrRut1, ghrRut2);
-        float ghrField = ghrPuddleField(vGhrRoadUv, vGhrRoadWp.xz);
-        float ghrThresh = mix(0.67, 0.43, clamp(uWeatherWetness, 0.0, 1.0));
-        float ghrPuddle = smoothstep(ghrThresh, ghrThresh + 0.11, ghrField) * uPuddleEnable;
-        float ghrPuddleRim = smoothstep(ghrThresh - 0.07, ghrThresh + 0.02, ghrField) * (1.0 - ghrPuddle) * uPuddleEnable;
-        float ghrDamp = clamp(uWeatherWetness * 0.54, 0.0, 0.54);
-        float ghrWet = max(ghrPuddle, ghrDamp);
+        float ghrField = ghrPuddleField(vGhrRoadUv, vGhrRoadWp.xz) * vGhrPuddleSeam;
+        float ghrThresh = mix(0.755, 0.50, clamp(uWeatherWetness, 0.0, 1.0));
+        float ghrPuddle = smoothstep(ghrThresh, ghrThresh + 0.095, ghrField) * uPuddleEnable;
+        float ghrPuddleDepth = smoothstep(ghrThresh + 0.01, ghrThresh + 0.18, ghrField) * uPuddleEnable;
+        float ghrPuddleRim = smoothstep(ghrThresh - 0.085, ghrThresh + 0.015, ghrField) * (1.0 - ghrPuddle * 0.85) * uPuddleEnable;
+        float ghrMeniscus = smoothstep(ghrThresh - 0.012, ghrThresh + 0.018, ghrField) * (1.0 - smoothstep(ghrThresh + 0.018, ghrThresh + 0.055, ghrField)) * uPuddleEnable;
+        float ghrDamp = clamp(uWeatherWetness * 0.52, 0.0, 0.52);
+        float ghrWet = max(max(ghrPuddle, ghrPuddleRim * 0.65), ghrDamp);
         float ghrMacroVar = ghrNoise(vGhrRoadWp.xz * 0.08 + vec2(5.2, 1.7));
         diffuseColor.rgb *= mix(0.86, 1.13, ghrPebble * 0.58 + ghrMicro * 0.42);
         diffuseColor.rgb *= mix(vec3(0.95, 0.93, 0.90), vec3(1.05, 1.01, 0.94), ghrMacroVar);
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.76, 0.70, 0.63), ghrRutMask * 0.46);
-        // Natural darkened wet mud rim + translucent shallow water showing subtle gravel bed underneath
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.64, 0.60, 0.56), ghrDamp);
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.42, 0.36, 0.30), ghrPuddleRim * 0.82);
-        diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb * vec3(0.32, 0.38, 0.42), vec3(0.08, 0.15, 0.21), 0.62), ghrPuddle * 0.82);`)
+        // Wide dark wet-earth mud rim + translucent shallow gravel bed deepening into cool dark slate-brown water
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.64, 0.59, 0.54), ghrDamp);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.38, 0.31, 0.24), ghrPuddleRim * 0.88);
+        vec3 ghrBedColor = mix(diffuseColor.rgb * vec3(0.32, 0.29, 0.25), vec3(0.07, 0.11, 0.15), 0.35 + 0.55 * ghrPuddleDepth);
+        diffuseColor.rgb = mix(diffuseColor.rgb, ghrBedColor, ghrPuddle * 0.92);`)
       .replace('#include <tonemapping_fragment>', `
         vec3 _ghrVVec = cameraPosition - vGhrRoadWp;
         vec3 ghrV = _ghrVVec / max(length(_ghrVVec), 0.0001);
         vec3 ghrN = vGhrRoadWn / max(length(vGhrRoadWn), 0.0001);
         vec3 _ghrHVec = uSunDir + ghrV;
         vec3 ghrH = _ghrHVec / max(length(_ghrHVec), 0.0001);
-        float ghrGlint = pow(max(dot(ghrN, ghrH), 0.0001), 22.0) * (0.06 + 0.10 * ghrMicro) * (1.0 - ghrWet);
+        float ghrGlint = pow(max(dot(ghrN, ghrH), 0.0001), 22.0) * (0.05 + 0.09 * ghrMicro) * (1.0 - ghrWet);
         gl_FragColor.rgb += uSunSpec * ghrGlint;
         if (ghrWet > 0.02) {
           float ghrNdotV = clamp(dot(ghrN, ghrV), 0.0, 1.0);
-          float ghrFresnel = 0.08 + 0.92 * pow(max(1.0 - ghrNdotV, 0.0001), 3.0);
-          float ghrSpec = pow(max(dot(ghrN, ghrH), 0.0001), 96.0);
-          // Subtle sheen on damp gravel
-          gl_FragColor.rgb += (uSkyReflect * ghrFresnel * 0.18 + uSunSpec * ghrSpec * 0.35) * ghrDamp * (1.0 - ghrPuddle);
-          // Reference-grade shallow-water puddles: reflected sky + soft procedural clouds, dark mud edge & sun shimmer!
+          // True physically-grounded Fresnel: steep top-down sees dark translucent bed, grazing chase-cam sees crisp sky reflection!
+          float ghrFresnel = 0.05 + 0.95 * pow(max(1.0 - ghrNdotV, 0.0001), 3.4);
+          float ghrSpec = pow(max(dot(ghrN, ghrH), 0.0001), 110.0);
+          // Damp mud rim & wet gravel sheen
+          float dampSheen = max(ghrDamp, ghrPuddleRim * 0.55) * (1.0 - ghrPuddle);
+          gl_FragColor.rgb += (uSkyReflect * ghrFresnel * 0.16 + uSunSpec * ghrSpec * 0.38) * dampSheen;
+          // Clean, artifact-free standing water (ZERO polka-dot sin*cos grid!)
           if (ghrPuddle > 0.02) {
-            float windWave = sin(vGhrRoadWp.x * 3.6 + uRainTime * 2.4) * cos(vGhrRoadWp.z * 3.2 - uRainTime * 1.9);
-            vec3 waterN = normalize(ghrN + vec3(windWave * 0.032, 0.0, windWave * 0.032));
+            float rN1 = ghrNoise(vGhrRoadWp.xz * 1.15 + vec2(uRainTime * 0.28, -uRainTime * 0.19)) - 0.5;
+            float rN2 = ghrNoise(vGhrRoadWp.xz * 2.35 + vec2(-uRainTime * 0.21, uRainTime * 0.31)) - 0.5;
+            vec3 waterN = normalize(ghrN + vec3(rN1 * 0.024, 0.0, rN2 * 0.024));
             vec3 reflDir = reflect(-ghrV, waterN);
-            vec2 cloudUv = reflDir.xz / max(abs(reflDir.y) + 0.28, 0.28) * 1.35 + vec2(uRainTime * 0.015, 0.0);
-            float reflCloud = smoothstep(0.50, 0.78, ghrNoise(cloudUv) * 0.65 + ghrNoise(cloudUv * 2.1 + vec2(3.7, 1.9)) * 0.35);
-            vec3 skyGrad = mix(uSkyReflect * vec3(1.04, 1.06, 1.08), uSkyReflect * vec3(0.74, 0.88, 1.02), clamp(reflDir.y * 1.6, 0.0, 1.0));
-            vec3 reflSkyWithClouds = mix(skyGrad, vec3(0.97, 0.96, 0.93), reflCloud * 0.52);
-            float waterSpec = pow(max(dot(waterN, ghrH), 0.0001), 115.0);
-            vec3 deepWater = mix(vec3(0.14, 0.21, 0.26), reflSkyWithClouds, 0.42 + 0.55 * ghrFresnel);
-            gl_FragColor.rgb = mix(gl_FragColor.rgb, deepWater, ghrPuddle * (0.34 + 0.56 * ghrFresnel));
-            gl_FragColor.rgb += uSunSpec * (waterSpec * 2.35 + ghrSpec * 0.60) * ghrPuddle;
-            gl_FragColor.rgb += vec3(0.90, 0.96, 1.0) * smoothstep(0.52, 0.94, windWave) * 0.09 * ghrPuddle;
+            // Smooth horizon-to-zenith sky reflection (no noisy cloud dots when looking straight down!)
+            float skyElev = clamp(reflDir.y * 1.5, 0.0, 1.0);
+            vec3 horizonTint = mix(uSkyReflect, vec3(0.92, 0.94, 0.96), 0.32);
+            vec3 zenithTint = uSkyReflect * vec3(0.62, 0.78, 0.96);
+            vec3 reflSky = mix(horizonTint, zenithTint, skyElev);
+            // Soft grazing-angle sky reflection only (keeps top-down view rich dark wet water, not milky paint!)
+            float reflWeight = ghrPuddle * (0.10 + 0.74 * ghrFresnel) * (0.65 + 0.35 * ghrPuddleDepth);
+            gl_FragColor.rgb = mix(gl_FragColor.rgb, reflSky, reflWeight);
+            // Crisp sun sparkle + subtle bright waterline rim where water meets dark mud
+            float waterSpec = pow(max(dot(waterN, ghrH), 0.0001), 140.0);
+            gl_FragColor.rgb += uSunSpec * (waterSpec * 1.85 + ghrSpec * 0.40) * ghrPuddle;
+            gl_FragColor.rgb += mix(uSkyReflect, vec3(1.0), 0.35) * ghrMeniscus * (0.08 + 0.14 * ghrFresnel);
             if (uRainIntensity > 0.05) {
               float rip = ghrRainRipples(vGhrRoadWp.xz, uRainTime) + 0.65 * ghrRainRipples(vGhrRoadWp.xz * 1.63 + vec2(4.2, -7.8), uRainTime * 1.18);
-              gl_FragColor.rgb += vec3(0.75, 0.88, 0.98) * rip * ghrPuddle * min(1.0, uRainIntensity) * 0.48;
+              gl_FragColor.rgb += vec3(0.76, 0.88, 0.98) * rip * ghrPuddle * min(1.0, uRainIntensity) * 0.45;
             }
           }
         }
@@ -21022,7 +21162,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
       : 1.0;
     out.puddleWetness = out.offRoad
       ? 0
-      : Math.min(1, samplePuddleWetness(roadU, roadV) * seamFade);
+      : Math.min(1, samplePuddleWetnessWorld(roadU, worldPos.x, worldPos.z, roadShaderUniforms.uWeatherWetness.value) * seamFade);
     out.isBermEdge = !out.offRoad && out.absLateral > roadHalfW * 0.62;
     return out;
   }
@@ -23248,28 +23388,31 @@ class RallyVFX {
           float n1 = dNoise(p * 2.4 + seedOff + vec2(0.0, -vLife * 0.7));
           float n2 = dNoise(p * 4.2 + seedOff * 1.3 + vec2(vLife * 0.4, -vLife * 0.35));
 
-          // Fast lobed silhouette without 4-octave FBM
-          float lobe = (n1 - 0.5) * 0.38 + (n2 - 0.5) * 0.16;
-          float radial = 1.0 - smoothstep(0.18, 0.94, r - lobe);
+          // Soft volumetric billowy cloud density (zero hard paper edges or ink outlines)
+          float lobe = (n1 - 0.5) * 0.42 + (n2 - 0.5) * 0.22;
+          float radial = 1.0 - smoothstep(0.06, 0.98, r - lobe);
 
-          // Lifetime alpha erosion
-          float erode = smoothstep(0.24, 1.0, vLife) * 0.72;
-          float alpha = smoothstep(erode, erode + 0.22, radial);
-          float camFade = smoothstep(1.15, 2.75, vCamDist);
-          alpha *= vOpacity * camFade;
-          if (alpha < 0.015) discard;
+          // Wide feathered lifetime erosion so dust dissolves like real sunlit air
+          float erode = smoothstep(0.16, 1.0, vLife) * 0.68;
+          float softMask = smoothstep(erode, erode + 0.46, radial);
+          float edgeFeather = 1.0 - smoothstep(0.55, 0.98, r);
+          float alpha = softMask * mix(0.65, 1.0, edgeFeather);
+          float camFade = smoothstep(1.35, 3.25, vCamDist);
+          alpha *= vOpacity * camFade * 0.82;
+          if (alpha < 0.012) discard;
 
-          // Analytic hemisphere + subtle noise cel lighting (3-band comic smoke)
-          float ndl = clamp(dot(normalize(vec3(p.x * 0.8, p.y * 0.9 + (n1 - 0.5) * 0.35, 0.75)), uSunDir) * 0.5 + 0.5, 0.0, 1.0);
-          vec3 shadowCol = vColor * vec3(0.46, 0.36, 0.28);
-          vec3 topCol = mix(vColor, vec3(1.0, 0.96, 0.84), 0.74);
-          vec3 col = ndl < 0.36 ? shadowCol : (ndl < 0.72 ? vColor : topCol);
+          // Smooth volumetric sunlit hemisphere shading + warm backlit translucency
+          vec3 nrm = normalize(vec3(p.x * 0.72 + (n2 - 0.5) * 0.28, p.y * 0.88 + (n1 - 0.5) * 0.42, 0.78));
+          float ndl = clamp(dot(nrm, uSunDir) * 0.5 + 0.5, 0.0, 1.0);
+          float lit = smoothstep(0.14, 0.88, ndl);
+          vec3 shadowCol = vColor * vec3(0.62, 0.52, 0.45);
+          vec3 topCol = mix(vColor, vec3(1.0, 0.97, 0.90), 0.66);
+          vec3 col = mix(shadowCol, vColor, smoothstep(0.0, 0.55, lit));
+          col = mix(col, topCol, smoothstep(0.45, 1.0, lit));
 
-          // Crisp comic ink contour + golden-hour top rim
-          float inkBand = (1.0 - smoothstep(0.04, 0.24, alpha)) * smoothstep(0.015, 0.06, alpha);
-          col = mix(col, vec3(0.10, 0.06, 0.04), inkBand * 0.82);
-          float rim = smoothstep(0.22, 0.42, alpha) * (1.0 - smoothstep(0.42, 0.72, alpha)) * smoothstep(0.18, 0.78, p.y + 0.35);
-          col += vec3(0.22, 0.16, 0.08) * rim;
+          // Soft sunlit translucent silver-lining along upper wisps
+          float wispGlow = (1.0 - smoothstep(0.18, 0.72, alpha)) * smoothstep(-0.15, 0.85, p.y + 0.25);
+          col += vec3(0.18, 0.15, 0.11) * wispGlow;
 
           gl_FragColor = vec4(col, alpha);
         }
@@ -23670,34 +23813,52 @@ class RallyVFX {
     this.shockRingMesh.instanceMatrix.needsUpdate = true;
     this.group.add(this.shockRingMesh);
 
-    // Dedicated Wet-Road Water Spray Fans (painted feathered mist & droplet fan texture, 1 draw call)
+    // Dedicated Wet-Road Water Spray Fans (feathered V-plume foam crest + crisp flying droplets, 1 draw call)
     const wsc = document.createElement('canvas');
     wsc.width = wsc.height = 128;
     const wsg = wsc.getContext('2d');
-    const wsGrad = wsg.createRadialGradient(64, 78, 6, 64, 64, 58);
-    wsGrad.addColorStop(0.00, 'rgba(255, 255, 255, 0.92)');
-    wsGrad.addColorStop(0.36, 'rgba(232, 249, 255, 0.72)');
-    wsGrad.addColorStop(0.72, 'rgba(186, 236, 252, 0.24)');
-    wsGrad.addColorStop(1.00, 'rgba(186, 236, 252, 0.00)');
+    wsg.clearRect(0, 0, 128, 128);
+    // Soft translucent mist skirt
+    const wsGrad = wsg.createRadialGradient(64, 88, 6, 64, 62, 56);
+    wsGrad.addColorStop(0.00, 'rgba(255, 255, 255, 0.96)');
+    wsGrad.addColorStop(0.32, 'rgba(240, 251, 255, 0.78)');
+    wsGrad.addColorStop(0.68, 'rgba(195, 236, 252, 0.26)');
+    wsGrad.addColorStop(1.00, 'rgba(195, 236, 252, 0.00)');
     wsg.fillStyle = wsGrad;
     wsg.beginPath();
-    wsg.ellipse(64, 68, 42, 54, 0, 0, Math.PI * 2);
+    wsg.moveTo(64, 118);
+    wsg.bezierCurveTo(22, 102, 14, 46, 44, 18);
+    wsg.bezierCurveTo(56, 8, 72, 8, 84, 18);
+    wsg.bezierCurveTo(114, 46, 106, 102, 64, 118);
+    wsg.closePath();
     wsg.fill();
-    // Painted fine foam wisps & micro-droplets inside fan (no hard quad borders!)
-    for (let i = 0; i < 38; i++) {
-      const ang = (i / 38) * Math.PI * 2;
-      const rad = 10 + ((i * 29) % 38);
-      const dx = 64 + Math.cos(ang) * rad * 0.85;
-      const dy = 66 + Math.sin(ang) * rad * 1.05;
-      const dr = 2.0 + (i % 5) * 1.4;
-      wsg.fillStyle = i % 2 === 0 ? 'rgba(255, 255, 255, 0.65)' : 'rgba(205, 244, 255, 0.45)';
+    // Bright arcing foam streaks radiating upward from tire contact
+    for (let i = 0; i < 9; i++) {
+      const frac = (i / 8) - 0.5;
+      wsg.strokeStyle = i % 2 === 0 ? 'rgba(255, 255, 255, 0.85)' : 'rgba(225, 247, 255, 0.58)';
+      wsg.lineWidth = 3.2 - Math.abs(frac) * 2.2;
+      wsg.lineCap = 'round';
+      wsg.beginPath();
+      wsg.moveTo(64 + frac * 18, 106);
+      wsg.quadraticCurveTo(64 + frac * 54, 62, 64 + frac * 78, 22 + Math.abs(frac) * 28);
+      wsg.stroke();
+    }
+    // Crisp white flying micro-droplets around the crest
+    for (let i = 0; i < 44; i++) {
+      const ang = -Math.PI * 0.92 + (i / 43) * Math.PI * 0.84;
+      const rad = 18 + ((i * 23) % 38);
+      const dx = 64 + Math.cos(ang) * rad * 0.95;
+      const dy = 86 + Math.sin(ang) * rad * 1.18;
+      if (dx < 8 || dx > 120 || dy < 8 || dy > 118) continue;
+      const dr = 1.5 + (i % 4) * 1.15;
+      wsg.fillStyle = i % 3 === 0 ? 'rgba(255, 255, 255, 0.92)' : 'rgba(218, 246, 255, 0.62)';
       wsg.beginPath();
       wsg.arc(dx, dy, dr, 0, Math.PI * 2);
       wsg.fill();
     }
     const sprayTex = new THREE.CanvasTexture(wsc);
     sprayTex.colorSpace = THREE.SRGBColorSpace;
-    const sprayGeo = new THREE.PlaneGeometry(0.62, 0.92);
+    const sprayGeo = new THREE.PlaneGeometry(0.76, 1.08);
     this.sprayMat = new THREE.MeshBasicMaterial({
       map: sprayTex,
       color: 0xffffff,
@@ -23875,10 +24036,7 @@ class RallyVFX {
     mGrad.addColorStop(1.00, 'rgba(255, 190, 70, 0.00)');
     mg.fillStyle = mGrad;
     mg.fillRect(0, 0, 128, 128);
-    // Subtle 4-point sunbeam sparkle cross
-    mg.fillStyle = 'rgba(255, 252, 230, 0.55)';
-    mg.fillRect(22, 62, 84, 4);
-    mg.fillRect(62, 22, 4, 84);
+    // Clean soft radial dust mote (removed harsh 4-point fairy sparkle cross)
     const moteTex = new THREE.CanvasTexture(mc);
     moteTex.colorSpace = THREE.SRGBColorSpace;
 
@@ -23910,9 +24068,9 @@ class RallyVFX {
     this.moteMat = new THREE.PointsMaterial({
       map: moteTex,
       vertexColors: true,
-      size: 0.24,
+      size: 0.11,
       transparent: true,
-      opacity: 0.62,
+      opacity: 0.22,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       sizeAttenuation: true,
@@ -24563,10 +24721,12 @@ class RallyVFX {
       physics.speedMs > 5.0
     );
 
-    if (shouldEmit) {
+    const puddleWet = Math.max(physics.puddleSplashIntensity || 0, (physics.weatherWetness || 0) * 0.55);
+    if (shouldEmit && puddleWet < 0.72) {
       const intense = physics.isDrifting || physics.isHandbraking || physics.offRoad || maxSpin > 0.38;
       const spdFactor = Math.min(1.35, Math.max(0.45, physics.speedMs / 24.0));
-      const rate = (intense ? 46 : (physics.isBrakingHard ? 34 : 26)) * spdFactor * (this.densityScale ?? 1.0);
+      const dryFactor = Math.max(0.15, 1.0 - puddleWet * 1.15);
+      const rate = (intense ? 46 : (physics.isBrakingHard ? 34 : 26)) * spdFactor * dryFactor * (this.densityScale ?? 1.0);
       this.emitAccum += clampedDt * rate;
 
       const backVx = -physics.velocity.x * 0.16;
@@ -25026,27 +25186,46 @@ class RallyVFX {
       }
     }
 
-    // 3.6 Dedicated Wet-Road Water Spray Fans synced to weatherWetness + puddleSplashIntensity
+    // 3.6 Dedicated Wet-Road Water Spray Fans + Volumetric White Mist Plumes (all 4 wheels in puddles!)
     const wetness = Math.max(physics.puddleSplashIntensity || 0, (physics.weatherWetness || 0) * 0.78);
-    if (!physics.isAirborne && wetness > 0.14 && physics.speedMs > 5.0 && (this.densityScale ?? 1.0) > 0.15) {
-      const sprayRate = (16 + wetness * 38) * Math.min(1.4, physics.speedMs / 22.0) * (this.densityScale ?? 1.0);
+    if (!physics.isAirborne && wetness > 0.08 && physics.speedMs > 3.2 && (this.densityScale ?? 1.0) > 0.15) {
+      const sprayRate = (32 + wetness * 64) * Math.min(1.6, physics.speedMs / 18.0) * (this.densityScale ?? 1.0);
       this._sprayAccum += clampedDt * sprayRate;
       while (this._sprayAccum >= 1) {
         this._sprayAccum -= 1;
-        const wi = Math.random() > 0.5 ? 2 : 3;
+        // Front wheels throw wide side-wings of water; rear wheels throw high roostertails!
+        const wi = Math.random() < 0.38 ? (Math.random() > 0.5 ? 0 : 1) : (Math.random() > 0.5 ? 2 : 3);
         if (physics.wheelContact && !physics.wheelContact[wi]) continue;
         const wl = WHEEL_LOCAL[wi];
-        const side = wi === 2 ? -1 : 1;
+        const isFront = wi < 2;
+        const side = (wi === 0 || wi === 2) ? -1 : 1;
+        const sx = px + cosY * (wl.x * 1.12) + sinY * (wl.z + (isFront ? 0.12 : 0.34));
+        const sy = py + 0.16;
+        const sz = pz - sinY * (wl.x * 1.12) + cosY * (wl.z + (isFront ? 0.12 : 0.34));
+        const outSpd = isFront ? (3.6 + wetness * 3.2) : (2.2 + wetness * 2.4);
+        const backSpd = isFront ? (1.4 + physics.speedMs * 0.10) : (3.6 + physics.speedMs * 0.22);
         this._spawnSpray(
-          px + cosY * (wl.x * 1.08) + sinY * (wl.z + 0.30),
-          py + 0.15,
-          pz - sinY * (wl.x * 1.08) + cosY * (wl.z + 0.30),
-          cosY * side * (2.5 + wetness * 2.6) + sinY * (3.2 + physics.speedMs * 0.18),
-          1.7 + wetness * 2.7 + Math.random() * 1.5,
-          -sinY * side * (2.5 + wetness * 2.6) + cosY * (3.2 + physics.speedMs * 0.18),
-          physics.yaw,
-          physics.offRoad ? 0x8b6f4e : (Math.random() > 0.35 ? 0xdff8ff : 0x67d2f2)
+          sx, sy, sz,
+          cosY * side * outSpd + sinY * backSpd,
+          (isFront ? 2.1 : 2.4) + wetness * 2.8 + Math.random() * 1.5,
+          -sinY * side * outSpd + cosY * backSpd,
+          physics.yaw + side * (isFront ? 0.55 : 0.25),
+          physics.offRoad ? 0x9b8262 : (Math.random() > 0.22 ? 0xf7fcff : 0xc6ebfc)
         );
+        // Volumetric white water-mist cloud behind tires (reuses soft dust billboard pool — 0 extra draw calls!)
+        if (!isFront && Math.random() < 0.42) {
+          this._spawn(
+            sx, sy + 0.14, sz,
+            cosY * side * (1.5 + wetness * 1.4) + sinY * (1.8 + physics.speedMs * 0.10),
+            1.15 + wetness * 1.4 + Math.random() * 0.6,
+            -sinY * side * (1.5 + wetness * 1.4) + cosY * (1.8 + physics.speedMs * 0.10),
+            0.52 + Math.random() * 0.26,
+            0.55,
+            2.35 + wetness * 0.9,
+            0.46 + wetness * 0.22,
+            physics.offRoad ? 0xb8a88e : (Math.random() > 0.35 ? 0xf0f9ff : 0xd0eefc)
+          );
+        }
       }
     }
 
@@ -29754,7 +29933,8 @@ class WindshieldSplatter {
     const camMode = opts.cameraMode || (isCockpit ? 'cockpit' : 'chase');
     const qualityTier = opts.qualityTier !== undefined ? (opts.qualityTier | 0) : 2;
 
-    if (camMode === 'heli' || (!isCockpit && qualityTier === 0)) {
+    // Restrict 2D glass droplets strictly to Cockpit mode — never paste grey circles onto the sky in Chase/Hood/Heli!
+    if (!isCockpit) {
       this.clear();
       this._setVisible(false);
       return;

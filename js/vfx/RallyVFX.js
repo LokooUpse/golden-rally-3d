@@ -155,28 +155,31 @@ export class RallyVFX {
           float n1 = dNoise(p * 2.4 + seedOff + vec2(0.0, -vLife * 0.7));
           float n2 = dNoise(p * 4.2 + seedOff * 1.3 + vec2(vLife * 0.4, -vLife * 0.35));
 
-          // Fast lobed silhouette without 4-octave FBM
-          float lobe = (n1 - 0.5) * 0.38 + (n2 - 0.5) * 0.16;
-          float radial = 1.0 - smoothstep(0.18, 0.94, r - lobe);
+          // Soft volumetric billowy cloud density (zero hard paper edges or ink outlines)
+          float lobe = (n1 - 0.5) * 0.42 + (n2 - 0.5) * 0.22;
+          float radial = 1.0 - smoothstep(0.06, 0.98, r - lobe);
 
-          // Lifetime alpha erosion
-          float erode = smoothstep(0.24, 1.0, vLife) * 0.72;
-          float alpha = smoothstep(erode, erode + 0.22, radial);
-          float camFade = smoothstep(1.15, 2.75, vCamDist);
-          alpha *= vOpacity * camFade;
-          if (alpha < 0.015) discard;
+          // Wide feathered lifetime erosion so dust dissolves like real sunlit air
+          float erode = smoothstep(0.16, 1.0, vLife) * 0.68;
+          float softMask = smoothstep(erode, erode + 0.46, radial);
+          float edgeFeather = 1.0 - smoothstep(0.55, 0.98, r);
+          float alpha = softMask * mix(0.65, 1.0, edgeFeather);
+          float camFade = smoothstep(1.35, 3.25, vCamDist);
+          alpha *= vOpacity * camFade * 0.82;
+          if (alpha < 0.012) discard;
 
-          // Analytic hemisphere + subtle noise cel lighting (3-band comic smoke)
-          float ndl = clamp(dot(normalize(vec3(p.x * 0.8, p.y * 0.9 + (n1 - 0.5) * 0.35, 0.75)), uSunDir) * 0.5 + 0.5, 0.0, 1.0);
-          vec3 shadowCol = vColor * vec3(0.46, 0.36, 0.28);
-          vec3 topCol = mix(vColor, vec3(1.0, 0.96, 0.84), 0.74);
-          vec3 col = ndl < 0.36 ? shadowCol : (ndl < 0.72 ? vColor : topCol);
+          // Smooth volumetric sunlit hemisphere shading + warm backlit translucency
+          vec3 nrm = normalize(vec3(p.x * 0.72 + (n2 - 0.5) * 0.28, p.y * 0.88 + (n1 - 0.5) * 0.42, 0.78));
+          float ndl = clamp(dot(nrm, uSunDir) * 0.5 + 0.5, 0.0, 1.0);
+          float lit = smoothstep(0.14, 0.88, ndl);
+          vec3 shadowCol = vColor * vec3(0.62, 0.52, 0.45);
+          vec3 topCol = mix(vColor, vec3(1.0, 0.97, 0.90), 0.66);
+          vec3 col = mix(shadowCol, vColor, smoothstep(0.0, 0.55, lit));
+          col = mix(col, topCol, smoothstep(0.45, 1.0, lit));
 
-          // Crisp comic ink contour + golden-hour top rim
-          float inkBand = (1.0 - smoothstep(0.04, 0.24, alpha)) * smoothstep(0.015, 0.06, alpha);
-          col = mix(col, vec3(0.10, 0.06, 0.04), inkBand * 0.82);
-          float rim = smoothstep(0.22, 0.42, alpha) * (1.0 - smoothstep(0.42, 0.72, alpha)) * smoothstep(0.18, 0.78, p.y + 0.35);
-          col += vec3(0.22, 0.16, 0.08) * rim;
+          // Soft sunlit translucent silver-lining along upper wisps
+          float wispGlow = (1.0 - smoothstep(0.18, 0.72, alpha)) * smoothstep(-0.15, 0.85, p.y + 0.25);
+          col += vec3(0.18, 0.15, 0.11) * wispGlow;
 
           gl_FragColor = vec4(col, alpha);
         }
@@ -577,34 +580,52 @@ export class RallyVFX {
     this.shockRingMesh.instanceMatrix.needsUpdate = true;
     this.group.add(this.shockRingMesh);
 
-    // Dedicated Wet-Road Water Spray Fans (painted feathered mist & droplet fan texture, 1 draw call)
+    // Dedicated Wet-Road Water Spray Fans (feathered V-plume foam crest + crisp flying droplets, 1 draw call)
     const wsc = document.createElement('canvas');
     wsc.width = wsc.height = 128;
     const wsg = wsc.getContext('2d');
-    const wsGrad = wsg.createRadialGradient(64, 78, 6, 64, 64, 58);
-    wsGrad.addColorStop(0.00, 'rgba(255, 255, 255, 0.92)');
-    wsGrad.addColorStop(0.36, 'rgba(232, 249, 255, 0.72)');
-    wsGrad.addColorStop(0.72, 'rgba(186, 236, 252, 0.24)');
-    wsGrad.addColorStop(1.00, 'rgba(186, 236, 252, 0.00)');
+    wsg.clearRect(0, 0, 128, 128);
+    // Soft translucent mist skirt
+    const wsGrad = wsg.createRadialGradient(64, 88, 6, 64, 62, 56);
+    wsGrad.addColorStop(0.00, 'rgba(255, 255, 255, 0.96)');
+    wsGrad.addColorStop(0.32, 'rgba(240, 251, 255, 0.78)');
+    wsGrad.addColorStop(0.68, 'rgba(195, 236, 252, 0.26)');
+    wsGrad.addColorStop(1.00, 'rgba(195, 236, 252, 0.00)');
     wsg.fillStyle = wsGrad;
     wsg.beginPath();
-    wsg.ellipse(64, 68, 42, 54, 0, 0, Math.PI * 2);
+    wsg.moveTo(64, 118);
+    wsg.bezierCurveTo(22, 102, 14, 46, 44, 18);
+    wsg.bezierCurveTo(56, 8, 72, 8, 84, 18);
+    wsg.bezierCurveTo(114, 46, 106, 102, 64, 118);
+    wsg.closePath();
     wsg.fill();
-    // Painted fine foam wisps & micro-droplets inside fan (no hard quad borders!)
-    for (let i = 0; i < 38; i++) {
-      const ang = (i / 38) * Math.PI * 2;
-      const rad = 10 + ((i * 29) % 38);
-      const dx = 64 + Math.cos(ang) * rad * 0.85;
-      const dy = 66 + Math.sin(ang) * rad * 1.05;
-      const dr = 2.0 + (i % 5) * 1.4;
-      wsg.fillStyle = i % 2 === 0 ? 'rgba(255, 255, 255, 0.65)' : 'rgba(205, 244, 255, 0.45)';
+    // Bright arcing foam streaks radiating upward from tire contact
+    for (let i = 0; i < 9; i++) {
+      const frac = (i / 8) - 0.5;
+      wsg.strokeStyle = i % 2 === 0 ? 'rgba(255, 255, 255, 0.85)' : 'rgba(225, 247, 255, 0.58)';
+      wsg.lineWidth = 3.2 - Math.abs(frac) * 2.2;
+      wsg.lineCap = 'round';
+      wsg.beginPath();
+      wsg.moveTo(64 + frac * 18, 106);
+      wsg.quadraticCurveTo(64 + frac * 54, 62, 64 + frac * 78, 22 + Math.abs(frac) * 28);
+      wsg.stroke();
+    }
+    // Crisp white flying micro-droplets around the crest
+    for (let i = 0; i < 44; i++) {
+      const ang = -Math.PI * 0.92 + (i / 43) * Math.PI * 0.84;
+      const rad = 18 + ((i * 23) % 38);
+      const dx = 64 + Math.cos(ang) * rad * 0.95;
+      const dy = 86 + Math.sin(ang) * rad * 1.18;
+      if (dx < 8 || dx > 120 || dy < 8 || dy > 118) continue;
+      const dr = 1.5 + (i % 4) * 1.15;
+      wsg.fillStyle = i % 3 === 0 ? 'rgba(255, 255, 255, 0.92)' : 'rgba(218, 246, 255, 0.62)';
       wsg.beginPath();
       wsg.arc(dx, dy, dr, 0, Math.PI * 2);
       wsg.fill();
     }
     const sprayTex = new THREE.CanvasTexture(wsc);
     sprayTex.colorSpace = THREE.SRGBColorSpace;
-    const sprayGeo = new THREE.PlaneGeometry(0.62, 0.92);
+    const sprayGeo = new THREE.PlaneGeometry(0.76, 1.08);
     this.sprayMat = new THREE.MeshBasicMaterial({
       map: sprayTex,
       color: 0xffffff,
@@ -782,10 +803,7 @@ export class RallyVFX {
     mGrad.addColorStop(1.00, 'rgba(255, 190, 70, 0.00)');
     mg.fillStyle = mGrad;
     mg.fillRect(0, 0, 128, 128);
-    // Subtle 4-point sunbeam sparkle cross
-    mg.fillStyle = 'rgba(255, 252, 230, 0.55)';
-    mg.fillRect(22, 62, 84, 4);
-    mg.fillRect(62, 22, 4, 84);
+    // Clean soft radial dust mote (removed harsh 4-point fairy sparkle cross)
     const moteTex = new THREE.CanvasTexture(mc);
     moteTex.colorSpace = THREE.SRGBColorSpace;
 
@@ -817,9 +835,9 @@ export class RallyVFX {
     this.moteMat = new THREE.PointsMaterial({
       map: moteTex,
       vertexColors: true,
-      size: 0.24,
+      size: 0.11,
       transparent: true,
-      opacity: 0.62,
+      opacity: 0.22,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       sizeAttenuation: true,
@@ -1470,10 +1488,12 @@ export class RallyVFX {
       physics.speedMs > 5.0
     );
 
-    if (shouldEmit) {
+    const puddleWet = Math.max(physics.puddleSplashIntensity || 0, (physics.weatherWetness || 0) * 0.55);
+    if (shouldEmit && puddleWet < 0.72) {
       const intense = physics.isDrifting || physics.isHandbraking || physics.offRoad || maxSpin > 0.38;
       const spdFactor = Math.min(1.35, Math.max(0.45, physics.speedMs / 24.0));
-      const rate = (intense ? 46 : (physics.isBrakingHard ? 34 : 26)) * spdFactor * (this.densityScale ?? 1.0);
+      const dryFactor = Math.max(0.15, 1.0 - puddleWet * 1.15);
+      const rate = (intense ? 46 : (physics.isBrakingHard ? 34 : 26)) * spdFactor * dryFactor * (this.densityScale ?? 1.0);
       this.emitAccum += clampedDt * rate;
 
       const backVx = -physics.velocity.x * 0.16;
@@ -1933,27 +1953,46 @@ export class RallyVFX {
       }
     }
 
-    // 3.6 Dedicated Wet-Road Water Spray Fans synced to weatherWetness + puddleSplashIntensity
+    // 3.6 Dedicated Wet-Road Water Spray Fans + Volumetric White Mist Plumes (all 4 wheels in puddles!)
     const wetness = Math.max(physics.puddleSplashIntensity || 0, (physics.weatherWetness || 0) * 0.78);
-    if (!physics.isAirborne && wetness > 0.14 && physics.speedMs > 5.0 && (this.densityScale ?? 1.0) > 0.15) {
-      const sprayRate = (16 + wetness * 38) * Math.min(1.4, physics.speedMs / 22.0) * (this.densityScale ?? 1.0);
+    if (!physics.isAirborne && wetness > 0.08 && physics.speedMs > 3.2 && (this.densityScale ?? 1.0) > 0.15) {
+      const sprayRate = (32 + wetness * 64) * Math.min(1.6, physics.speedMs / 18.0) * (this.densityScale ?? 1.0);
       this._sprayAccum += clampedDt * sprayRate;
       while (this._sprayAccum >= 1) {
         this._sprayAccum -= 1;
-        const wi = Math.random() > 0.5 ? 2 : 3;
+        // Front wheels throw wide side-wings of water; rear wheels throw high roostertails!
+        const wi = Math.random() < 0.38 ? (Math.random() > 0.5 ? 0 : 1) : (Math.random() > 0.5 ? 2 : 3);
         if (physics.wheelContact && !physics.wheelContact[wi]) continue;
         const wl = WHEEL_LOCAL[wi];
-        const side = wi === 2 ? -1 : 1;
+        const isFront = wi < 2;
+        const side = (wi === 0 || wi === 2) ? -1 : 1;
+        const sx = px + cosY * (wl.x * 1.12) + sinY * (wl.z + (isFront ? 0.12 : 0.34));
+        const sy = py + 0.16;
+        const sz = pz - sinY * (wl.x * 1.12) + cosY * (wl.z + (isFront ? 0.12 : 0.34));
+        const outSpd = isFront ? (3.6 + wetness * 3.2) : (2.2 + wetness * 2.4);
+        const backSpd = isFront ? (1.4 + physics.speedMs * 0.10) : (3.6 + physics.speedMs * 0.22);
         this._spawnSpray(
-          px + cosY * (wl.x * 1.08) + sinY * (wl.z + 0.30),
-          py + 0.15,
-          pz - sinY * (wl.x * 1.08) + cosY * (wl.z + 0.30),
-          cosY * side * (2.5 + wetness * 2.6) + sinY * (3.2 + physics.speedMs * 0.18),
-          1.7 + wetness * 2.7 + Math.random() * 1.5,
-          -sinY * side * (2.5 + wetness * 2.6) + cosY * (3.2 + physics.speedMs * 0.18),
-          physics.yaw,
-          physics.offRoad ? 0x8b6f4e : (Math.random() > 0.35 ? 0xdff8ff : 0x67d2f2)
+          sx, sy, sz,
+          cosY * side * outSpd + sinY * backSpd,
+          (isFront ? 2.1 : 2.4) + wetness * 2.8 + Math.random() * 1.5,
+          -sinY * side * outSpd + cosY * backSpd,
+          physics.yaw + side * (isFront ? 0.55 : 0.25),
+          physics.offRoad ? 0x9b8262 : (Math.random() > 0.22 ? 0xf7fcff : 0xc6ebfc)
         );
+        // Volumetric white water-mist cloud behind tires (reuses soft dust billboard pool — 0 extra draw calls!)
+        if (!isFront && Math.random() < 0.42) {
+          this._spawn(
+            sx, sy + 0.14, sz,
+            cosY * side * (1.5 + wetness * 1.4) + sinY * (1.8 + physics.speedMs * 0.10),
+            1.15 + wetness * 1.4 + Math.random() * 0.6,
+            -sinY * side * (1.5 + wetness * 1.4) + cosY * (1.8 + physics.speedMs * 0.10),
+            0.52 + Math.random() * 0.26,
+            0.55,
+            2.35 + wetness * 0.9,
+            0.46 + wetness * 0.22,
+            physics.offRoad ? 0xb8a88e : (Math.random() > 0.35 ? 0xf0f9ff : 0xd0eefc)
+          );
+        }
       }
     }
 

@@ -54,9 +54,9 @@ const MOTES_VERTEX_SHADER = [
   '  vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);',
   '  float dist = max(-mvPosition.z, 1.0);',
   '  float pulse = 0.55 + 0.45 * sin(uTime * uPulseSpeed + aPhase);',
-  '  gl_PointSize = clamp((aSize * uPixelRatio * 48.0) / dist, 2.0, 22.0);',
-  '  float distFade = smoothstep(28.0, 6.5, dist) * smoothstep(0.6, 2.5, dist);',
-  '  vAlpha = pulse * distFade * (uBaseAlpha + 0.48 * uBacklight);',
+  '  gl_PointSize = clamp((aSize * uPixelRatio * 22.0) / dist, 1.5, 8.5);',
+  '  float distFade = smoothstep(24.0, 6.5, dist) * smoothstep(2.2, 5.2, dist);',
+  '  vAlpha = pulse * distFade * (uBaseAlpha + 0.24 * uBacklight);',
   '  vKind = aKind;',
   '  vPhase = aPhase + uTime * 1.4;',
   '  gl_Position = projectionMatrix * mvPosition;',
@@ -83,10 +83,8 @@ const MOTES_FRAGMENT_SHADER = [
   '    float mote = exp(-r * r * 5.0) * max(0.0, 1.0 - r);',
   '    shape = mix(mote, leaf, step(0.5, vKind));',
   '  } else if (uShapeMode < 1.5) {',
-  '    // Noon sunlit dandelion petals & floating fluff',
-  '    float puff = exp(-r * r * 4.4) * max(0.0, 1.0 - r);',
-  '    float ring = smoothstep(0.55, 0.35, r) * 0.85;',
-  '    shape = mix(puff, ring, step(0.55, vKind));',
+  '    // Noon subtle sunlit air motes (soft Gaussian dot only, zero hard rings/disks)',
+  '    shape = exp(-r * r * 7.5) * max(0.0, 1.0 - r);',
   '  } else {',
   '    // Twilight glowing fireflies (bright core + soft magical halo)',
   '    float core = exp(-r * r * 14.0);',
@@ -161,7 +159,7 @@ const ATMO_MOOD_CONFIG = {
     moteAltColor: '#ff8a3d',
     shapeMode: 0.0,
     pulseSpeed: 2.1,
-    baseAlpha: 0.42,
+    baseAlpha: 0.20,
     driftY: -0.22,
     swayAmp: 0.42,
   },
@@ -180,7 +178,7 @@ const ATMO_MOOD_CONFIG = {
     moteAltColor: '#ffe98a',
     shapeMode: 1.0,
     pulseSpeed: 1.5,
-    baseAlpha: 0.36,
+    baseAlpha: 0.11,
     driftY: 0.24,
     swayAmp: 0.28,
   },
@@ -359,13 +357,38 @@ export class SunsetAtmosphere {
     baseRayGeo.dispose();
     scene.add(this._godRayGroup);
 
-    // Floating cartoon leaves / pollen / twilight fireflies (InstancedMesh)
-    const leafGeo = new THREE.PlaneGeometry(0.32, 0.18);
+    // Floating organic leaves / twilight fireflies (tapered alpha silhouette — zero solid rectangles!)
+    let leafTex = null;
+    if (typeof document !== 'undefined') {
+      const lc = document.createElement('canvas');
+      lc.width = lc.height = 64;
+      const lg = lc.getContext('2d');
+      lg.clearRect(0, 0, 64, 64);
+      lg.save();
+      lg.translate(32, 32);
+      lg.beginPath();
+      lg.moveTo(0, -26);
+      lg.bezierCurveTo(17, -12, 16, 12, 0, 26);
+      lg.bezierCurveTo(-16, 12, -17, -12, 0, -26);
+      lg.closePath();
+      const lgr = lg.createLinearGradient(0, -26, 0, 26);
+      lgr.addColorStop(0.0, 'rgba(255,255,255,1.0)');
+      lgr.addColorStop(0.6, 'rgba(240,240,240,0.95)');
+      lgr.addColorStop(1.0, 'rgba(195,195,195,0.88)');
+      lg.fillStyle = lgr;
+      lg.fill();
+      lg.restore();
+      leafTex = new THREE.CanvasTexture(lc);
+      leafTex.colorSpace = THREE.SRGBColorSpace;
+    }
+    const leafGeo = new THREE.PlaneGeometry(0.16, 0.10);
     this._leafMat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
+      map: leafTex,
+      alphaTest: 0.35,
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.90,
+      opacity: 0.78,
       depthWrite: false,
     });
     this._leafMesh = new THREE.InstancedMesh(leafGeo, this._leafMat, WORLD_LEAF_COUNT);
@@ -580,10 +603,11 @@ export class SunsetAtmosphere {
       }
     }
 
-    // Update tumbling autumn leaves / twilight fireflies
+    // Update tumbling autumn leaves (golden) / fireflies (twilight) — disabled in noon so sky stays spotless
     if (this._leafMesh) {
+      const isNoon = this._mood === 'noon';
       const rainMask = Math.max(0, 1.0 - rainInt * 1.6);
-      const activeLeaves = rainMask > 0.12 ? Math.floor(WORLD_LEAF_COUNT * vfxScale * rainMask) : 0;
+      const activeLeaves = (!isNoon && rainMask > 0.12) ? Math.floor(WORLD_LEAF_COUNT * 0.65 * vfxScale * rainMask) : 0;
       this._leafMesh.visible = this._enabled && activeLeaves > 0;
       if (this._leafMesh.visible) {
         const isTwi = this._mood === 'twilight';
@@ -621,10 +645,10 @@ export class SunsetAtmosphere {
       }
     }
 
-    // Update wind-blown road-skimming dry grass tufts ahead of camera
+    // Disabled untextured road-skimming rectangles (eliminates flat flying squares & saves 1 draw call)
     if (this._skimMesh) {
-      const activeSkims = Math.floor(SKIM_COUNT * vfxScale * Math.max(0.2, 1.0 - rainInt * 0.8));
-      this._skimMesh.visible = this._enabled && activeSkims > 0 && carSpeedMs > 3.5;
+      this._skimMesh.visible = false;
+      if (false) {
       if (this._skimMesh.visible) {
         const sd = this._skimData;
         const hLenS = Math.hypot(this._camForward.x, this._camForward.z);
@@ -664,6 +688,7 @@ export class SunsetAtmosphere {
           this._skimMesh.setMatrixAt(i, this._tmpMat);
         }
         this._skimMesh.instanceMatrix.needsUpdate = true;
+      }
       }
     }
   }

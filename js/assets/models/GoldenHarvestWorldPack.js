@@ -82,11 +82,11 @@ export const WORLD_ATMO_PRESETS = {
     cloudInk: 0x334d69,
     roadSkyReflect: 0xbce0ff,
     roadSunSpec: 0xfff4d4,
-    atmoNear: 0xf3dfba,
-    atmoFar: 0xbcdbf2,
-    atmoSun: 0xffe4a8,
-    atmoDensity: 0.00145,
-    atmoHeightFalloff: 0.022,
+    atmoNear: 0xcce3f5,
+    atmoFar: 0x9ec6e8,
+    atmoSun: 0xfff0c8,
+    atmoDensity: 0.00072,
+    atmoHeightFalloff: 0.028,
   },
   twilight: {
     zenith: '#0f1035',
@@ -151,11 +151,11 @@ function _patchAerialHaze(mat) {
         float atmoDist = length(atmoToFrag);
         vec3 atmoDir = atmoToFrag / max(atmoDist, 0.0001);
         float heightFactor = exp(-max(0.0, vAtmoWorldPos.y - uAtmoBaseHeight) * uAtmoHeightFalloff);
-        float distFog = 1.0 - exp(-atmoDist * uAtmoDensity * mix(0.38, 1.18, heightFactor));
-        float atmoFactor = clamp(distFog, 0.0, 0.92);
+        float distFog = 1.0 - exp(-atmoDist * uAtmoDensity * mix(0.24, 1.15, heightFactor));
+        float atmoFactor = clamp(distFog, 0.0, 0.62);
         vec3 atmoCol = mix(uAtmoNearColor, uAtmoFarColor, smoothstep(0.0, 1.0, atmoFactor));
-        float sunScatter = pow(max(dot(atmoDir, uAtmoSunDir), 0.0001), 5.0);
-        atmoCol = mix(atmoCol, uAtmoSunColor, sunScatter * 0.55);
+        float sunScatter = pow(max(dot(atmoDir, uAtmoSunDir), 0.0001), 6.0);
+        atmoCol = mix(atmoCol, uAtmoSunColor, sunScatter * 0.35);
         gl_FragColor.rgb = mix(gl_FragColor.rgb, atmoCol, atmoFactor);
       #endif`);
   };
@@ -567,47 +567,66 @@ export function createMeadowGrassTexture(size = 1024) {
     return fb;
   }
 
-  // Warm olive-meadow base (matches stylized reference, zero acid-green glare!)
-  ctx.fillStyle = '#6f9c46';
+  // Warm sunlit olive-sage meadow base (rich painterly tone, zero flat neon green)
+  ctx.fillStyle = '#759f48';
   ctx.fillRect(0, 0, size, size);
 
-  // Organic painterly sunlit meadow & warm golden-hay patches
-  for (let i = 0; i < 95; i++) {
+  // Soft wind-swept sunlit meadow, clover-sage & warm golden-hay mottling (periodic wrap)
+  for (let i = 0; i < 130; i++) {
     const x = (i * 271 + 47) % size;
     const y = (i * 389 + 91) % size;
-    const rad = 58 + (i % 5) * 28;
-    const g = ctx.createRadialGradient(x, y, 6, x, y, rad);
-    if (i % 3 === 0) {
-      g.addColorStop(0, 'rgba(156, 184, 86, 0.28)');
-      g.addColorStop(1, 'rgba(156, 184, 86, 0)');
-    } else if (i % 3 === 1) {
-      g.addColorStop(0, 'rgba(72, 114, 48, 0.24)');
-      g.addColorStop(1, 'rgba(72, 114, 48, 0)');
-    } else {
-      g.addColorStop(0, 'rgba(198, 186, 98, 0.22)');
-      g.addColorStop(1, 'rgba(198, 186, 98, 0)');
-    }
-    ctx.fillStyle = g;
+    const rad = 52 + (i % 6) * 26;
+    const drawPatch = (px, py) => {
+      const g = ctx.createRadialGradient(px, py, 6, px, py, rad);
+      if (i % 4 === 0) {
+        g.addColorStop(0, 'rgba(174, 194, 92, 0.30)');
+        g.addColorStop(1, 'rgba(174, 194, 92, 0)');
+      } else if (i % 4 === 1) {
+        g.addColorStop(0, 'rgba(84, 122, 54, 0.26)');
+        g.addColorStop(1, 'rgba(84, 122, 54, 0)');
+      } else if (i % 4 === 2) {
+        g.addColorStop(0, 'rgba(208, 194, 108, 0.24)');
+        g.addColorStop(1, 'rgba(208, 194, 108, 0)');
+      } else {
+        g.addColorStop(0, 'rgba(108, 148, 66, 0.25)');
+        g.addColorStop(1, 'rgba(108, 148, 66, 0)');
+      }
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(px, py, rad, 0, Math.PI * 2);
+      ctx.fill();
+    };
+    drawPatch(x, y);
+    if (x < rad) drawPatch(x + size, y);
+    if (x > size - rad) drawPatch(x - size, y);
+    if (y < rad) drawPatch(x, y + size);
+    if (y > size - rad) drawPatch(x, y - size);
+  }
+
+  // Painterly curved grass blade strokes (organic tilted wisps instead of blocky rectangles)
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 3200; i++) {
+    const x = (i * 197 + (i % 11) * 29) % size;
+    const y = (i * 331 + (i % 7) * 43) % size;
+    const len = 8 + (i % 10);
+    const tilt = ((i % 9) - 4) * 1.4;
+    ctx.strokeStyle = i % 4 === 0
+      ? 'rgba(164, 192, 92, 0.58)'
+      : (i % 4 === 1 ? 'rgba(88, 126, 54, 0.52)' : (i % 4 === 2 ? 'rgba(198, 188, 102, 0.48)' : 'rgba(128, 166, 74, 0.50)'));
+    ctx.lineWidth = 1.6 + (i % 3) * 0.6;
     ctx.beginPath();
-    ctx.arc(x, y, rad, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.moveTo(x, y);
+    ctx.quadraticCurveTo(x + tilt * 0.5, y - len * 0.55, x + tilt, y - len);
+    ctx.stroke();
   }
 
-  // Hand-painted organic warm olive & dry-gold grass blades
-  for (let i = 0; i < 2400; i++) {
-    const x = (i * 197 + (i % 7) * 23) % size;
-    const y = (i * 331 + (i % 5) * 41) % size;
-    ctx.fillStyle = i % 3 === 0 ? '#89b358' : (i % 3 === 1 ? '#557d38' : '#b8b864');
-    ctx.fillRect(x, y, 3 + (i % 2), 9 + (i % 9));
-  }
-
-  // Cheerful tiny white & yellow meadow wildflowers
-  for (let i = 0; i < 120; i++) {
+  // Subtle sunlit meadow wildflower clusters (chamomile white & warm buttercup gold)
+  for (let i = 0; i < 150; i++) {
     const x = (i * 421 + 37) % size;
     const y = (i * 257 + 83) % size;
-    ctx.fillStyle = i % 2 === 0 ? '#fff7d1' : '#ffe14d';
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(255, 249, 224, 0.82)' : (i % 3 === 1 ? 'rgba(252, 222, 96, 0.78)' : 'rgba(235, 212, 134, 0.65)');
     ctx.beginPath();
-    ctx.arc(x, y, 3.2 + (i % 3), 0, Math.PI * 2);
+    ctx.arc(x, y, 2.2 + (i % 3) * 0.9, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -672,30 +691,61 @@ export function createCountryRallyRoadTextures(size = 1024) {
     ctx.closePath();
   };
 
-  // Layer 1: Soft alpha-feathered dusty earth halo blending smoothly over the emerald meadow grass!
-  traceWavyRoad(22);
-  ctx.fillStyle = 'rgba(156, 106, 52, 0.24)';
+  // Layer 1: Wide multi-pass feathered dusty earth & olive-soil verge (zero hard cutout border!)
+  traceWavyRoad(34);
+  ctx.fillStyle = 'rgba(148, 118, 66, 0.14)';
   ctx.fill();
 
-  traceWavyRoad(12);
-  ctx.fillStyle = 'rgba(154, 102, 48, 0.48)';
+  traceWavyRoad(24);
+  ctx.fillStyle = 'rgba(154, 112, 58, 0.28)';
   ctx.fill();
 
-  traceWavyRoad(5);
-  ctx.fillStyle = 'rgba(148, 96, 44, 0.78)';
+  traceWavyRoad(14);
+  ctx.fillStyle = 'rgba(158, 108, 54, 0.52)';
   ctx.fill();
 
-  // Layer 2: Crisp hand-painted warm-umber cartoon dirt border
+  traceWavyRoad(6);
+  ctx.fillStyle = 'rgba(166, 114, 58, 0.78)';
+  ctx.fill();
+
+  // Layer 2: Natural compacted earthy shoulder
   traceWavyRoad(0);
-  ctx.fillStyle = '#a86e37';
+  ctx.fillStyle = '#ba8347';
   ctx.fill();
 
-  // Clip interior to clean sunlit golden-ochre dirt road
+  // Clip interior to rich tactile sunlit gravel & compacted harvest clay
   ctx.save();
-  traceWavyRoad(-12);
-  ctx.fillStyle = '#e2ae62';
+  traceWavyRoad(-6);
+  ctx.fillStyle = '#dca964';
   ctx.fill();
   ctx.clip();
+
+  // Organic mottled earth & dry gravel patches (breaks up flat stripe look!)
+  for (let i = 0; i < 85; i++) {
+    const px = size * 0.10 + ((i * 211 + (i % 7) * 37) % Math.round(size * 0.80));
+    const py = (i * 317 + 29) % size;
+    const pr = 34 + (i % 5) * 18;
+    const drawSoil = (sx, sy) => {
+      const sg = ctx.createRadialGradient(sx, sy, 4, sx, sy, pr);
+      if (i % 3 === 0) {
+        sg.addColorStop(0, 'rgba(244, 214, 158, 0.28)');
+        sg.addColorStop(1, 'rgba(244, 214, 158, 0)');
+      } else if (i % 3 === 1) {
+        sg.addColorStop(0, 'rgba(164, 108, 52, 0.24)');
+        sg.addColorStop(1, 'rgba(164, 108, 52, 0)');
+      } else {
+        sg.addColorStop(0, 'rgba(196, 146, 84, 0.22)');
+        sg.addColorStop(1, 'rgba(196, 146, 84, 0)');
+      }
+      ctx.fillStyle = sg;
+      ctx.beginPath();
+      ctx.arc(sx, sy, pr, 0, Math.PI * 2);
+      ctx.fill();
+    };
+    drawSoil(px, py);
+    if (py < pr) drawSoil(px, py + size);
+    if (py > size - pr) drawSoil(px, py - size);
+  }
 
   // Subtle sunlit sandy shoulder warmth inside the border
   const shoulderGradL = ctx.createLinearGradient(size * 0.08, 0, size * 0.24, 0);
@@ -756,21 +806,31 @@ export function createCountryRallyRoadTextures(size = 1024) {
     }
   }
 
-  // Natural small cartoon dirt pebbles & sunlit sand flecks
-  for (let i = 0; i < 180; i++) {
-    const x = size * 0.13 + ((i * 193 + (i % 7) * 29) % Math.round(size * 0.74));
-    const y = (i * 269 + 41) % size;
-    const rx = 2.0 + (i % 4) * 0.9;
-    const ry = 1.5 + (i % 3) * 0.7;
-    ctx.fillStyle = i % 3 === 0 ? '#f7e1b5' : (i % 3 === 1 ? '#b6783d' : '#965d2a');
+  // Fine tactile gravel grain, sunlit quartz flecks & compacted dirt pebbles (1600 micro-stones!)
+  for (let i = 0; i < 1600; i++) {
+    const x = size * 0.10 + ((i * 193 + (i % 13) * 29) % Math.round(size * 0.80));
+    const y = (i * 269 + (i % 17) * 19) % size;
+    const isBig = (i % 9) === 0;
+    const rx = isBig ? (2.4 + (i % 4) * 0.85) : (1.0 + (i % 3) * 0.55);
+    const ry = isBig ? (1.7 + (i % 3) * 0.65) : (0.85 + (i % 2) * 0.5);
+    ctx.fillStyle = i % 4 === 0
+      ? 'rgba(248, 230, 192, 0.72)'
+      : (i % 4 === 1 ? 'rgba(166, 112, 58, 0.62)' : (i % 4 === 2 ? 'rgba(128, 82, 42, 0.55)' : 'rgba(218, 178, 120, 0.58)'));
     ctx.beginPath();
-    ctx.ellipse(x, y, rx, ry, (i % 5) * 0.45, 0, Math.PI * 2);
+    ctx.ellipse(x, y, rx, ry, (i % 7) * 0.45, 0, Math.PI * 2);
     ctx.fill();
-    if (i % 5 === 0) {
-      ctx.strokeStyle = 'rgba(78, 48, 22, 0.36)';
-      ctx.lineWidth = 1.1;
-      ctx.stroke();
-    }
+  }
+
+  // Subtle diagonal gravel-tire scrub ripples inside the ruts
+  for (let i = 0; i < 90; i++) {
+    const sideRut = (i % 2 === 0 ? 0.30 : 0.70) * size + ((i % 7) - 3) * 9;
+    const y = (i * 137 + 11) % size;
+    ctx.strokeStyle = i % 2 === 0 ? 'rgba(138, 86, 38, 0.16)' : 'rgba(246, 222, 176, 0.14)';
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.moveTo(sideRut - 14, y);
+    ctx.lineTo(sideRut + 14, y + 6);
+    ctx.stroke();
   }
 
   ctx.restore();
@@ -1133,19 +1193,18 @@ function createGrassBladeTexture(size = 128) {
   c.width = 64;
   c.height = size;
   const ctx = c.getContext('2d');
+  // Bright luminance-neutral warm gradient (prevents double-darkening when multiplied with vertex colors!)
   const g = ctx.createLinearGradient(0, size, 0, 0);
-  g.addColorStop(0.00, '#2a7024');
-  g.addColorStop(0.35, '#47a334');
-  g.addColorStop(0.75, '#72ce46');
-  g.addColorStop(1.00, '#b5ee62');
+  g.addColorStop(0.00, '#9cb076');
+  g.addColorStop(0.38, '#cddc98');
+  g.addColorStop(0.76, '#ebf2b8');
+  g.addColorStop(1.00, '#fff9d6');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 64, size);
 
-  ctx.fillStyle = 'rgba(218, 255, 138, 0.38)';
-  ctx.fillRect(29, 0, 6, size);
-  ctx.fillStyle = 'rgba(26, 66, 20, 0.42)';
-  ctx.fillRect(0, 0, 4, size);
-  ctx.fillRect(60, 0, 4, size);
+  // Soft sunlit center vein (removed dark edge borders)
+  ctx.fillStyle = 'rgba(255, 255, 224, 0.34)';
+  ctx.fillRect(28, 0, 8, size);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;

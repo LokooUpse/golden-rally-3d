@@ -115,7 +115,8 @@ export class WindshieldSplatter {
     const camMode = opts.cameraMode || (isCockpit ? 'cockpit' : 'chase');
     const qualityTier = opts.qualityTier !== undefined ? (opts.qualityTier | 0) : 2;
 
-    if (camMode === 'heli' || (!isCockpit && qualityTier === 0)) {
+    // Restrict 2D glass droplets strictly to Cockpit mode — never paste grey circles onto the sky in Chase/Hood/Heli!
+    if (!isCockpit) {
       this.clear();
       this._setVisible(false);
       return;

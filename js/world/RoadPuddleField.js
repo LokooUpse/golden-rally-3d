@@ -66,6 +66,28 @@ export function samplePuddleWetness(u, v) {
 }
 
 /**
+ * Exact 1-to-1 mathematical parity with TrackBuilder.js GLSL ghrPuddleField(uv, wp).
+ * Ensures visual puddles and physics/splash triggers align to the millimeter!
+ */
+export function samplePuddleWetnessWorld(u, wx, wz, weatherWetness = 0) {
+  if (!Number.isFinite(u) || !Number.isFinite(wx) || !Number.isFinite(wz)) return 0;
+  const edgeMask = smoothstep(0.08, 0.18, u) * (1.0 - smoothstep(0.82, 0.92, u));
+  if (edgeMask <= 0.001) return 0;
+  const warpX = valueNoise(wx * 0.17 + 3.1, wz * 0.17 + 7.4) * 1.65;
+  const warpZ = valueNoise(wx * 0.17 + 14.2, wz * 0.17 + 2.8) * 1.65;
+  const n =
+    valueNoise((wx + warpX) * 0.155, (wz + warpZ) * 0.155) * 0.64 +
+    valueNoise((wx - warpX * 0.55) * 0.34 + 9.3, (wz - warpZ * 0.55) * 0.34 + 4.7) * 0.36;
+  const r1 = 1.0 - smoothstep(0.0, 0.15, Math.abs(u - 0.31));
+  const r2 = 1.0 - smoothstep(0.0, 0.15, Math.abs(u - 0.69));
+  const rutBias = Math.max(r1, r2) * 0.14;
+  const field = (n + rutBias) * edgeMask;
+  const w = Math.max(0, Math.min(1, weatherWetness || 0));
+  const thresh = 0.755 + (0.50 - 0.755) * w;
+  return smoothstep(thresh, thresh + 0.095, field);
+}
+
+/**
  * Sample deterministic puddle wetness at world (x, z) using track.sampleNearest.
  */
 export function sampleTrackPuddleWetness(track, worldX, worldZ, hintIdx = -1) {

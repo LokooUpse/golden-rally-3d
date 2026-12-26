@@ -10,7 +10,7 @@ import { mergeStaticMeshesByMaterial } from '../render/StaticBatcher.js';
 import { ObstacleSpatialGrid } from '../physics/RallyCollisionDamage.js';
 import { getStageById } from '../game/StageCatalog.js';
 import { generateTrackLayout, createSeededRng, normalizeSeed } from './SeededTrackGen.js';
-import { samplePuddleWetness } from './RoadPuddleField.js';
+import { samplePuddleWetness, samplePuddleWetnessWorld } from './RoadPuddleField.js';
 
 function yieldToMain() {
   if (typeof globalThis !== 'undefined' && globalThis.scheduler && typeof globalThis.scheduler.yield === 'function') {
@@ -614,14 +614,14 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
           return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
         }
         float ghrPuddleField(vec2 uv, vec2 wp) {
-          float edgeMask = smoothstep(0.06, 0.16, uv.x) * (1.0 - smoothstep(0.84, 0.94, uv.x));
+          float edgeMask = smoothstep(0.08, 0.18, uv.x) * (1.0 - smoothstep(0.82, 0.92, uv.x));
           if (edgeMask <= 0.001) return 0.0;
-          vec2 warp = vec2(ghrNoise(wp * 0.19 + vec2(3.1, 7.4)), ghrNoise(wp * 0.19 + vec2(14.2, 2.8))) * 1.45;
-          float n = ghrNoise((wp + warp) * 0.145) * 0.66
-                  + ghrNoise((wp - warp * 0.6) * 0.31 + vec2(9.3, 4.7)) * 0.34;
-          float r1 = 1.0 - smoothstep(0.0, 0.17, abs(uv.x - 0.32));
-          float r2 = 1.0 - smoothstep(0.0, 0.17, abs(uv.x - 0.68));
-          float rutBias = max(r1, r2) * 0.18;
+          vec2 warp = vec2(ghrNoise(wp * 0.17 + vec2(3.1, 7.4)), ghrNoise(wp * 0.17 + vec2(14.2, 2.8))) * 1.65;
+          float n = ghrNoise((wp + warp) * 0.155) * 0.64
+                  + ghrNoise((wp - warp * 0.55) * 0.34 + vec2(9.3, 4.7)) * 0.36;
+          float r1 = 1.0 - smoothstep(0.0, 0.15, abs(uv.x - 0.31));
+          float r2 = 1.0 - smoothstep(0.0, 0.15, abs(uv.x - 0.69));
+          float rutBias = max(r1, r2) * 0.14;
           return (n + rutBias) * edgeMask;
         }
         float ghrRainRipples(vec2 wp, float t) {
@@ -641,51 +641,60 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
         float ghrRut1 = 1.0 - smoothstep(0.04, 0.13, abs(vGhrRoadUv.x - 0.32));
         float ghrRut2 = 1.0 - smoothstep(0.04, 0.13, abs(vGhrRoadUv.x - 0.68));
         float ghrRutMask = max(ghrRut1, ghrRut2);
-        float ghrField = ghrPuddleField(vGhrRoadUv, vGhrRoadWp.xz);
-        float ghrThresh = mix(0.67, 0.43, clamp(uWeatherWetness, 0.0, 1.0));
-        float ghrPuddle = smoothstep(ghrThresh, ghrThresh + 0.11, ghrField) * uPuddleEnable;
-        float ghrPuddleRim = smoothstep(ghrThresh - 0.07, ghrThresh + 0.02, ghrField) * (1.0 - ghrPuddle) * uPuddleEnable;
-        float ghrDamp = clamp(uWeatherWetness * 0.54, 0.0, 0.54);
-        float ghrWet = max(ghrPuddle, ghrDamp);
+        float ghrField = ghrPuddleField(vGhrRoadUv, vGhrRoadWp.xz) * vGhrPuddleSeam;
+        float ghrThresh = mix(0.755, 0.50, clamp(uWeatherWetness, 0.0, 1.0));
+        float ghrPuddle = smoothstep(ghrThresh, ghrThresh + 0.095, ghrField) * uPuddleEnable;
+        float ghrPuddleDepth = smoothstep(ghrThresh + 0.01, ghrThresh + 0.18, ghrField) * uPuddleEnable;
+        float ghrPuddleRim = smoothstep(ghrThresh - 0.085, ghrThresh + 0.015, ghrField) * (1.0 - ghrPuddle * 0.85) * uPuddleEnable;
+        float ghrMeniscus = smoothstep(ghrThresh - 0.012, ghrThresh + 0.018, ghrField) * (1.0 - smoothstep(ghrThresh + 0.018, ghrThresh + 0.055, ghrField)) * uPuddleEnable;
+        float ghrDamp = clamp(uWeatherWetness * 0.52, 0.0, 0.52);
+        float ghrWet = max(max(ghrPuddle, ghrPuddleRim * 0.65), ghrDamp);
         float ghrMacroVar = ghrNoise(vGhrRoadWp.xz * 0.08 + vec2(5.2, 1.7));
         diffuseColor.rgb *= mix(0.86, 1.13, ghrPebble * 0.58 + ghrMicro * 0.42);
         diffuseColor.rgb *= mix(vec3(0.95, 0.93, 0.90), vec3(1.05, 1.01, 0.94), ghrMacroVar);
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.76, 0.70, 0.63), ghrRutMask * 0.46);
-        // Natural darkened wet mud rim + translucent shallow water showing subtle gravel bed underneath
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.64, 0.60, 0.56), ghrDamp);
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.42, 0.36, 0.30), ghrPuddleRim * 0.82);
-        diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb * vec3(0.32, 0.38, 0.42), vec3(0.08, 0.15, 0.21), 0.62), ghrPuddle * 0.82);`)
+        // Wide dark wet-earth mud rim + translucent shallow gravel bed deepening into cool dark slate-brown water
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.64, 0.59, 0.54), ghrDamp);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.38, 0.31, 0.24), ghrPuddleRim * 0.88);
+        vec3 ghrBedColor = mix(diffuseColor.rgb * vec3(0.32, 0.29, 0.25), vec3(0.07, 0.11, 0.15), 0.35 + 0.55 * ghrPuddleDepth);
+        diffuseColor.rgb = mix(diffuseColor.rgb, ghrBedColor, ghrPuddle * 0.92);`)
       .replace('#include <tonemapping_fragment>', `
         vec3 _ghrVVec = cameraPosition - vGhrRoadWp;
         vec3 ghrV = _ghrVVec / max(length(_ghrVVec), 0.0001);
         vec3 ghrN = vGhrRoadWn / max(length(vGhrRoadWn), 0.0001);
         vec3 _ghrHVec = uSunDir + ghrV;
         vec3 ghrH = _ghrHVec / max(length(_ghrHVec), 0.0001);
-        float ghrGlint = pow(max(dot(ghrN, ghrH), 0.0001), 22.0) * (0.06 + 0.10 * ghrMicro) * (1.0 - ghrWet);
+        float ghrGlint = pow(max(dot(ghrN, ghrH), 0.0001), 22.0) * (0.05 + 0.09 * ghrMicro) * (1.0 - ghrWet);
         gl_FragColor.rgb += uSunSpec * ghrGlint;
         if (ghrWet > 0.02) {
           float ghrNdotV = clamp(dot(ghrN, ghrV), 0.0, 1.0);
-          float ghrFresnel = 0.08 + 0.92 * pow(max(1.0 - ghrNdotV, 0.0001), 3.0);
-          float ghrSpec = pow(max(dot(ghrN, ghrH), 0.0001), 96.0);
-          // Subtle sheen on damp gravel
-          gl_FragColor.rgb += (uSkyReflect * ghrFresnel * 0.18 + uSunSpec * ghrSpec * 0.35) * ghrDamp * (1.0 - ghrPuddle);
-          // Reference-grade shallow-water puddles: reflected sky + soft procedural clouds, dark mud edge & sun shimmer!
+          // True physically-grounded Fresnel: steep top-down sees dark translucent bed, grazing chase-cam sees crisp sky reflection!
+          float ghrFresnel = 0.05 + 0.95 * pow(max(1.0 - ghrNdotV, 0.0001), 3.4);
+          float ghrSpec = pow(max(dot(ghrN, ghrH), 0.0001), 110.0);
+          // Damp mud rim & wet gravel sheen
+          float dampSheen = max(ghrDamp, ghrPuddleRim * 0.55) * (1.0 - ghrPuddle);
+          gl_FragColor.rgb += (uSkyReflect * ghrFresnel * 0.16 + uSunSpec * ghrSpec * 0.38) * dampSheen;
+          // Clean, artifact-free standing water (ZERO polka-dot sin*cos grid!)
           if (ghrPuddle > 0.02) {
-            float windWave = sin(vGhrRoadWp.x * 3.6 + uRainTime * 2.4) * cos(vGhrRoadWp.z * 3.2 - uRainTime * 1.9);
-            vec3 waterN = normalize(ghrN + vec3(windWave * 0.032, 0.0, windWave * 0.032));
+            float rN1 = ghrNoise(vGhrRoadWp.xz * 1.15 + vec2(uRainTime * 0.28, -uRainTime * 0.19)) - 0.5;
+            float rN2 = ghrNoise(vGhrRoadWp.xz * 2.35 + vec2(-uRainTime * 0.21, uRainTime * 0.31)) - 0.5;
+            vec3 waterN = normalize(ghrN + vec3(rN1 * 0.024, 0.0, rN2 * 0.024));
             vec3 reflDir = reflect(-ghrV, waterN);
-            vec2 cloudUv = reflDir.xz / max(abs(reflDir.y) + 0.28, 0.28) * 1.35 + vec2(uRainTime * 0.015, 0.0);
-            float reflCloud = smoothstep(0.50, 0.78, ghrNoise(cloudUv) * 0.65 + ghrNoise(cloudUv * 2.1 + vec2(3.7, 1.9)) * 0.35);
-            vec3 skyGrad = mix(uSkyReflect * vec3(1.04, 1.06, 1.08), uSkyReflect * vec3(0.74, 0.88, 1.02), clamp(reflDir.y * 1.6, 0.0, 1.0));
-            vec3 reflSkyWithClouds = mix(skyGrad, vec3(0.97, 0.96, 0.93), reflCloud * 0.52);
-            float waterSpec = pow(max(dot(waterN, ghrH), 0.0001), 115.0);
-            vec3 deepWater = mix(vec3(0.14, 0.21, 0.26), reflSkyWithClouds, 0.42 + 0.55 * ghrFresnel);
-            gl_FragColor.rgb = mix(gl_FragColor.rgb, deepWater, ghrPuddle * (0.34 + 0.56 * ghrFresnel));
-            gl_FragColor.rgb += uSunSpec * (waterSpec * 2.35 + ghrSpec * 0.60) * ghrPuddle;
-            gl_FragColor.rgb += vec3(0.90, 0.96, 1.0) * smoothstep(0.52, 0.94, windWave) * 0.09 * ghrPuddle;
+            // Smooth horizon-to-zenith sky reflection (no noisy cloud dots when looking straight down!)
+            float skyElev = clamp(reflDir.y * 1.5, 0.0, 1.0);
+            vec3 horizonTint = mix(uSkyReflect, vec3(0.92, 0.94, 0.96), 0.32);
+            vec3 zenithTint = uSkyReflect * vec3(0.62, 0.78, 0.96);
+            vec3 reflSky = mix(horizonTint, zenithTint, skyElev);
+            // Soft grazing-angle sky reflection only (keeps top-down view rich dark wet water, not milky paint!)
+            float reflWeight = ghrPuddle * (0.10 + 0.74 * ghrFresnel) * (0.65 + 0.35 * ghrPuddleDepth);
+            gl_FragColor.rgb = mix(gl_FragColor.rgb, reflSky, reflWeight);
+            // Crisp sun sparkle + subtle bright waterline rim where water meets dark mud
+            float waterSpec = pow(max(dot(waterN, ghrH), 0.0001), 140.0);
+            gl_FragColor.rgb += uSunSpec * (waterSpec * 1.85 + ghrSpec * 0.40) * ghrPuddle;
+            gl_FragColor.rgb += mix(uSkyReflect, vec3(1.0), 0.35) * ghrMeniscus * (0.08 + 0.14 * ghrFresnel);
             if (uRainIntensity > 0.05) {
               float rip = ghrRainRipples(vGhrRoadWp.xz, uRainTime) + 0.65 * ghrRainRipples(vGhrRoadWp.xz * 1.63 + vec2(4.2, -7.8), uRainTime * 1.18);
-              gl_FragColor.rgb += vec3(0.75, 0.88, 0.98) * rip * ghrPuddle * min(1.0, uRainIntensity) * 0.48;
+              gl_FragColor.rgb += vec3(0.76, 0.88, 0.98) * rip * ghrPuddle * min(1.0, uRainIntensity) * 0.45;
             }
           }
         }
@@ -1396,7 +1405,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
       : 1.0;
     out.puddleWetness = out.offRoad
       ? 0
-      : Math.min(1, samplePuddleWetness(roadU, roadV) * seamFade);
+      : Math.min(1, samplePuddleWetnessWorld(roadU, worldPos.x, worldPos.z, roadShaderUniforms.uWeatherWetness.value) * seamFade);
     out.isBermEdge = !out.offRoad && out.absLateral > roadHalfW * 0.62;
     return out;
   }

@@ -95,10 +95,18 @@ export class CartoonActionVFX {
   _createToonRamp() {
     const THREE = this.THREE;
     if (this._toonRamp) return this._toonRamp;
-    const data = new Uint8Array([92, 92, 92, 255, 188, 188, 188, 255, 255, 255, 255, 255]);
-    const tex = new THREE.DataTexture(data, 3, 1, THREE.RGBAFormat);
-    tex.minFilter = THREE.NearestFilter;
-    tex.magFilter = THREE.NearestFilter;
+    // Smooth 6-band painterly gradient (eliminates harsh faceted plastic balls)
+    const data = new Uint8Array([
+      132, 132, 132, 255,
+      162, 162, 162, 255,
+      192, 192, 192, 255,
+      218, 218, 218, 255,
+      240, 240, 240, 255,
+      255, 255, 255, 255,
+    ]);
+    const tex = new THREE.DataTexture(data, 6, 1, THREE.RGBAFormat);
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
     tex.generateMipmaps = false;
     tex.needsUpdate = true;
     this._toonRamp = tex;
@@ -123,7 +131,8 @@ export class CartoonActionVFX {
       color: 0xffffff,
       gradientMap: this._createToonRamp(),
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.56,
+      depthWrite: false,
     });
     this._dustMesh = new THREE.InstancedMesh(geo, mat, DUST_COUNT);
     this._dustMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -492,7 +501,7 @@ export class CartoonActionVFX {
     if (rearWheels && rearWheels.length >= 2 && !isAirborne && speedMs > 4.5) {
       const driftFactor = Math.max(0, Math.min(1, (driftDeg - 6) / 28));
       const accelFactor = state.input && state.input.throttle > 0.6 && speedMs < 24 ? 0.35 : 0;
-      const emitRate = (driftFactor * 34 + accelFactor * 10) * (puddleIntensity > 0.2 ? 0.25 : 1.0) * tierScale;
+      const emitRate = (driftFactor * 28 + accelFactor * 8) * (puddleIntensity > 0.14 ? 0.0 : 1.0) * tierScale;
       if (emitRate > 1) {
         this._dustEmitAccum += clampedDt * emitRate;
         while (this._dustEmitAccum >= 1) {
@@ -506,17 +515,17 @@ export class CartoonActionVFX {
       }
     }
 
-    // 2) Emit chunky cartoon puddle water droplets
-    if (rearWheels && rearWheels.length >= 2 && !isAirborne && puddleIntensity > 0.12 && speedMs > 3.5) {
-      const dropRate = (18 + puddleIntensity * 42) * tierScale;
-      const speedFactor = Math.max(0.55, Math.min(1.5, speedMs / 24));
+    // 2) Emit lively 3D puddle water droplets
+    if (rearWheels && rearWheels.length >= 2 && !isAirborne && puddleIntensity > 0.08 && speedMs > 3.0) {
+      const dropRate = (26 + puddleIntensity * 54) * tierScale;
+      const speedFactor = Math.max(0.65, Math.min(1.65, speedMs / 22));
       this._waterEmitAccum += clampedDt * dropRate;
       while (this._waterEmitAccum >= 1) {
         this._waterEmitAccum -= 1;
         const side = (this._waterCursor & 1) === 0 ? -1 : 1;
         const wPos = rearWheels[this._waterCursor & 1];
         if (wPos && Number.isFinite(wPos.x)) {
-          this._spawnWaterDrop(wPos.x, wPos.y, wPos.z, side * (2.2 + puddleIntensity * 2.5), 0, speedFactor);
+          this._spawnWaterDrop(wPos.x, wPos.y, wPos.z, side * (2.8 + puddleIntensity * 3.2), 0, speedFactor);
         }
       }
     }

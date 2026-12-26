@@ -840,9 +840,9 @@ export function buildRoadsideGrassTuftsHero(tuftSpots = [], helpers = null) {
   const indices = [];
   let vOff = 0;
 
-  const cRoot = new THREE.Color(0x2e6f24);
-  const cMid = new THREE.Color(0x63b838);
-  const cTip = new THREE.Color(0xf2d95c);
+  const cRoot = new THREE.Color(0x6b8f42);
+  const cMid = new THREE.Color(0x98bc56);
+  const cTip = new THREE.Color(0xebd878);
 
   // 14 arched blades in 3 fan tiers (84 tris/tuft)
   const blades = [
@@ -1015,20 +1015,29 @@ function buildStylizedRidgeRingGeo({
   const sunZ = -0.75;
 
   const ringInner = [];
+  const ringMid = [];
   const ringCrest = [];
   const ringOuter = [];
+  const midR = innerR + (crestR - innerR) * 0.54;
 
   for (let i = 0; i < segs; i++) {
     const a = (i / segs) * Math.PI * 2;
     const ca = Math.cos(a);
     const sa = Math.sin(a);
     const h = heightFn(a, i);
-    const rJitter = Math.sin(a * 5.0 + 0.7) * 14.0;
+    const rJitter = Math.sin(a * 5.0 + 0.7) * 16.0 + Math.cos(a * 11.0 - 0.4) * 8.0;
+    // Sculpted mid-slope rock spurs & gullies so mountains have real 3D facets, not flat triangles!
+    const spurR = Math.sin(a * 17.0 + i * 0.65) * 18.0;
+    const midH = h * (0.44 + 0.14 * Math.sin(a * 13.0 + 1.2) + ((i % 2) ? 0.05 : -0.04));
     ringInner.push([ca * (innerR + rJitter * 0.5), baseY, sa * (innerR + rJitter * 0.5)]);
+    ringMid.push([ca * (midR + rJitter * 0.75 + spurR), baseY + midH, sa * (midR + rJitter * 0.75 + spurR)]);
     ringCrest.push([ca * (crestR + rJitter), baseY + h, sa * (crestR + rJitter)]);
     ringOuter.push([ca * (outerR + rJitter * 0.7), baseY - 12, sa * (outerR + rJitter * 0.7)]);
   }
 
+  const cSnowLit = new THREE.Color(0xf8fbff);
+  const cSnowShd = new THREE.Color(0xc5d8ee);
+  const cTmpShd = new THREE.Color();
   const pushTri = (A, B, C, hA, hB, hC, maxH) => {
     const abx = B[0] - A[0], aby = B[1] - A[1], abz = B[2] - A[2];
     const acx = C[0] - A[0], acy = C[1] - A[1], acz = C[2] - A[2];
@@ -1036,20 +1045,22 @@ function buildStylizedRidgeRingGeo({
     const nz = abx * acy - aby * acx;
     const nLen = Math.hypot(nx, nz) || 1;
     const sunDot = (nx / nLen) * sunX + (nz / nLen) * sunZ;
-    const sunMix = THREE.MathUtils.clamp(sunDot * 0.5 + 0.5, 0, 1);
+    // Stronger sunlit vs cool-shadow facet separation
+    const sunMix = THREE.MathUtils.smoothstep(sunDot, -0.45, 0.55);
 
     const pts = [[A, hA], [B, hB], [C, hC]];
     for (const [P, hP] of pts) {
       positions.push(P[0], P[1], P[2]);
       const ht = THREE.MathUtils.clamp(hP / Math.max(1, maxH), 0, 1);
-      const colSun = cTmp.copy(cBotSun).lerp(cTopSun, ht).clone();
-      const colShd = new THREE.Color().copy(cBotShd).lerp(cTopShd, ht);
-      colShd.lerp(colSun, sunMix);
+      cTmp.copy(cBotSun).lerp(cTopSun, ht);
+      cTmpShd.copy(cBotShd).lerp(cTopShd, ht);
+      cTmpShd.lerp(cTmp, sunMix);
       if (hP > snowThreshold) {
-        const sMix = THREE.MathUtils.clamp((hP - snowThreshold) / 28, 0, 0.85);
-        colShd.lerp(cSnow, sMix);
+        const sMix = THREE.MathUtils.clamp((hP - snowThreshold) / 24, 0, 0.92);
+        cTmp.copy(cSnowShd).lerp(cSnowLit, sunMix);
+        cTmpShd.lerp(cTmp, sMix);
       }
-      colors.push(colShd.r, colShd.g, colShd.b);
+      colors.push(cTmpShd.r, cTmpShd.g, cTmpShd.b);
     }
   };
 
@@ -1058,11 +1069,16 @@ function buildStylizedRidgeRingGeo({
 
   for (let i = 0; i < segs; i++) {
     const j = (i + 1) % segs;
+    const mi = ringMid[i][1] - baseY;
+    const mj = ringMid[j][1] - baseY;
     const hi = ringCrest[i][1] - baseY;
     const hj = ringCrest[j][1] - baseY;
-    // Inner sunlit/shadow slope facing the track
-    pushTri(ringInner[i], ringInner[j], ringCrest[i], 0, 0, hi, maxH);
-    pushTri(ringInner[j], ringCrest[j], ringCrest[i], 0, hj, hi, maxH);
+    // Lower forested / foothill apron
+    pushTri(ringInner[i], ringInner[j], ringMid[i], 0, 0, mi, maxH);
+    pushTri(ringInner[j], ringMid[j], ringMid[i], 0, mj, mi, maxH);
+    // Upper sculpted rocky & snow-capped ridge
+    pushTri(ringMid[i], ringMid[j], ringCrest[i], mi, mj, hi, maxH);
+    pushTri(ringMid[j], ringCrest[j], ringCrest[i], mj, hj, hi, maxH);
     // Outer backing slope for clean 360 silhouette
     pushTri(ringCrest[i], ringCrest[j], ringOuter[i], hi, hj, 0, maxH);
     pushTri(ringCrest[j], ringOuter[j], ringOuter[i], hj, 0, 0, maxH);
@@ -1084,54 +1100,54 @@ export function buildScenicMountainBackdropHero(centerX = 160, centerZ = 40, min
   grp.name = 'ScenicMountainBackdrop';
   const M = getHeroMats(helpers);
 
-  // Layer 1: Warm Olive-Sage Harvest Foothills (blends smoothly into meadow & haze)
+  // Layer 1: Warm Olive-Sage Harvest Foothills (blends smoothly from meadow into mountains)
   const hillsGeo = buildStylizedRidgeRingGeo({
-    segs: 80,
+    segs: 84,
     innerR: minSafeRadius + 55,
     crestR: minSafeRadius + 135,
     outerR: minSafeRadius + 220,
     baseY: -12,
-    heightFn: (a) => 28 + Math.sin(a * 5 + 0.4) * 12 + Math.cos(a * 9 - 0.8) * 7 + Math.sin(a * 13) * 4,
-    sunlitBot: 0x6c9452,
-    sunlitTop: 0xc2b86d,
-    shadowBot: 0x4b6e49,
-    shadowTop: 0x7e9664,
+    heightFn: (a) => 32 + Math.sin(a * 5 + 0.4) * 14 + Math.cos(a * 9 - 0.8) * 8 + Math.sin(a * 13) * 5,
+    sunlitBot: 0x678f48,
+    sunlitTop: 0xb2b666,
+    shadowBot: 0x426444,
+    shadowTop: 0x6c885c,
   });
   const hillsMesh = new THREE.Mesh(hillsGeo, M.hillsMat);
   hillsMesh.position.set(centerX, 0, centerZ);
   grp.add(hillsMesh);
 
-  // Layer 2: Richer Multi-Crest Forested & Rocky Mountain Ridge
+  // Layer 2: Sculpted Forested & Granite Mid-Range Alpine Ridge
   const nearGeo = buildStylizedRidgeRingGeo({
-    segs: 96,
+    segs: 104,
     innerR: minSafeRadius + 145,
     crestR: minSafeRadius + 245,
     outerR: minSafeRadius + 370,
     baseY: -18,
-    heightFn: (a, i) => 72 + Math.abs(Math.sin(a * 7 + 0.3)) * 56 + Math.cos(a * 13 + 1.1) * 22 + Math.sin(a * 23) * 8 + ((i % 2) * 6),
-    sunlitBot: 0x4f7842,
-    sunlitTop: 0xc9965c,
-    shadowBot: 0x344658,
-    shadowTop: 0x5c6887,
-    snowThreshold: 108,
+    heightFn: (a, i) => 78 + Math.abs(Math.sin(a * 7 + 0.3)) * 62 + Math.cos(a * 13 + 1.1) * 24 + Math.sin(a * 23) * 9 + ((i % 2) * 7),
+    sunlitBot: 0x446c46,
+    sunlitTop: 0x9b8e78,
+    shadowBot: 0x314a63,
+    shadowTop: 0x567190,
+    snowThreshold: 102,
   });
   const nearMesh = new THREE.Mesh(nearGeo, M.nearRidgeMat);
   nearMesh.position.set(centerX, 0, centerZ);
   grp.add(nearMesh);
 
-  // Layer 3: Soft Atmospheric Blue-Sage Distant Alpine Range
+  // Layer 3: Majestic Distant Snow-Capped Alpine Peaks (cool atmospheric blue-slate)
   const farGeo = buildStylizedRidgeRingGeo({
-    segs: 96,
+    segs: 104,
     innerR: minSafeRadius + 280,
     crestR: minSafeRadius + 420,
     outerR: minSafeRadius + 560,
     baseY: -24,
-    heightFn: (a, i) => 118 + Math.abs(Math.cos(a * 6 - 0.5)) * 78 + Math.sin(a * 11 + 0.8) * 28 + ((i % 3 === 0) ? 14 : 0),
-    sunlitBot: 0x8da4a6,
-    sunlitTop: 0xcdd6c8,
-    shadowBot: 0x6f8799,
-    shadowTop: 0x9eb2bd,
-    snowThreshold: 162,
+    heightFn: (a, i) => 132 + Math.abs(Math.cos(a * 6 - 0.5)) * 88 + Math.sin(a * 11 + 0.8) * 32 + ((i % 3 === 0) ? 18 : 0),
+    sunlitBot: 0x5c7c9e,
+    sunlitTop: 0x90a9c4,
+    shadowBot: 0x3f5b7c,
+    shadowTop: 0x627e9e,
+    snowThreshold: 138,
   });
   const farMesh = new THREE.Mesh(farGeo, M.farRidgeMat);
   farMesh.position.set(centerX, 0, centerZ);
