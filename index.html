@@ -1870,6 +1870,434 @@
   }
 }
   </script>
+
+  <style id="aaa-motorsport-ui-v10">
+    /* =========================================================================
+       GOLDEN HARVEST RALLY v10.0 — GLOBAL AAA MOTORSPORT UI OVERHAUL
+       Inspired by EA Sports WRC / DiRT Rally 2.0 / Gran Turismo 7
+       Clean dark-carbon glassmorphism, zero comic borders, zero neon blocks!
+       ========================================================================= */
+    :root {
+      --ms-glass: rgba(11, 15, 23, 0.68);
+      --ms-glass-strong: rgba(11, 15, 23, 0.84);
+      --ms-glass-soft: rgba(14, 20, 30, 0.54);
+      --ms-border: rgba(255, 255, 255, 0.13);
+      --ms-border-hi: rgba(255, 255, 255, 0.24);
+      --ms-amber: #f59e0b;
+      --ms-amber-hi: #fbbf24;
+      --ms-red: #ef4444;
+      --ms-green: #22c55e;
+      --ms-cyan: #38bdf8;
+      --ms-rose: #f43f5e;
+      --ms-text: #f8fafc;
+      --ms-muted: #94a3b8;
+      --ms-shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
+      --ms-font: 'Inter', 'Segoe UI', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    }
+
+    html, body {
+      font-family: var(--ms-font) !important;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* ---------- 1. TOP-LEFT TELEMETRY STRIP (Clean WRC Motorsport Card) ---------- */
+    .hud-top-left {
+      top: calc(env(safe-area-inset-top, 0px) + 10px) !important;
+      left: calc(env(safe-area-inset-left, 0px) + 12px) !important;
+      background: var(--ms-glass) !important;
+      backdrop-filter: blur(12px) !important;
+      -webkit-backdrop-filter: blur(12px) !important;
+      border: 1px solid var(--ms-border) !important;
+      border-left: 3px solid var(--ms-amber) !important;
+      border-radius: 10px !important;
+      box-shadow: var(--ms-shadow) !important;
+      padding: 8px 12px !important;
+      min-width: 158px !important;
+      transform: none !important;
+    }
+    .hud-top-left * {
+      text-shadow: none !important;
+      font-family: var(--ms-font) !important;
+    }
+    .hud-top-left::before, .hud-top-left::after { display: none !important; }
+
+    /* ---------- 2. TOP-CENTER TIMER & WRC PACENOTE BANNER ---------- */
+    .hud-top-center {
+      top: calc(env(safe-area-inset-top, 0px) + 10px) !important;
+      gap: 6px !important;
+    }
+    .hud-timer-pill, .timer-card, .hud-time-box {
+      background: var(--ms-glass) !important;
+      backdrop-filter: blur(12px) !important;
+      -webkit-backdrop-filter: blur(12px) !important;
+      border: 1px solid var(--ms-border) !important;
+      border-radius: 999px !important;
+      box-shadow: var(--ms-shadow) !important;
+      padding: 5px 18px !important;
+      transform: none !important;
+    }
+    #hud-time {
+      font-variant-numeric: tabular-nums !important;
+      font-weight: 800 !important;
+      letter-spacing: 0.04em !important;
+      color: var(--ms-text) !important;
+      text-shadow: none !important;
+    }
+
+    /* Sleek Modern WRC Pacenote Pill */
+    #pacenote-hud {
+      background: var(--ms-glass-strong) !important;
+      backdrop-filter: blur(12px) !important;
+      -webkit-backdrop-filter: blur(12px) !important;
+      border: 1px solid var(--ms-border-hi) !important;
+      border-radius: 10px !important;
+      box-shadow: var(--ms-shadow) !important;
+      padding: 5px 12px 5px 6px !important;
+      gap: 8px !important;
+      transform: none !important;
+    }
+    #pacenote-hud.pn-sev-hairpin { border-left: 4px solid var(--ms-red) !important; }
+    #pacenote-hud.pn-sev-medium  { border-left: 4px solid var(--ms-amber) !important; }
+    #pacenote-hud.pn-sev-jump    { border-left: 4px solid var(--ms-cyan) !important; }
+    #pacenote-hud.pn-sev-fast    { border-left: 4px solid var(--ms-green) !important; }
+    #pacenote-hud.pn-sev-finish  { border-left: 4px solid #ffffff !important; }
+    .pn-arrow-badge {
+      border-radius: 7px !important;
+      border: none !important;
+      background: rgba(255, 255, 255, 0.12) !important;
+      color: #ffffff !important;
+      box-shadow: none !important;
+    }
+    #pacenote-label {
+      font-weight: 800 !important;
+      letter-spacing: 0.04em !important;
+      color: var(--ms-text) !important;
+      text-shadow: none !important;
+    }
+    #pacenote-dist {
+      background: rgba(255, 255, 255, 0.10) !important;
+      color: var(--ms-amber-hi) !important;
+      border-radius: 6px !important;
+      padding: 2px 7px !important;
+      font-weight: 800 !important;
+    }
+    #hud-action-callout {
+      background: rgba(245, 158, 11, 0.22) !important;
+      border: 1px solid rgba(251, 191, 36, 0.55) !important;
+      color: #fef3c7 !important;
+      border-radius: 999px !important;
+      box-shadow: none !important;
+      text-shadow: none !important;
+    }
+
+    /* ---------- 3. TOP-RIGHT QUICK ICON DOCK & SUBTLE FPS PILL ---------- */
+    .quick-btns {
+      top: calc(env(safe-area-inset-top, 0px) + 10px) !important;
+      right: calc(env(safe-area-inset-right, 0px) + 12px) !important;
+      gap: 6px !important;
+    }
+    .quick-btn {
+      width: 36px !important;
+      height: 36px !important;
+      border-radius: 10px !important;
+      background: var(--ms-glass) !important;
+      backdrop-filter: blur(10px) !important;
+      -webkit-backdrop-filter: blur(10px) !important;
+      border: 1px solid var(--ms-border) !important;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3) !important;
+      color: var(--ms-text) !important;
+      transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease !important;
+    }
+    .quick-btn:active, .quick-btn.active {
+      background: rgba(245, 158, 11, 0.28) !important;
+      border-color: var(--ms-amber) !important;
+      transform: scale(0.95) !important;
+    }
+
+    #fps-badge {
+      top: calc(env(safe-area-inset-top, 0px) + 52px) !important;
+      right: calc(env(safe-area-inset-right, 0px) + 12px) !important;
+      left: auto !important;
+      transform: none !important;
+      width: max-content !important;
+      white-space: nowrap !important;
+      padding: 3px 10px !important;
+      border-radius: 999px !important;
+      background: rgba(11, 15, 23, 0.62) !important;
+      backdrop-filter: blur(8px) !important;
+      border: 1px solid rgba(255, 255, 255, 0.14) !important;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28) !important;
+      font-size: 10px !important;
+      font-weight: 700 !important;
+      letter-spacing: 0.04em !important;
+      z-index: 25 !important;
+    }
+
+    /* ---------- 4. BOTTOM-LEFT CIRCULAR GLASS RADAR & SLEEK STEERING PADS ---------- */
+    .minimap-wrap {
+      background: var(--ms-glass) !important;
+      backdrop-filter: blur(10px) !important;
+      -webkit-backdrop-filter: blur(10px) !important;
+      border: 1.5px solid var(--ms-border-hi) !important;
+      border-radius: 50% !important;
+      box-shadow: var(--ms-shadow) !important;
+      overflow: visible !important;
+    }
+    .minimap-label {
+      background: var(--ms-glass-strong) !important;
+      color: var(--ms-muted) !important;
+      border: 1px solid var(--ms-border) !important;
+      border-radius: 999px !important;
+      padding: 1px 8px !important;
+      font-size: 9px !important;
+      font-weight: 800 !important;
+      letter-spacing: 0.08em !important;
+      box-shadow: none !important;
+    }
+
+    .touch-left {
+      background: rgba(11, 15, 23, 0.34) !important;
+      backdrop-filter: blur(8px) !important;
+      -webkit-backdrop-filter: blur(8px) !important;
+      border: 1px solid var(--ms-border) !important;
+      border-radius: 18px !important;
+      padding: 6px !important;
+      gap: 8px !important;
+      box-shadow: var(--ms-shadow) !important;
+    }
+    .drive-pad {
+      border: 1px solid var(--ms-border-hi) !important;
+      border-radius: 14px !important;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.10) !important;
+      backdrop-filter: blur(10px) !important;
+      -webkit-backdrop-filter: blur(10px) !important;
+      text-shadow: none !important;
+      font-family: var(--ms-font) !important;
+      font-weight: 800 !important;
+      letter-spacing: 0.06em !important;
+      transition: transform 0.08s ease, background 0.1s ease, border-color 0.1s ease !important;
+    }
+    .drive-pad:active, .drive-pad.pressed {
+      transform: scale(0.96) !important;
+      filter: none !important;
+    }
+    .steer-btn {
+      background: rgba(17, 24, 39, 0.68) !important;
+      color: #f8fafc !important;
+      font-size: 20px !important;
+    }
+    .steer-btn.pressed {
+      background: rgba(245, 158, 11, 0.34) !important;
+      border-color: var(--ms-amber) !important;
+      color: #fef3c7 !important;
+    }
+
+    /* Sculpted Frosted-Glass Pedals (Zero Garish Neon Blocks!) */
+    .gas-btn {
+      background: linear-gradient(180deg, rgba(34, 197, 94, 0.26) 0%, rgba(15, 23, 34, 0.78) 100%) !important;
+      border-top: 2.5px solid var(--ms-green) !important;
+      color: #dcfce7 !important;
+    }
+    .gas-btn:active, .gas-btn.pressed, .gas-btn.auto-on {
+      background: linear-gradient(180deg, rgba(34, 197, 94, 0.55) 0%, rgba(22, 101, 52, 0.82) 100%) !important;
+      border-color: #4ade80 !important;
+      color: #ffffff !important;
+    }
+    .brake-btn {
+      background: linear-gradient(180deg, rgba(239, 68, 68, 0.24) 0%, rgba(15, 23, 34, 0.78) 100%) !important;
+      border-top: 2.5px solid var(--ms-red) !important;
+      color: #fee2e2 !important;
+    }
+    .brake-btn:active, .brake-btn.pressed {
+      background: linear-gradient(180deg, rgba(239, 68, 68, 0.55) 0%, rgba(153, 27, 27, 0.84) 100%) !important;
+      border-color: #f87171 !important;
+      color: #ffffff !important;
+    }
+    .drift-btn {
+      background: linear-gradient(180deg, rgba(244, 63, 94, 0.22) 0%, rgba(15, 23, 34, 0.76) 100%) !important;
+      border-top: 2px solid var(--ms-rose) !important;
+      color: #ffe4e6 !important;
+    }
+    .drift-btn:active, .drift-btn.pressed {
+      background: linear-gradient(180deg, rgba(244, 63, 94, 0.52) 0%, rgba(136, 19, 55, 0.84) 100%) !important;
+      border-color: #fb7185 !important;
+    }
+    .nitro-btn {
+      background: linear-gradient(180deg, rgba(56, 189, 248, 0.24) 0%, rgba(15, 23, 34, 0.76) 100%) !important;
+      border-top: 2px solid var(--ms-cyan) !important;
+      color: #e0f2fe !important;
+    }
+    .nitro-btn:active, .nitro-btn.pressed {
+      background: linear-gradient(180deg, rgba(56, 189, 248, 0.55) 0%, rgba(7, 89, 133, 0.84) 100%) !important;
+      border-color: #7dd3fc !important;
+    }
+
+    /* ---------- 5. BOTTOM-RIGHT MOTORSPORT TACHOMETER CLUSTER ---------- */
+    .tach-wrap {
+      filter: drop-shadow(0 8px 20px rgba(0, 0, 0, 0.42)) !important;
+    }
+    .shift-bar {
+      background: var(--ms-glass) !important;
+      border: 1px solid var(--ms-border) !important;
+      border-radius: 999px !important;
+      padding: 3px 8px !important;
+      box-shadow: none !important;
+    }
+    .boost-box {
+      background: var(--ms-glass) !important;
+      backdrop-filter: blur(8px) !important;
+      border: 1px solid var(--ms-border) !important;
+      border-radius: 8px !important;
+      box-shadow: none !important;
+    }
+    .grip-pill {
+      background: var(--ms-glass) !important;
+      backdrop-filter: blur(8px) !important;
+      border: 1px solid var(--ms-border-hi) !important;
+      color: var(--ms-amber-hi) !important;
+      border-radius: 8px !important;
+      box-shadow: none !important;
+      font-weight: 800 !important;
+      letter-spacing: 0.06em !important;
+    }
+
+    /* ---------- 6. MODERN START MENU (Zero Skewed Arcade Buttons!) ---------- */
+    #start-menu {
+      background:
+        linear-gradient(90deg, rgba(9, 13, 21, 0.82) 0%, rgba(9, 13, 21, 0.30) 42%, rgba(9, 13, 21, 0.05) 72%, rgba(9, 13, 21, 0.48) 100%),
+        linear-gradient(180deg, rgba(9, 13, 21, 0.38) 0%, transparent 28%, transparent 72%, rgba(9, 13, 21, 0.68) 100%) !important;
+      font-family: var(--ms-font) !important;
+    }
+    .gh-menu-logo { transform: none !important; }
+    .gh-menu-logo-l1 {
+      background: linear-gradient(180deg, #ffffff 0%, #e2e8f0 100%) !important;
+      -webkit-background-clip: text !important; background-clip: text !important; color: transparent !important;
+      filter: drop-shadow(0 2px 10px rgba(0,0,0,0.45)) !important;
+      font-style: normal !important;
+      letter-spacing: 0.04em !important;
+    }
+    .gh-menu-logo-l2 {
+      background: linear-gradient(90deg, #f59e0b 0%, #fbbf24 100%) !important;
+      -webkit-background-clip: text !important; background-clip: text !important; color: transparent !important;
+      filter: none !important;
+      font-style: normal !important;
+    }
+    .gh-menu-logo-l2 b { color: #ffffff !important; -webkit-text-fill-color: #ffffff !important; }
+    .gh-menu-logo-ribbon {
+      transform: none !important;
+      margin-left: 0 !important;
+      background: rgba(245, 158, 11, 0.16) !important;
+      color: #fbbf24 !important;
+      border: 1px solid rgba(245, 158, 11, 0.42) !important;
+      border-radius: 6px !important;
+      font-style: normal !important;
+    }
+    .gh-mbtn {
+      transform: none !important;
+      border-radius: 10px !important;
+      background: var(--ms-glass) !important;
+      border: 1px solid var(--ms-border) !important;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28) !important;
+    }
+    .gh-mbtn > span { transform: none !important; }
+    .gh-mbtn:hover, .gh-mbtn.active {
+      border-color: var(--ms-amber) !important;
+      background: linear-gradient(90deg, rgba(245, 158, 11, 0.24) 0%, rgba(15, 23, 36, 0.88) 85%) !important;
+      box-shadow: 0 0 18px rgba(245, 158, 11, 0.25) !important;
+    }
+    #btn-start-race.gh-start-cta {
+      transform: none !important;
+      border-radius: 12px !important;
+      border: 1px solid rgba(254, 240, 138, 0.65) !important;
+      background: linear-gradient(135deg, #f59e0b 0%, #ea580c 100%) !important;
+      color: #ffffff !important;
+      box-shadow: 0 8px 26px rgba(234, 88, 12, 0.42) !important;
+    }
+    .gh-start-inner { transform: none !important; }
+    .gh-menu-profile, .gh-drawer, .settings-card {
+      background: rgba(11, 16, 25, 0.88) !important;
+      backdrop-filter: blur(16px) !important;
+      -webkit-backdrop-filter: blur(16px) !important;
+      border: 1px solid var(--ms-border-hi) !important;
+      border-radius: 14px !important;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55) !important;
+    }
+
+    /* ---------- 7. CLEAN LOADING SCREEN (ZERO OVERLAPPING CARDS!) ---------- */
+    #rally-loader {
+      background:
+        radial-gradient(60% 80% at 12% 20%, rgba(245, 158, 11, 0.16) 0%, transparent 65%),
+        radial-gradient(55% 75% at 88% 80%, rgba(56, 189, 248, 0.12) 0%, transparent 65%),
+        #0a0f18 !important;
+      font-family: var(--ms-font) !important;
+    }
+    .gh-load-body {
+      flex: 1 1 auto !important;
+      min-height: 0 !important;
+      align-items: stretch !important;
+      gap: 12px !important;
+    }
+    .gh-load-right {
+      display: flex !important;
+      flex-direction: column !important;
+      gap: 10px !important;
+      min-height: 0 !important;
+      overflow: hidden !important;
+    }
+    .gh-load-card {
+      background: rgba(15, 22, 34, 0.78) !important;
+      border: 1px solid var(--ms-border) !important;
+      border-radius: 12px !important;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35) !important;
+      flex: 1 1 auto !important;
+      min-height: 0 !important;
+      overflow: hidden !important;
+      padding: 10px 14px !important;
+    }
+    .gh-load-stage-card {
+      display: flex !important;
+      align-items: center !important;
+      justify-content: space-between !important;
+      gap: 12px !important;
+    }
+    .gh-load-map-col {
+      flex: 0 0 auto !important;
+      width: clamp(110px, 24vw, 175px) !important;
+      display: flex !important;
+      flex-direction: column !important;
+      gap: 4px !important;
+    }
+    .gh-load-minimap-box {
+      height: clamp(64px, 18vh, 115px) !important;
+      background: rgba(8, 12, 20, 0.72) !important;
+      border: 1px solid var(--ms-border) !important;
+      border-radius: 10px !important;
+    }
+    .gh-load-grid-card {
+      flex: 0 0 auto !important;
+    }
+    .gh-load-chip {
+      background: rgba(255, 255, 255, 0.05) !important;
+      border: 1px solid var(--ms-border) !important;
+      border-radius: 8px !important;
+    }
+    .gh-load-chip--player {
+      border-color: rgba(245, 158, 11, 0.55) !important;
+      background: rgba(245, 158, 11, 0.14) !important;
+    }
+    .gh-load-bar-track {
+      height: 7px !important;
+      background: rgba(255, 255, 255, 0.09) !important;
+      border: none !important;
+      border-radius: 999px !important;
+      overflow: hidden !important;
+    }
+    #loader-bar-fill {
+      background: linear-gradient(90deg, #f59e0b 0%, #fbbf24 100%) !important;
+      border-radius: 999px !important;
+      box-shadow: 0 0 12px rgba(245, 158, 11, 0.65) !important;
+    }
+  </style>
 </head>
 <body class="in-menu">
   <div id="canvas-wrap"></div>
@@ -1999,7 +2427,7 @@
           </div>
           <svg width="36" height="26" viewBox="0 0 64 46" aria-hidden="true"><path d="M8,6 Q26,2 42,8 Q52,12 60,8 L54,36 Q44,40 34,36 Q20,30 4,34 Z" fill="#fff" stroke="#121a27" stroke-width="4"/><g fill="#121a27"><polygon points="10,8 22,7 20,16 8,17"/><polygon points="34,8 46,10 44,19 32,17"/><polygon points="20,16 32,17 30,26 18,25"/><polygon points="44,19 56,17 54,26 42,28"/></g></svg>
         </div>
-        <span class="gh-menu-logo-ribbon">GROUP B · WEBGL · v8.16</span>
+        <span class="gh-menu-logo-ribbon">GROUP B · NEXT-GEN · v10.0</span>
       </div>
 
       <nav class="gh-menu-nav">
@@ -22082,32 +22510,67 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
   shoulderMesh.renderOrder = 0;
   root.add(shoulderMesh);
 
-  // Lush Emerald Rolling Countryside Valley Floor
+  const _isMobGround = typeof window !== 'undefined' && (('ontouchstart' in window) || (navigator.maxTouchPoints > 0));
+  // Lush Emerald Rolling Countryside Valley Floor (skip normalMap on mobile for fillrate)
   const meadowFloor = new THREE.Mesh(
     new THREE.PlaneGeometry(4600, 4600),
-    new THREE.MeshStandardMaterial({ map: grassTex, normalMap: grassNorm, normalScale: new THREE.Vector2(0.75, 0.75), roughness: 0.93, metalness: 0.0, envMapIntensity: 0.40 })
+    new THREE.MeshStandardMaterial({
+      map: grassTex,
+      normalMap: _isMobGround ? null : grassNorm,
+      normalScale: new THREE.Vector2(0.75, 0.75),
+      roughness: 0.93,
+      metalness: 0.0,
+      envMapIntensity: 0.35,
+    })
   );
   meadowFloor.rotation.x = -Math.PI / 2;
-  meadowFloor.position.set(0, 0.5, 0);
+  meadowFloor.position.set(0, -1.5, 0);
   meadowFloor.receiveShadow = true;
   root.add(meadowFloor);
 
-  // Soft Rolling Emerald-Green Countryside Hills — flush shoulder so car NEVER clips under green terrain!
+  // Broad Rolling Countryside Meadow Shelves on BOTH sides so barns, tractors, windmills & trees NEVER float!
   const edge = roadHalfW + shoulderW;
-  root.add(buildGreenHillRibbon(samples, -1, [
+  const leftHillProf = [
     { dist: edge - 0.15, y: -0.10, colorHex: 0x5c6e38, jitterD: 0.10, jitterY: 0.02 },
-    { dist: edge + 3.2,  y: -0.04, colorHex: 0x596b36, jitterD: 0.35, jitterY: 0.06 },
-    { dist: edge + 10.5, y: 1.85,  colorHex: 0x667940, jitterD: 0.85, jitterY: 0.55 },
-    { dist: edge + 20.0, y: 4.40,  colorHex: 0x4d5e30, jitterD: 1.40, jitterY: 1.05 },
-    { dist: edge + 34.0, y: -12.0, colorHex: 0x3f4e27, jitterD: 1.80, jitterY: 0.90 },
-  ], 17, 8.2, closed));
+    { dist: edge + 4.0,  y: -0.02, colorHex: 0x596b36, jitterD: 0.30, jitterY: 0.05 },
+    { dist: edge + 14.0, y: 1.25,  colorHex: 0x667940, jitterD: 0.65, jitterY: 0.28 },
+    { dist: edge + 28.0, y: 2.90,  colorHex: 0x4d5e30, jitterD: 1.10, jitterY: 0.55 },
+    { dist: edge + 50.0, y: 1.40,  colorHex: 0x47572c, jitterD: 1.50, jitterY: 0.65 },
+    { dist: edge + 78.0, y: -14.0, colorHex: 0x3f4e27, jitterD: 1.80, jitterY: 0.85 },
+  ];
+  const rightHillProf = [
+    { dist: edge - 0.15, y: -0.10, colorHex: 0x5c6e38, jitterD: 0.10, jitterY: 0.02 },
+    { dist: edge + 4.0,  y: -0.04, colorHex: 0x60733c, jitterD: 0.30, jitterY: 0.05 },
+    { dist: edge + 16.0, y: -0.35, colorHex: 0x5a6d37, jitterD: 0.60, jitterY: 0.22 },
+    { dist: edge + 30.0, y: -0.95, colorHex: 0x536534, jitterD: 1.00, jitterY: 0.35 },
+    { dist: edge + 52.0, y: -2.40, colorHex: 0x48582d, jitterD: 1.40, jitterY: 0.55 },
+    { dist: edge + 80.0, y: -15.0, colorHex: 0x425229, jitterD: 1.70, jitterY: 0.85 },
+  ];
+  root.add(buildGreenHillRibbon(samples, -1, leftHillProf, 17, 8.2, closed));
+  root.add(buildGreenHillRibbon(samples, 1, rightHillProf, 31, 8.2, closed));
 
-  root.add(buildGreenHillRibbon(samples, 1, [
-    { dist: edge - 0.15, y: -0.10, colorHex: 0x5c6e38, jitterD: 0.10, jitterY: 0.02 },
-    { dist: edge + 3.6,  y: -0.05, colorHex: 0x60733c, jitterD: 0.35, jitterY: 0.06 },
-    { dist: edge + 11.5, y: -1.65, colorHex: 0x536534, jitterD: 0.95, jitterY: 0.55 },
-    { dist: edge + 25.0, y: -13.5, colorHex: 0x425229, jitterD: 1.50, jitterY: 0.95 },
-  ], 31, 8.2, closed));
+  // Exact piecewise-linear terrain surface height sampler so every building, tractor & tree sits firmly on ground
+  function sampleRibbonSurfaceY(side, distFromCenter) {
+    const prof = side < 0 ? leftHillProf : rightHillProf;
+    if (distFromCenter <= prof[0].dist) return prof[0].y;
+    for (let pi = 0; pi < prof.length - 1; pi++) {
+      const a = prof[pi], b = prof[pi + 1];
+      if (distFromCenter <= b.dist) {
+        const t = (distFromCenter - a.dist) / Math.max(0.001, b.dist - a.dist);
+        return a.y + (b.y - a.y) * t;
+      }
+    }
+    return prof[prof.length - 1].y;
+  }
+
+  // Grounding stone/earth plinth under barns & windmills so slopes never reveal an air gap under foundations
+  const _plinthMat = new THREE.MeshStandardMaterial({ color: 0x4c5830, roughness: 0.95, metalness: 0.0 });
+  function addGroundPlinth(obj, w, d, h = 2.6) {
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), _plinthMat);
+    plinth.position.y = -h * 0.5 + 0.12;
+    plinth.receiveShadow = true;
+    obj.add(plinth);
+  }
 
   function isClearOfRoad(x, z, minClearance) {
     const minSq = minClearance * minClearance;
@@ -22282,7 +22745,8 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
     const wz = s.point.z + s.right.z * side * (edge + 14.5);
     if (isClearOfRoad(wx, wz, roadHalfW + 10.5) && isClearOfZones(wx, wz, 7.2)) {
       const mill = buildFarmWindmill(1.15 + (k % 2) * 0.2);
-      mill.position.set(wx, s.point.y + (side < 0 ? 1.8 : -0.6), wz);
+      addGroundPlinth(mill, 5.2, 5.2, 3.2);
+      mill.position.set(wx, s.point.y + sampleRibbonSurfaceY(side, edge + 14.5) - 0.35, wz);
       mill.rotation.y = Math.atan2(-s.right.x * side, -s.right.z * side);
       sceneryGroup.add(mill);
       registerZone(wx, wz, 7.8, 'windmill');
@@ -22297,7 +22761,8 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
     const bz = s.point.z + s.right.z * side * (edge + 12.5);
     if (isClearOfRoad(bx, bz, roadHalfW + 9.5) && isClearOfZones(bx, bz, 8.8)) {
       const barn = buildFarmBarn(1.0 + (k % 2) * 0.15);
-      barn.position.set(bx, s.point.y + (side < 0 ? 1.4 : -0.4), bz);
+      addGroundPlinth(barn, 8.6, 10.6, 3.2);
+      barn.position.set(bx, s.point.y + sampleRibbonSurfaceY(side, edge + 12.5) - 0.35, bz);
       barn.rotation.y = Math.atan2(s.tangent.x, s.tangent.z);
       sceneryGroup.add(barn);
       registerZone(bx, bz, 9.2, 'barn');
@@ -22307,7 +22772,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
       const tz = bz - s.tangent.z * 7.8;
       if (isClearOfRoad(tx, tz, roadHalfW + 5.0) && isClearOfZones(tx, tz, 3.6, 'barn')) {
         const tr = buildCartoonTractor(0.95);
-        tr.position.set(tx, s.point.y + (side < 0 ? 1.0 : -0.2), tz);
+        tr.position.set(tx, s.point.y + sampleRibbonSurfaceY(side, edge + 12.5) - 0.18, tz);
         tr.rotation.y = Math.atan2(s.tangent.x, s.tangent.z) + 0.65 * side;
         sceneryGroup.add(tr);
         registerZone(tx, tz, 3.8, 'tractor');
@@ -22524,7 +22989,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
         const tx = s.point.x + s.right.x * side * dist;
         const tz = s.point.z + s.right.z * side * dist;
         if (treeSpots.length < _maxTrees && isClearOfRoad(tx, tz, roadHalfW + 5.2) && isClearOfZones(tx, tz, 3.4)) {
-          const ty = s.point.y + (side < 0 ? Math.min(3.5, (dist - edge) * 0.22) : -Math.min(2.2, (dist - edge) * 0.12));
+          const ty = s.point.y + sampleRibbonSurfaceY(side, dist) - 0.35;
           const sc = 1.02 + rng() * 0.58;
           treeSpots.push({ x: tx, y: ty, z: tz, s: sc, rot: rng() * Math.PI * 2 });
           registerZone(tx, tz, 3.5, 'tree');
@@ -22547,7 +23012,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
       const bx = s.point.x + s.right.x * side * bDist;
       const bz = s.point.z + s.right.z * side * bDist;
       if (bushSpots.length < _maxBushes && isClearOfRoad(bx, bz, roadHalfW + 2.6) && isClearOfZones(bx, bz, 1.65)) {
-        bushSpots.push({ x: bx, y: s.point.y + (side < 0 ? 0.25 : 0.0), z: bz, s: 0.8 + rng() * 0.45 });
+        bushSpots.push({ x: bx, y: s.point.y + sampleRibbonSurfaceY(side, bDist) - 0.15, z: bz, s: 0.8 + rng() * 0.45 });
         registerZone(bx, bz, 1.65, 'bush');
       }
     }
@@ -28687,8 +29152,10 @@ class RallyRaceScene {
       isLegacyGL: this.isLegacyGL,
     });
     enhanceCarGloss(this.rivalMesh);
+    upgradeCarMaterialsPhysical(this.rivalMesh);
     this.rivalContactShadow = createCarContactShadow(2.30, 4.55);
     this.rivalMesh.add(this.rivalContactShadow);
+    optimizeCarMesh(this.rivalMesh, mergeStaticMeshesByMaterial);
     this.rivalMesh.visible = !this.soloMode;
     this.scene.add(this.rivalMesh);
     this.rivalSampleF = (this.track?.startIdx || 0) + 3.0;
@@ -33451,7 +33918,8 @@ function buildTachometerTicks() {
 function bootTestDrive() {
   const wrap = document.getElementById('canvas-wrap');
   const canvas = document.createElement('canvas');
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  const _isMobileGPU = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: !_isMobileGPU, powerPreference: 'high-performance' });
   const maxDpr = ('ontouchstart' in window) ? 1.25 : 2.0;
   const getSafeSize = () => {
     const w = Math.max(1, Math.round((wrap && wrap.clientWidth) || window.innerWidth || 360));
@@ -33897,11 +34365,11 @@ function bootTestDrive() {
   // =========================================================================
   // START MENU, GRAPHICS/AUDIO SETTINGS (localStorage) & WARM BOOT FADE-IN
   // =========================================================================
-  const SETTINGS_KEY = 'golden_rally_settings_v915';
+  const SETTINGS_KEY = 'golden_rally_settings_v100';
   const isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
   const PRESETS = {
     low:    { renderScale: 0.75, shadows: 'off',    drawDist: 'near',   vfxDensity: 0.4,  bloom: false,          carDirt: false, autoDpr: true  },
-    medium: { renderScale: isTouchDevice ? 0.85 : 1.0, shadows: 'low', drawDist: 'medium', vfxDensity: 0.75, bloom: false, carDirt: true, autoDpr: true },
+    medium: { renderScale: isTouchDevice ? 0.78 : 1.0, shadows: isTouchDevice ? 'off' : 'low', drawDist: 'medium', vfxDensity: isTouchDevice ? 0.65 : 0.75, bloom: false, carDirt: true, autoDpr: true },
     high:   { renderScale: isTouchDevice ? 1.05 : 1.25, shadows: 'medium', drawDist: 'medium', vfxDensity: 1.0, bloom: !isTouchDevice, carDirt: true, autoDpr: false },
     ultra:  { renderScale: 1.5,  shadows: 'high',   drawDist: 'far',    vfxDensity: 1.0,  bloom: true,           carDirt: true,  autoDpr: false },
   };
@@ -33916,7 +34384,7 @@ function bootTestDrive() {
     vehicleDamage: true,
     analogSteer: true,
     autoDpr: isTouchDevice,
-    dprRange: isTouchDevice ? '0.68-1.05' : '0.80-1.25',
+    dprRange: isTouchDevice ? '0.55-0.85' : '0.80-1.25',
   };
   const DPR_RANGES = {
     '0.55-0.85': { min: 0.55, max: 0.85, label: '0.55–0.85x (Макс. FPS)' },
@@ -34095,7 +34563,7 @@ function bootTestDrive() {
     renderer.shadowMap.type = settings.shadows === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     if (raceScene.setShadowQuality) raceScene.setShadowQuality(settings.shadows, renderer);
 
-    const farMap = { near: 260, medium: 420, far: 780 };
+    const farMap = { near: 240, medium: isTouchDevice ? 340 : 440, far: 760 };
     const fogMult = { near: 1.55, medium: 1.0, far: 0.72 };
     camera.far = farMap[settings.drawDist] || 580;
     camera.updateProjectionMatrix();

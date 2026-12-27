@@ -1310,8 +1310,10 @@ export class RallyRaceScene {
       isLegacyGL: this.isLegacyGL,
     });
     enhanceCarGloss(this.rivalMesh);
+    upgradeCarMaterialsPhysical(this.rivalMesh);
     this.rivalContactShadow = createCarContactShadow(2.30, 4.55);
     this.rivalMesh.add(this.rivalContactShadow);
+    optimizeCarMesh(this.rivalMesh, mergeStaticMeshesByMaterial);
     this.rivalMesh.visible = !this.soloMode;
     this.scene.add(this.rivalMesh);
     this.rivalSampleF = (this.track?.startIdx || 0) + 3.0;

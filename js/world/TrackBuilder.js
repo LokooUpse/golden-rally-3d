@@ -624,32 +624,67 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
   shoulderMesh.renderOrder = 0;
   root.add(shoulderMesh);
 
-  // Lush Emerald Rolling Countryside Valley Floor
+  const _isMobGround = typeof window !== 'undefined' && (('ontouchstart' in window) || (navigator.maxTouchPoints > 0));
+  // Lush Emerald Rolling Countryside Valley Floor (skip normalMap on mobile for fillrate)
   const meadowFloor = new THREE.Mesh(
     new THREE.PlaneGeometry(4600, 4600),
-    new THREE.MeshStandardMaterial({ map: grassTex, normalMap: grassNorm, normalScale: new THREE.Vector2(0.75, 0.75), roughness: 0.93, metalness: 0.0, envMapIntensity: 0.40 })
+    new THREE.MeshStandardMaterial({
+      map: grassTex,
+      normalMap: _isMobGround ? null : grassNorm,
+      normalScale: new THREE.Vector2(0.75, 0.75),
+      roughness: 0.93,
+      metalness: 0.0,
+      envMapIntensity: 0.35,
+    })
   );
   meadowFloor.rotation.x = -Math.PI / 2;
-  meadowFloor.position.set(0, 0.5, 0);
+  meadowFloor.position.set(0, -1.5, 0);
   meadowFloor.receiveShadow = true;
   root.add(meadowFloor);
 
-  // Soft Rolling Emerald-Green Countryside Hills — flush shoulder so car NEVER clips under green terrain!
+  // Broad Rolling Countryside Meadow Shelves on BOTH sides so barns, tractors, windmills & trees NEVER float!
   const edge = roadHalfW + shoulderW;
-  root.add(buildGreenHillRibbon(samples, -1, [
+  const leftHillProf = [
     { dist: edge - 0.15, y: -0.10, colorHex: 0x5c6e38, jitterD: 0.10, jitterY: 0.02 },
-    { dist: edge + 3.2,  y: -0.04, colorHex: 0x596b36, jitterD: 0.35, jitterY: 0.06 },
-    { dist: edge + 10.5, y: 1.85,  colorHex: 0x667940, jitterD: 0.85, jitterY: 0.55 },
-    { dist: edge + 20.0, y: 4.40,  colorHex: 0x4d5e30, jitterD: 1.40, jitterY: 1.05 },
-    { dist: edge + 34.0, y: -12.0, colorHex: 0x3f4e27, jitterD: 1.80, jitterY: 0.90 },
-  ], 17, 8.2, closed));
+    { dist: edge + 4.0,  y: -0.02, colorHex: 0x596b36, jitterD: 0.30, jitterY: 0.05 },
+    { dist: edge + 14.0, y: 1.25,  colorHex: 0x667940, jitterD: 0.65, jitterY: 0.28 },
+    { dist: edge + 28.0, y: 2.90,  colorHex: 0x4d5e30, jitterD: 1.10, jitterY: 0.55 },
+    { dist: edge + 50.0, y: 1.40,  colorHex: 0x47572c, jitterD: 1.50, jitterY: 0.65 },
+    { dist: edge + 78.0, y: -14.0, colorHex: 0x3f4e27, jitterD: 1.80, jitterY: 0.85 },
+  ];
+  const rightHillProf = [
+    { dist: edge - 0.15, y: -0.10, colorHex: 0x5c6e38, jitterD: 0.10, jitterY: 0.02 },
+    { dist: edge + 4.0,  y: -0.04, colorHex: 0x60733c, jitterD: 0.30, jitterY: 0.05 },
+    { dist: edge + 16.0, y: -0.35, colorHex: 0x5a6d37, jitterD: 0.60, jitterY: 0.22 },
+    { dist: edge + 30.0, y: -0.95, colorHex: 0x536534, jitterD: 1.00, jitterY: 0.35 },
+    { dist: edge + 52.0, y: -2.40, colorHex: 0x48582d, jitterD: 1.40, jitterY: 0.55 },
+    { dist: edge + 80.0, y: -15.0, colorHex: 0x425229, jitterD: 1.70, jitterY: 0.85 },
+  ];
+  root.add(buildGreenHillRibbon(samples, -1, leftHillProf, 17, 8.2, closed));
+  root.add(buildGreenHillRibbon(samples, 1, rightHillProf, 31, 8.2, closed));
 
-  root.add(buildGreenHillRibbon(samples, 1, [
-    { dist: edge - 0.15, y: -0.10, colorHex: 0x5c6e38, jitterD: 0.10, jitterY: 0.02 },
-    { dist: edge + 3.6,  y: -0.05, colorHex: 0x60733c, jitterD: 0.35, jitterY: 0.06 },
-    { dist: edge + 11.5, y: -1.65, colorHex: 0x536534, jitterD: 0.95, jitterY: 0.55 },
-    { dist: edge + 25.0, y: -13.5, colorHex: 0x425229, jitterD: 1.50, jitterY: 0.95 },
-  ], 31, 8.2, closed));
+  // Exact piecewise-linear terrain surface height sampler so every building, tractor & tree sits firmly on ground
+  function sampleRibbonSurfaceY(side, distFromCenter) {
+    const prof = side < 0 ? leftHillProf : rightHillProf;
+    if (distFromCenter <= prof[0].dist) return prof[0].y;
+    for (let pi = 0; pi < prof.length - 1; pi++) {
+      const a = prof[pi], b = prof[pi + 1];
+      if (distFromCenter <= b.dist) {
+        const t = (distFromCenter - a.dist) / Math.max(0.001, b.dist - a.dist);
+        return a.y + (b.y - a.y) * t;
+      }
+    }
+    return prof[prof.length - 1].y;
+  }
+
+  // Grounding stone/earth plinth under barns & windmills so slopes never reveal an air gap under foundations
+  const _plinthMat = new THREE.MeshStandardMaterial({ color: 0x4c5830, roughness: 0.95, metalness: 0.0 });
+  function addGroundPlinth(obj, w, d, h = 2.6) {
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), _plinthMat);
+    plinth.position.y = -h * 0.5 + 0.12;
+    plinth.receiveShadow = true;
+    obj.add(plinth);
+  }
 
   function isClearOfRoad(x, z, minClearance) {
     const minSq = minClearance * minClearance;
@@ -824,7 +859,8 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
     const wz = s.point.z + s.right.z * side * (edge + 14.5);
     if (isClearOfRoad(wx, wz, roadHalfW + 10.5) && isClearOfZones(wx, wz, 7.2)) {
       const mill = buildFarmWindmill(1.15 + (k % 2) * 0.2);
-      mill.position.set(wx, s.point.y + (side < 0 ? 1.8 : -0.6), wz);
+      addGroundPlinth(mill, 5.2, 5.2, 3.2);
+      mill.position.set(wx, s.point.y + sampleRibbonSurfaceY(side, edge + 14.5) - 0.35, wz);
       mill.rotation.y = Math.atan2(-s.right.x * side, -s.right.z * side);
       sceneryGroup.add(mill);
       registerZone(wx, wz, 7.8, 'windmill');
@@ -839,7 +875,8 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
     const bz = s.point.z + s.right.z * side * (edge + 12.5);
     if (isClearOfRoad(bx, bz, roadHalfW + 9.5) && isClearOfZones(bx, bz, 8.8)) {
       const barn = buildFarmBarn(1.0 + (k % 2) * 0.15);
-      barn.position.set(bx, s.point.y + (side < 0 ? 1.4 : -0.4), bz);
+      addGroundPlinth(barn, 8.6, 10.6, 3.2);
+      barn.position.set(bx, s.point.y + sampleRibbonSurfaceY(side, edge + 12.5) - 0.35, bz);
       barn.rotation.y = Math.atan2(s.tangent.x, s.tangent.z);
       sceneryGroup.add(barn);
       registerZone(bx, bz, 9.2, 'barn');
@@ -849,7 +886,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
       const tz = bz - s.tangent.z * 7.8;
       if (isClearOfRoad(tx, tz, roadHalfW + 5.0) && isClearOfZones(tx, tz, 3.6, 'barn')) {
         const tr = buildCartoonTractor(0.95);
-        tr.position.set(tx, s.point.y + (side < 0 ? 1.0 : -0.2), tz);
+        tr.position.set(tx, s.point.y + sampleRibbonSurfaceY(side, edge + 12.5) - 0.18, tz);
         tr.rotation.y = Math.atan2(s.tangent.x, s.tangent.z) + 0.65 * side;
         sceneryGroup.add(tr);
         registerZone(tx, tz, 3.8, 'tractor');
@@ -1066,7 +1103,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
         const tx = s.point.x + s.right.x * side * dist;
         const tz = s.point.z + s.right.z * side * dist;
         if (treeSpots.length < _maxTrees && isClearOfRoad(tx, tz, roadHalfW + 5.2) && isClearOfZones(tx, tz, 3.4)) {
-          const ty = s.point.y + (side < 0 ? Math.min(3.5, (dist - edge) * 0.22) : -Math.min(2.2, (dist - edge) * 0.12));
+          const ty = s.point.y + sampleRibbonSurfaceY(side, dist) - 0.35;
           const sc = 1.02 + rng() * 0.58;
           treeSpots.push({ x: tx, y: ty, z: tz, s: sc, rot: rng() * Math.PI * 2 });
           registerZone(tx, tz, 3.5, 'tree');
@@ -1089,7 +1126,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
       const bx = s.point.x + s.right.x * side * bDist;
       const bz = s.point.z + s.right.z * side * bDist;
       if (bushSpots.length < _maxBushes && isClearOfRoad(bx, bz, roadHalfW + 2.6) && isClearOfZones(bx, bz, 1.65)) {
-        bushSpots.push({ x: bx, y: s.point.y + (side < 0 ? 0.25 : 0.0), z: bz, s: 0.8 + rng() * 0.45 });
+        bushSpots.push({ x: bx, y: s.point.y + sampleRibbonSurfaceY(side, bDist) - 0.15, z: bz, s: 0.8 + rng() * 0.45 });
         registerZone(bx, bz, 1.65, 'bush');
       }
     }

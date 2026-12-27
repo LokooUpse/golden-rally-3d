@@ -78,7 +78,8 @@ function buildTachometerTicks() {
 export function bootTestDrive() {
   const wrap = document.getElementById('canvas-wrap');
   const canvas = document.createElement('canvas');
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  const _isMobileGPU = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: !_isMobileGPU, powerPreference: 'high-performance' });
   const maxDpr = ('ontouchstart' in window) ? 1.25 : 2.0;
   const getSafeSize = () => {
     const w = Math.max(1, Math.round((wrap && wrap.clientWidth) || window.innerWidth || 360));
@@ -524,11 +525,11 @@ export function bootTestDrive() {
   // =========================================================================
   // START MENU, GRAPHICS/AUDIO SETTINGS (localStorage) & WARM BOOT FADE-IN
   // =========================================================================
-  const SETTINGS_KEY = 'golden_rally_settings_v915';
+  const SETTINGS_KEY = 'golden_rally_settings_v100';
   const isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
   const PRESETS = {
     low:    { renderScale: 0.75, shadows: 'off',    drawDist: 'near',   vfxDensity: 0.4,  bloom: false,          carDirt: false, autoDpr: true  },
-    medium: { renderScale: isTouchDevice ? 0.85 : 1.0, shadows: 'low', drawDist: 'medium', vfxDensity: 0.75, bloom: false, carDirt: true, autoDpr: true },
+    medium: { renderScale: isTouchDevice ? 0.78 : 1.0, shadows: isTouchDevice ? 'off' : 'low', drawDist: 'medium', vfxDensity: isTouchDevice ? 0.65 : 0.75, bloom: false, carDirt: true, autoDpr: true },
     high:   { renderScale: isTouchDevice ? 1.05 : 1.25, shadows: 'medium', drawDist: 'medium', vfxDensity: 1.0, bloom: !isTouchDevice, carDirt: true, autoDpr: false },
     ultra:  { renderScale: 1.5,  shadows: 'high',   drawDist: 'far',    vfxDensity: 1.0,  bloom: true,           carDirt: true,  autoDpr: false },
   };
@@ -543,7 +544,7 @@ export function bootTestDrive() {
     vehicleDamage: true,
     analogSteer: true,
     autoDpr: isTouchDevice,
-    dprRange: isTouchDevice ? '0.68-1.05' : '0.80-1.25',
+    dprRange: isTouchDevice ? '0.55-0.85' : '0.80-1.25',
   };
   const DPR_RANGES = {
     '0.55-0.85': { min: 0.55, max: 0.85, label: '0.55–0.85x (Макс. FPS)' },
@@ -722,7 +723,7 @@ export function bootTestDrive() {
     renderer.shadowMap.type = settings.shadows === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     if (raceScene.setShadowQuality) raceScene.setShadowQuality(settings.shadows, renderer);
 
-    const farMap = { near: 260, medium: 420, far: 780 };
+    const farMap = { near: 240, medium: isTouchDevice ? 340 : 440, far: 760 };
     const fogMult = { near: 1.55, medium: 1.0, far: 0.72 };
     camera.far = farMap[settings.drawDist] || 580;
     camera.updateProjectionMatrix();
