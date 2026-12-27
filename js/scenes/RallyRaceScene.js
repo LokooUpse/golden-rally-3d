@@ -18,6 +18,7 @@ import { CartoonActionVFX } from '../vfx/CartoonActionVFX.js';
 import { CartoonWeatherSystem } from '../vfx/CartoonWeatherSystem.js';
 import { normalizeAtmoMood } from '../assets/models/GoldenHarvestWorldPack.js';
 import { mergeStaticMeshesByMaterial } from '../render/StaticBatcher.js';
+import { buildProceduralRallyIBL, upgradeCarMaterialsPhysical, SHARED_WIND_UNIFORMS } from '../render/NextGenShaderPack.js';
 import { optimizeCarMesh } from '../render/CarMeshOptimizer.js';
 import { getVehicleById } from '../game/VehicleCatalog.js';
 import { getStageById } from '../game/StageCatalog.js';
@@ -1081,7 +1082,25 @@ export class RallyRaceScene {
     this._baseSunIntensity = this.sunLight.intensity;
     this._baseHemiIntensity = this.hemiLight.intensity;
     this._baseFogDensity = this.scene.fog ? this.scene.fog.density : 0.00115;
+    if (this._iblRenderer) {
+      const ibl = buildProceduralRallyIBL(this._iblRenderer, mood);
+      if (ibl && ibl.texture) {
+        this.scene.environment = ibl.texture;
+        this.scene.environmentIntensity = ibl.intensity;
+      }
+    }
     return mood;
+  }
+
+  initNextGenIBL(renderer) {
+    if (!renderer) return;
+    this._iblRenderer = renderer;
+    const mood = this.atmoMood || (this.isSunset ? 'golden' : 'noon');
+    const ibl = buildProceduralRallyIBL(renderer, mood);
+    if (ibl && ibl.texture) {
+      this.scene.environment = ibl.texture;
+      this.scene.environmentIntensity = ibl.intensity;
+    }
   }
 
   setWeatherMode(mode) {
@@ -1256,6 +1275,7 @@ export class RallyRaceScene {
       isLegacyGL: this.isLegacyGL,
     });
     enhanceCarGloss(this.carMesh);
+    upgradeCarMaterialsPhysical(this.carMesh);
     attachRallyHeadlightBeams(this.carMesh);
     if (this.carMesh.userData.setHeadlightMode) {
       this.carMesh.userData.setHeadlightMode(this.atmoMood || (this.isSunset ? 'golden' : 'noon'));
@@ -1694,6 +1714,8 @@ export class RallyRaceScene {
         this.onWeatherToast(wState.phaseToast, wState.phase);
       }
     }
+    SHARED_WIND_UNIFORMS.uWindTime.value = (SHARED_WIND_UNIFORMS.uWindTime.value + clampedDt) % 62.8318;
+    if (this.track?.skyDome?.userData?.update) this.track.skyDome.userData.update(clampedDt);
     this.vfx.update(clampedDt, this.physics, camera?.position, this.carMesh?.userData?.exhaustPivot || null);
 
     // Dynamic rally dust & mud accumulation + rain wash-off & wet sheen!

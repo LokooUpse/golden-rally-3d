@@ -7,6 +7,7 @@
  */
 import * as THREE from 'three';
 import { mergeStaticMeshesByMaterial } from '../render/StaticBatcher.js';
+import { createPhysicalRayleighSkyDome } from '../render/NextGenShaderPack.js';
 import { ObstacleSpatialGrid } from '../physics/RallyCollisionDamage.js';
 import { getStageById } from '../game/StageCatalog.js';
 import { generateTrackLayout, createSeededRng, normalizeSeed } from './SeededTrackGen.js';
@@ -382,7 +383,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
   root.name = `Track_GoldenHarvest_${stage.id}_${seed}_${mode}`;
 
   // 1. Exact Golden Harvest 3D Cartoon Sky Dome (GLSL Sun + Animated Sunbeams!) & 18 Fluffy Outlined Clouds!
-  const skyDome = createGoldenHarvestSkyDome();
+  const skyDome = createPhysicalRayleighSkyDome('noon');
   root.add(skyDome);
   const cloudsGroup = createGoldenHarvestClouds();
   root.add(cloudsGroup);
@@ -1600,6 +1601,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
     },
     setSunsetMode(moodOrBool) {
       const mood = normalizeAtmoMood(moodOrBool);
+      if (skyDome && skyDome.userData && skyDome.userData.setMood) skyDome.userData.setMood(mood);
       const p = WORLD_ATMO_PRESETS[mood];
       const u = skyDome.userData?.uniforms;
       if (u) {

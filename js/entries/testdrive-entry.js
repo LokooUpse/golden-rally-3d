@@ -90,7 +90,7 @@ export function bootTestDrive() {
   lastW = initSz.w; lastH = initSz.h;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
   renderer.setSize(initSz.w, initSz.h, false);
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMapping = THREE.AgXToneMapping !== undefined ? THREE.AgXToneMapping : THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.02;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = ('ontouchstart' in window) ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
@@ -116,6 +116,7 @@ export function bootTestDrive() {
 
   const camera = new THREE.PerspectiveCamera(60, initSz.w / initSz.h, 0.2, 950);
   const raceScene = new RallyRaceScene({ stageId: 'canyon', carId: 'strada' });
+  if (raceScene.initNextGenIBL) raceScene.initNextGenIBL(renderer);
 
   // Next-Gen Post-Processing Pipeline: Selective HDR Bloom + Filmic Color Grading & Vignette + OutputPass + SMAA!
   let composer = null;

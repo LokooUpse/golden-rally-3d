@@ -11,6 +11,7 @@ import { createHeroSunflowerUltra, createHeroWheatClusterUltra } from '../ultra/
  * and Three.js WebGL2. Net -3 draw calls vs baseline!
  */
 import * as THREE from 'three';
+import { patchFoliageVertexWind } from '../../../render/NextGenShaderPack.js';
 
 const _fallbackMatCache = new WeakMap();
 let _fallbackGradMap = null;
@@ -841,9 +842,14 @@ function _extractMaterialBatches(protoGroup) {
   return batches;
 }
 
-function _buildInstancedFromProto(root, protoGroup, spots, scaleMul = 1.0, castShadowOverride = null) {
+function _buildInstancedFromProto(root, protoGroup, spots, scaleMul = 1.0, castShadowOverride = null, windOpts = null) {
   if (!spots || spots.length === 0) return;
   const batches = _extractMaterialBatches(protoGroup);
+  if (windOpts) {
+    for (const b of batches) {
+      patchFoliageVertexWind(b.mat, windOpts);
+    }
+  }
   const dummy = new THREE.Object3D();
   const _isMobile = typeof window !== "undefined" && (("ontouchstart" in window) || (navigator.maxTouchPoints > 0));
 
@@ -929,11 +935,11 @@ export function buildCountrysideInstancedFoliageHero(
     }
     if (oakSummerSpots.length > 0) {
       const p = createHeroOakTreeUltra(THREE, { variant: 'summer', seed: 101 });
-      _buildInstancedFromProto(root, p.root || p, oakSummerSpots, 0.96, true);
+      _buildInstancedFromProto(root, p.root || p, oakSummerSpots, 0.96, true, { strength: 0.14, baseY: 2.2, speed: 1.35 });
     }
     if (oakGoldenSpots.length > 0) {
       const p = createHeroOakTreeUltra(THREE, { variant: 'golden', seed: 202 });
-      _buildInstancedFromProto(root, p.root || p, oakGoldenSpots, 0.96, true);
+      _buildInstancedFromProto(root, p.root || p, oakGoldenSpots, 0.96, true, { strength: 0.14, baseY: 2.2, speed: 1.35 });
     }
     if (cypressSpots.length > 0) {
       const p = createHeroCypressTreeUltra(THREE, { seed: 303 });
@@ -950,13 +956,13 @@ export function buildCountrysideInstancedFoliageHero(
   // 3. Ultra Sunflowers (Model #4 — clean sunlit veined leaves, zero black shadow blobs!)
   if (sunflowerSpots && sunflowerSpots.length > 0) {
     const p = createHeroSunflowerUltra(THREE, { height: 1.85, seed: 505 });
-    _buildInstancedFromProto(root, p.root || p, sunflowerSpots, 1.0, false);
+    _buildInstancedFromProto(root, p.root || p, sunflowerSpots, 1.0, false, { strength: 0.15, baseY: 0.35, speed: 2.0 });
   }
 
   // 4. Ultra Golden Wheat Clusters (Model #4 — braided 3D LatheGeometry grain heads!)
   if (wheatSpots && wheatSpots.length > 0) {
     const p = createHeroWheatClusterUltra(THREE, { stalks: 14, scale: 1.0, seed: 606 });
-    _buildInstancedFromProto(root, p.root || p, wheatSpots, 1.05, false);
+    _buildInstancedFromProto(root, p.root || p, wheatSpots, 1.05, false, { strength: 0.22, baseY: 0.18, speed: 2.2 });
   }
 
   return root;
