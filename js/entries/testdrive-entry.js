@@ -122,7 +122,8 @@ export function bootTestDrive() {
   let bloomPass = null;
   let smaaPass = null;
   let gradePass = null;
-  try {
+  const _isTouchBoot = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+  if (!_isTouchBoot) try {
     const initDpr = Math.min(window.devicePixelRatio || 1, maxDpr);
     composer = new EffectComposer(renderer);
     composer.setPixelRatio(initDpr);
@@ -522,11 +523,11 @@ export function bootTestDrive() {
   // =========================================================================
   // START MENU, GRAPHICS/AUDIO SETTINGS (localStorage) & WARM BOOT FADE-IN
   // =========================================================================
-  const SETTINGS_KEY = 'golden_rally_settings_v914';
+  const SETTINGS_KEY = 'golden_rally_settings_v915';
   const isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
   const PRESETS = {
     low:    { renderScale: 0.75, shadows: 'off',    drawDist: 'near',   vfxDensity: 0.4,  bloom: false,          carDirt: false, autoDpr: true  },
-    medium: { renderScale: isTouchDevice ? 0.9 : 1.0, shadows: 'low', drawDist: 'medium', vfxDensity: 0.75, bloom: false, carDirt: true, autoDpr: true },
+    medium: { renderScale: isTouchDevice ? 0.85 : 1.0, shadows: 'low', drawDist: 'medium', vfxDensity: 0.75, bloom: false, carDirt: true, autoDpr: true },
     high:   { renderScale: isTouchDevice ? 1.05 : 1.25, shadows: 'medium', drawDist: 'medium', vfxDensity: 1.0, bloom: !isTouchDevice, carDirt: true, autoDpr: false },
     ultra:  { renderScale: 1.5,  shadows: 'high',   drawDist: 'far',    vfxDensity: 1.0,  bloom: true,           carDirt: true,  autoDpr: false },
   };
@@ -1939,6 +1940,17 @@ export function bootTestDrive() {
   animate();
 }
 
+const _showFatalBootErr = (err) => {
+  console.error('[GoldenHarvest] Fatal boot error:', err);
+  const elL = document.getElementById('rally-loader');
+  const elS = document.getElementById('loader-status-text') || document.getElementById('loader-stage-text') || document.getElementById('loader-sub');
+  const elT = document.getElementById('loader-tip-text') || document.getElementById('loader-tip');
+  if (elL) { elL.style.display = 'flex'; elL.classList.remove('hidden'); }
+  const msg = (err && err.message) ? err.message : String(err || 'Ошибка запуска');
+  if (elS) elS.textContent = `Ошибка запуска: ${msg}`;
+  if (elT) elT.innerHTML = `<span style="color:#ff8a65;font-weight:800;">⚠️ ${msg.replace(/</g, '&lt;')}</span> <button onclick="location.reload()" style="margin-left:8px;padding:4px 10px;border-radius:6px;border:1px solid #ffd04d;background:#ff8c32;color:#111;font-weight:900;cursor:pointer;">ПОВТОРИТЬ</button>`;
+};
+window.addEventListener('unhandledrejection', (e) => { if (document.getElementById('rally-loader') && !document.getElementById('rally-loader').classList.contains('hidden')) _showFatalBootErr(e.reason); });
 try {
   const bootRes = bootTestDrive();
   if (bootRes && typeof bootRes.catch === 'function') {

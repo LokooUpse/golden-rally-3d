@@ -12312,7 +12312,7 @@ function _buildInstancedFromProto(root, protoGroup, spots, scaleMul = 1.0, castS
   const _isMobile = typeof window !== "undefined" && (("ontouchstart" in window) || (navigator.maxTouchPoints > 0));
 
   // Partition spots into 110m x 110m spatial cells so Three.js frustum-culls ~80% of track foliage per frame
-  const CELL = 110;
+  const CELL = 360;
   const cells = new Map();
   for (let i = 0; i < spots.length; i++) {
     const sp = spots[i];
@@ -18758,7 +18758,7 @@ function buildUltraRoadsideVergeProps(THREE, samples, roadHalfW, options = {}) {
     const rockCells = new Map();
     for (let i = 0; i < rockTransforms.length; i++) {
       const t = rockTransforms[i];
-      const key = `${Math.floor(t.x / 110)},${Math.floor(t.z / 110)}`;
+      const key = `${Math.floor(t.x / 360)},${Math.floor(t.z / 360)}`;
       let arr = rockCells.get(key);
       if (!arr) { arr = []; rockCells.set(key, arr); }
       arr.push({ t, idx: i });
@@ -18805,7 +18805,7 @@ function buildUltraRoadsideVergeProps(THREE, samples, roadHalfW, options = {}) {
     const grassCells = new Map();
     for (let i = 0; i < clumpTransforms.length; i++) {
       const t = clumpTransforms[i];
-      const key = `${Math.floor(t.x / 110)},${Math.floor(t.z / 110)}`;
+      const key = `${Math.floor(t.x / 360)},${Math.floor(t.z / 360)}`;
       let arr = grassCells.get(key);
       if (!arr) { arr = []; grassCells.set(key, arr); }
       arr.push({ t, idx: i });
@@ -22090,6 +22090,10 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
   }
 
   // 5. Instanced Outlined Cartoon Trees, Bushes, Tall Sunflowers & Golden Wheat Fields (spatial-hash cleared!)
+  const _isMobTrack = typeof window !== 'undefined' && (('ontouchstart' in window) || (navigator.maxTouchPoints > 0));
+  const _maxTrees = _isMobTrack ? 140 : 220;
+  const _maxBushes = _isMobTrack ? 110 : 180;
+  const _maxWheat = _isMobTrack ? 220 : 400;
   const treeSpots = [];
   const bushSpots = [];
   const sunflowerSpots = [];
@@ -22103,7 +22107,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
         const dist = edge + 5.2 + rng() * 21.0;
         const tx = s.point.x + s.right.x * side * dist;
         const tz = s.point.z + s.right.z * side * dist;
-        if (treeSpots.length < 220 && isClearOfRoad(tx, tz, roadHalfW + 5.2) && isClearOfZones(tx, tz, 3.4)) {
+        if (treeSpots.length < _maxTrees && isClearOfRoad(tx, tz, roadHalfW + 5.2) && isClearOfZones(tx, tz, 3.4)) {
           const ty = s.point.y + (side < 0 ? Math.min(3.5, (dist - edge) * 0.22) : -Math.min(2.2, (dist - edge) * 0.12));
           const sc = 1.02 + rng() * 0.58;
           treeSpots.push({ x: tx, y: ty, z: tz, s: sc, rot: rng() * Math.PI * 2 });
@@ -22113,7 +22117,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
           const bAng = rng() * Math.PI * 2;
           const btx = tx + Math.cos(bAng) * 2.15;
           const btz = tz + Math.sin(bAng) * 2.15;
-          if (bushSpots.length < 180 && isClearOfRoad(btx, btz, roadHalfW + 2.6) && isClearOfZones(btx, btz, 1.35, 'tree')) {
+          if (bushSpots.length < _maxBushes && isClearOfRoad(btx, btz, roadHalfW + 2.6) && isClearOfZones(btx, btz, 1.35, 'tree')) {
             bushSpots.push({ x: btx, y: ty, z: btz, s: 0.78 + rng() * 0.45 });
             registerZone(btx, btz, 1.35, 'bush');
           }
@@ -22126,7 +22130,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
       const bDist = edge + 2.4 + rng() * 4.2;
       const bx = s.point.x + s.right.x * side * bDist;
       const bz = s.point.z + s.right.z * side * bDist;
-      if (bushSpots.length < 180 && isClearOfRoad(bx, bz, roadHalfW + 2.6) && isClearOfZones(bx, bz, 1.65)) {
+      if (bushSpots.length < _maxBushes && isClearOfRoad(bx, bz, roadHalfW + 2.6) && isClearOfZones(bx, bz, 1.65)) {
         bushSpots.push({ x: bx, y: s.point.y + (side < 0 ? 0.25 : 0.0), z: bz, s: 0.8 + rng() * 0.45 });
         registerZone(bx, bz, 1.65, 'bush');
       }
@@ -22146,7 +22150,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
       }
     }
     // Lush Dense Golden Wheat Field Bays hugging BOTH sides (strictly clear of fences, barns, hay & trees!)
-    if (i % 2 === 0 && wheatSpots.length < 400) {
+    if (i % 2 === 0 && wheatSpots.length < _maxWheat) {
       const sides = (Math.floor(i / 14) % 2 === 0) ? [-1, 1] : [(Math.floor(i / 14) % 3 === 0) ? 1 : -1];
       for (const side of sides) {
         const count = sides.length === 2 ? 9 : 14;
@@ -22193,8 +22197,8 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
   // Ultra 3D Instanced Roadside Verge Cobbles & Arched Grass Clumps!
   root.add(buildUltraRoadsideVergeProps(THREE, samples, roadHalfW, {
     sampleStep: 2,
-    maxRocks: 280,
-    maxClumps: 360
+    maxRocks: _isMobTrack ? 150 : 280,
+    maxClumps: _isMobTrack ? 180 : 360
   }));
 
   // Double-Tier FIA Tape Fences on sharp outer corners + Roadside Reflector Posts!
@@ -22601,7 +22605,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
         return true;
       }
       return false;
-    }, { chunkSize: 120 });
+    }, { chunkSize: 380 });
   } catch (_) {}
 
   return {
@@ -33052,7 +33056,8 @@ function bootTestDrive() {
   let bloomPass = null;
   let smaaPass = null;
   let gradePass = null;
-  try {
+  const _isTouchBoot = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+  if (!_isTouchBoot) try {
     const initDpr = Math.min(window.devicePixelRatio || 1, maxDpr);
     composer = new EffectComposer(renderer);
     composer.setPixelRatio(initDpr);
@@ -33452,11 +33457,11 @@ function bootTestDrive() {
   // =========================================================================
   // START MENU, GRAPHICS/AUDIO SETTINGS (localStorage) & WARM BOOT FADE-IN
   // =========================================================================
-  const SETTINGS_KEY = 'golden_rally_settings_v914';
+  const SETTINGS_KEY = 'golden_rally_settings_v915';
   const isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
   const PRESETS = {
     low:    { renderScale: 0.75, shadows: 'off',    drawDist: 'near',   vfxDensity: 0.4,  bloom: false,          carDirt: false, autoDpr: true  },
-    medium: { renderScale: isTouchDevice ? 0.9 : 1.0, shadows: 'low', drawDist: 'medium', vfxDensity: 0.75, bloom: false, carDirt: true, autoDpr: true },
+    medium: { renderScale: isTouchDevice ? 0.85 : 1.0, shadows: 'low', drawDist: 'medium', vfxDensity: 0.75, bloom: false, carDirt: true, autoDpr: true },
     high:   { renderScale: isTouchDevice ? 1.05 : 1.25, shadows: 'medium', drawDist: 'medium', vfxDensity: 1.0, bloom: !isTouchDevice, carDirt: true, autoDpr: false },
     ultra:  { renderScale: 1.5,  shadows: 'high',   drawDist: 'far',    vfxDensity: 1.0,  bloom: true,           carDirt: true,  autoDpr: false },
   };
@@ -34869,6 +34874,17 @@ function bootTestDrive() {
   animate();
 }
 
+const _showFatalBootErr = (err) => {
+  console.error('[GoldenHarvest] Fatal boot error:', err);
+  const elL = document.getElementById('rally-loader');
+  const elS = document.getElementById('loader-status-text') || document.getElementById('loader-stage-text') || document.getElementById('loader-sub');
+  const elT = document.getElementById('loader-tip-text') || document.getElementById('loader-tip');
+  if (elL) { elL.style.display = 'flex'; elL.classList.remove('hidden'); }
+  const msg = (err && err.message) ? err.message : String(err || 'Ошибка запуска');
+  if (elS) elS.textContent = `Ошибка запуска: ${msg}`;
+  if (elT) elT.innerHTML = `<span style="color:#ff8a65;font-weight:800;">⚠️ ${msg.replace(/</g, '&lt;')}</span> <button onclick="location.reload()" style="margin-left:8px;padding:4px 10px;border-radius:6px;border:1px solid #ffd04d;background:#ff8c32;color:#111;font-weight:900;cursor:pointer;">ПОВТОРИТЬ</button>`;
+};
+window.addEventListener('unhandledrejection', (e) => { if (document.getElementById('rally-loader') && !document.getElementById('rally-loader').classList.contains('hidden')) _showFatalBootErr(e.reason); });
 try {
   const bootRes = bootTestDrive();
   if (bootRes && typeof bootRes.catch === 'function') {

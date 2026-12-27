@@ -641,7 +641,7 @@ export function buildUltraRoadsideVergeProps(THREE, samples, roadHalfW, options 
     const rockCells = new Map();
     for (let i = 0; i < rockTransforms.length; i++) {
       const t = rockTransforms[i];
-      const key = `${Math.floor(t.x / 110)},${Math.floor(t.z / 110)}`;
+      const key = `${Math.floor(t.x / 360)},${Math.floor(t.z / 360)}`;
       let arr = rockCells.get(key);
       if (!arr) { arr = []; rockCells.set(key, arr); }
       arr.push({ t, idx: i });
@@ -688,7 +688,7 @@ export function buildUltraRoadsideVergeProps(THREE, samples, roadHalfW, options 
     const grassCells = new Map();
     for (let i = 0; i < clumpTransforms.length; i++) {
       const t = clumpTransforms[i];
-      const key = `${Math.floor(t.x / 110)},${Math.floor(t.z / 110)}`;
+      const key = `${Math.floor(t.x / 360)},${Math.floor(t.z / 360)}`;
       let arr = grassCells.get(key);
       if (!arr) { arr = []; grassCells.set(key, arr); }
       arr.push({ t, idx: i });

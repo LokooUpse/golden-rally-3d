@@ -848,7 +848,7 @@ function _buildInstancedFromProto(root, protoGroup, spots, scaleMul = 1.0, castS
   const _isMobile = typeof window !== "undefined" && (("ontouchstart" in window) || (navigator.maxTouchPoints > 0));
 
   // Partition spots into 110m x 110m spatial cells so Three.js frustum-culls ~80% of track foliage per frame
-  const CELL = 110;
+  const CELL = 360;
   const cells = new Map();
   for (let i = 0; i < spots.length; i++) {
     const sp = spots[i];

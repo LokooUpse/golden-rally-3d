@@ -1047,6 +1047,10 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
   }
 
   // 5. Instanced Outlined Cartoon Trees, Bushes, Tall Sunflowers & Golden Wheat Fields (spatial-hash cleared!)
+  const _isMobTrack = typeof window !== 'undefined' && (('ontouchstart' in window) || (navigator.maxTouchPoints > 0));
+  const _maxTrees = _isMobTrack ? 140 : 220;
+  const _maxBushes = _isMobTrack ? 110 : 180;
+  const _maxWheat = _isMobTrack ? 220 : 400;
   const treeSpots = [];
   const bushSpots = [];
   const sunflowerSpots = [];
@@ -1060,7 +1064,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
         const dist = edge + 5.2 + rng() * 21.0;
         const tx = s.point.x + s.right.x * side * dist;
         const tz = s.point.z + s.right.z * side * dist;
-        if (treeSpots.length < 220 && isClearOfRoad(tx, tz, roadHalfW + 5.2) && isClearOfZones(tx, tz, 3.4)) {
+        if (treeSpots.length < _maxTrees && isClearOfRoad(tx, tz, roadHalfW + 5.2) && isClearOfZones(tx, tz, 3.4)) {
           const ty = s.point.y + (side < 0 ? Math.min(3.5, (dist - edge) * 0.22) : -Math.min(2.2, (dist - edge) * 0.12));
           const sc = 1.02 + rng() * 0.58;
           treeSpots.push({ x: tx, y: ty, z: tz, s: sc, rot: rng() * Math.PI * 2 });
@@ -1070,7 +1074,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
           const bAng = rng() * Math.PI * 2;
           const btx = tx + Math.cos(bAng) * 2.15;
           const btz = tz + Math.sin(bAng) * 2.15;
-          if (bushSpots.length < 180 && isClearOfRoad(btx, btz, roadHalfW + 2.6) && isClearOfZones(btx, btz, 1.35, 'tree')) {
+          if (bushSpots.length < _maxBushes && isClearOfRoad(btx, btz, roadHalfW + 2.6) && isClearOfZones(btx, btz, 1.35, 'tree')) {
             bushSpots.push({ x: btx, y: ty, z: btz, s: 0.78 + rng() * 0.45 });
             registerZone(btx, btz, 1.35, 'bush');
           }
@@ -1083,7 +1087,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
       const bDist = edge + 2.4 + rng() * 4.2;
       const bx = s.point.x + s.right.x * side * bDist;
       const bz = s.point.z + s.right.z * side * bDist;
-      if (bushSpots.length < 180 && isClearOfRoad(bx, bz, roadHalfW + 2.6) && isClearOfZones(bx, bz, 1.65)) {
+      if (bushSpots.length < _maxBushes && isClearOfRoad(bx, bz, roadHalfW + 2.6) && isClearOfZones(bx, bz, 1.65)) {
         bushSpots.push({ x: bx, y: s.point.y + (side < 0 ? 0.25 : 0.0), z: bz, s: 0.8 + rng() * 0.45 });
         registerZone(bx, bz, 1.65, 'bush');
       }
@@ -1103,7 +1107,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
       }
     }
     // Lush Dense Golden Wheat Field Bays hugging BOTH sides (strictly clear of fences, barns, hay & trees!)
-    if (i % 2 === 0 && wheatSpots.length < 400) {
+    if (i % 2 === 0 && wheatSpots.length < _maxWheat) {
       const sides = (Math.floor(i / 14) % 2 === 0) ? [-1, 1] : [(Math.floor(i / 14) % 3 === 0) ? 1 : -1];
       for (const side of sides) {
         const count = sides.length === 2 ? 9 : 14;
@@ -1150,8 +1154,8 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
   // Ultra 3D Instanced Roadside Verge Cobbles & Arched Grass Clumps!
   root.add(buildUltraRoadsideVergeProps(THREE, samples, roadHalfW, {
     sampleStep: 2,
-    maxRocks: 280,
-    maxClumps: 360
+    maxRocks: _isMobTrack ? 150 : 280,
+    maxClumps: _isMobTrack ? 180 : 360
   }));
 
   // Double-Tier FIA Tape Fences on sharp outer corners + Roadside Reflector Posts!
@@ -1558,7 +1562,7 @@ function _buildRallyTrackCore(stageId = 'canyon', options = {}) {
         return true;
       }
       return false;
-    }, { chunkSize: 120 });
+    }, { chunkSize: 380 });
   } catch (_) {}
 
   return {
